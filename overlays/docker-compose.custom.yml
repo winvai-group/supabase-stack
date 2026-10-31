@@ -1,0 +1,19 @@
+# ==============================================================================
+# Supabase Stack - Custom Compose Layer (Email Templates & Internal Routing)
+# ==============================================================================
+services:
+
+  nginx:
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      USE_LOCAL_CA: ${USE_LOCAL_CA:-0}
+    volumes:
+      - ./volumes/proxy/nginx/templates:/etc/nginx/email-templates:ro
+      - ./volumes/proxy/nginx/email-templates.conf:/etc/nginx/user_conf.d/email-templates.conf:ro
+
+  auth:
+    depends_on:
+      nginx:
+        condition: service_started

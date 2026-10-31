@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/deploy.sh - Target host bootstrap, synchronization, and stack deployment
+# ==============================================================================
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/config.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+# shellcheck source=lib/ssh.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+# shellcheck source=lib/ssl.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ssl.sh"
+# shellcheck source=lib/templates.sh
+source "$(dirname "${BASH_SOURCE[0]}")/templates.sh"
+# shellcheck source=lib/superuser.sh
+source "$(dirname "${BASH_SOURCE[0]}")/superuser.sh"
+
+LOCAL_DOCKER_DIR="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
+LOCAL_OVERLAYS_DIR="$(dirname "${BASH_SOURCE[0]}")/../overlays"
+
+# 1. Install system prerequisites and Docker on target
+prepare_target_host() {
+    log_step "Preparing target host ${TARGET_USER}@${TARGET_HOST}"
+
+    local prep_script='
+set -Eeuo pipefail
+
+# Prioritize IPv4 to avoid broken IPv6 routes during image pulls
+if [ -f /etc/gai.conf ]; then
+    grep -q "precedence ::ffff:0:0/96 100" /etc/gai.conf 2>/dev/null || echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
+else
+    echo "precedence ::ffff:0:0/96 100" > /etc/gai.conf
+fi
+sysctl -w net.ipv6.conf.all.disable_ipv6=1 -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
+
+# Auto-expand LVM logical volume if unallocated space exists in volume group
+if command -v lvextend >/dev/null 2>&1; then
+    lv_root=$(df / | tail -n1 | tr -s " " | cut -d" " -f1)
+    case "$lv_root" in
+        /dev/mapper/*)
+            lvextend -l +100%FREE "$lv_root" -r >/dev/null 2>&1 || true
+            ;;
+    esac
+fi
+
+# Detect OS family
+if [ -f /etc/os-release ]; then
+    . /etc/os-release
+    OS_ID="${ID:-ubuntu}"
+    OS_CODENAME="${VERSION_CODENAME:-}"
+else
+    echo "ERROR: /etc/os-release missing" >&2
+    exit 1
+fi
+
+case "$OS_ID" in
+    ubuntu|debian)
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq -y
+        apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release
+
+        if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+            echo "Installing Docker Engine and Compose plugin..."
+            install -m 0755 -d /etc/apt/keyrings
+            curl -fsSL "https://download.docker.com/linux/${OS_ID}/gpg" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+            chmod a+r /etc/apt/keyrings/docker.gpg
+            codename="${OS_CODENAME:-$(lsb_release -cs 2>/dev/null || echo stable)}"
+            echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/${OS_ID} ${codename} stable" > /etc/apt/sources.list.d/docker.list
+            apt-get update -y
+            apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+        fi
+        ;;
+    centos|rhel|fedora|rocky|almalinux)
+        dnf install -q -y git openssl jq ca-certificates curl dnf-plugins-core
+        if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+            echo "Installing Docker Engine and Compose plugin (RHEL/CentOS)..."
+            dnf config-manager --add-repo "https://download.docker.com/linux/centos/docker-ce.repo" 2>/dev/null || true
+            dnf install -q -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+        fi
+        ;;
+    *)
+        echo "Unsupported distribution: $OS_ID" >&2
+        exit 1
+        ;;
+esac
+
+# Start docker and configure group
+systemctl enable --now docker
+usermod -aG docker "'"'"$TARGET_USER"'"'" || true
+'
+    remote_sudo "$prep_script" 300
+    log_info "Target host prerequisites and Docker verified."
+}
+
+# 2. Synchronize project directory to target host
+sync_project_files() {
+    log_step "Synchronizing vendor files to ${TARGET_HOST}:${INSTALL_DIR}"
+
+    # Ensure install dir exists and owned by TARGET_USER
+    remote_sudo "mkdir -p '${INSTALL_DIR}' && chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'"
+
+    # Transfer upstream files from local copy
+    log_info "Transferring upstream Supabase docker files..."
+    remote_copy "${LOCAL_DOCKER_DIR}/." "${INSTALL_DIR}/" 120
+
+    # Transfer custom compose override
+    log_info "Transferring custom compose overlays..."
+    remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" 15
+
+    # Ensure execution permissions on scripts
+    remote_exec "chmod +x '${INSTALL_DIR}'/*.sh '${INSTALL_DIR}'/utils/*.sh 2>/dev/null || true" 15
+}
+
+# 3. Render target .env configuration
+configure_target_env() {
+    log_step "Configuring target environment variables (.env)"
+
+    local domain="$TARGET_DOMAIN"
+    local certbot_email="$TARGET_CERTBOT_EMAIL"
+    local public_url="https://${domain}"
+    local api_url="https://${domain}/auth/v1"
+    local site_url="https://${domain}"
+
+    local use_local_ca="0"
+    if [[ "$TARGET_SSL_MODE" == "self-signed" ]]; then
+        use_local_ca="1"
+    fi
+
+    # Active compose file layer
+    local compose_file="docker-compose.yml:docker-compose.logs.yml:docker-compose.nginx.yml:docker-compose.custom.yml"
+
+    local env_config_script="
+cd '${INSTALL_DIR}'
+
+is_first_install=0
+if [ ! -f .env ]; then
+    is_first_install=1
+    if [ -f .env.example ]; then
+        cp .env.example .env
+    fi
+fi
+
+# Apply domain, URLs and proxy configuration
+sed -i.old \
+    -e 's|^SUPABASE_PUBLIC_URL=.*$|SUPABASE_PUBLIC_URL=${public_url}|' \
+    -e 's|^API_EXTERNAL_URL=.*$|API_EXTERNAL_URL=${api_url}|' \
+    -e 's|^SITE_URL=.*$|SITE_URL=${site_url}|' \
+    -e 's|^PROXY_DOMAIN=.*$|PROXY_DOMAIN=${domain}|' \
+    -e 's|^CERTBOT_EMAIL=.*$|CERTBOT_EMAIL=${certbot_email}|' \
+    -e 's|^SMTP_HOST=.*$|SMTP_HOST=${SMTP_HOST}|' \
+    -e 's|^SMTP_PORT=.*$|SMTP_PORT=${SMTP_PORT}|' \
+    -e 's|^SMTP_USER=.*$|SMTP_USER=${SMTP_USER}|' \
+    -e 's|^SMTP_PASS=.*$|SMTP_PASS=${SMTP_PASS}|' \
+    -e 's|^SMTP_ADMIN_EMAIL=.*$|SMTP_ADMIN_EMAIL=${SMTP_ADMIN_EMAIL}|' \
+    -e 's|^SMTP_SENDER_NAME=.*$|SMTP_SENDER_NAME=${SMTP_SENDER_NAME}|' \
+    -e 's|^ENABLE_EMAIL_AUTOCONFIRM=.*$|ENABLE_EMAIL_AUTOCONFIRM=false|' \
+    -e 's|^ENABLE_EMAIL_SIGNUP=.*$|ENABLE_EMAIL_SIGNUP=true|' \
+    .env
+rm -f .env.old
+
+# Configure USE_LOCAL_CA
+if grep -q '^USE_LOCAL_CA=' .env; then
+    sed -i.old -e 's|^USE_LOCAL_CA=.*$|USE_LOCAL_CA=${use_local_ca}|' .env
+    rm -f .env.old
+else
+    echo 'USE_LOCAL_CA=${use_local_ca}' >> .env
+fi
+
+# Layer COMPOSE_FILE
+if grep -q '^COMPOSE_FILE=' .env; then
+    sed -i.old -e 's|^COMPOSE_FILE=.*$|COMPOSE_FILE=${compose_file}|' .env
+    rm -f .env.old
+else
+    echo 'COMPOSE_FILE=${compose_file}' >> .env
+fi
+
+# Enable MCP in Envoy configuration
+sed -i.old \
+    -e '/prefix: \/mcp/,/action: DENY/ s/action: DENY/action: ALLOW/' \
+    -e '/prefix: \/api\/mcp/,/action: DENY/ s/action: DENY/action: ALLOW/' \
+    volumes/api/envoy/lds.template.yaml 2>/dev/null || true
+rm -f volumes/api/envoy/lds.template.yaml.old
+
+# Generate secrets using upstream generators only on fresh installation
+if [ "$is_first_install" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
+    sh utils/generate-keys.sh --update-env
+    sh utils/add-new-auth-keys.sh --update-env
+fi
+"
+    remote_exec "$env_config_script" 60
+
+    # Deploy templates and SSL
+    deploy_email_templates
+    deploy_ssl_to_target
+    log_info "Target .env and auxiliary services configured."
+}
+
+# 4. Pull and start stack
+start_target_stack() {
+    log_step "Pulling images and starting Supabase Stack on ${TARGET_HOST}"
+
+    # Allow adequate time for downloading 14 large container images (~3-4GB)
+    remote_exec "cd '${INSTALL_DIR}' && docker compose pull" 1800
+    remote_exec "cd '${INSTALL_DIR}' && docker compose up -d --wait" 600
+
+    if [[ "$REMOVE_SUPERUSER" == "true" ]]; then
+        enforce_remove_superuser
+    fi
+
+    # Configure Studio MCP database credentials
+    log_step "Configuring Studio MCP server database credentials"
+    local mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
+    remote_exec "$mcp_role_cmd" 30
+    log_info "Studio MCP credentials configured."
+
+    log_info "Supabase Stack started successfully on ${TARGET_HOST}!"
+}

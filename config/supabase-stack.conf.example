@@ -1,0 +1,74 @@
+# ==============================================================================
+# Supabase Stack - Unified Configuration Template
+# ==============================================================================
+# Instructions:
+# 1. Copy this file to 'config/supabase-stack.conf' (which is gitignored).
+# 2. Fill in your environment-specific hosts, SSH credentials, domains, and secrets.
+# 3. Use 'bin/supabase-stack' with the '--env <dev|stage|prod>' flag to operate.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Global Defaults
+# ------------------------------------------------------------------------------
+STACK_INSTALL_DIR="/opt/supabase-project"
+STACK_COMPOSE_OVERRIDES="logs:nginx"
+STACK_ENABLE_S3_PROTOCOL="true"
+STACK_REMOVE_SUPERUSER="true"
+STACK_ENABLE_CUSTOM_EMAIL="true"
+
+# ------------------------------------------------------------------------------
+# SMTP Configuration (Used by GoTrue Auth)
+# ------------------------------------------------------------------------------
+SMTP_HOST="smtp.example.com"
+SMTP_PORT="587"
+SMTP_USER="smtp-user@example.com"
+SMTP_PASS="replace_with_smtp_password"
+SMTP_ADMIN_EMAIL="admin@example.com"
+SMTP_SENDER_NAME="Supabase Stack"
+
+# ------------------------------------------------------------------------------
+# Environment: dev (Local VMware Machine)
+# ------------------------------------------------------------------------------
+DEV_HOST="192.168.0.100"
+DEV_PORT="22"
+DEV_USER="local-user"
+DEV_AUTH_METHOD="password"
+DEV_PASS="replace_with_dev_ssh_password"
+DEV_SSH_KEY=""
+DEV_JUMP_HOST=""
+DEV_DOMAIN="dev.supabase.local"
+DEV_SSL_MODE="self-signed"
+DEV_CERTBOT_EMAIL="admin@supabase.local"
+DEV_SUDO_PASS="replace_with_dev_sudo_password"
+
+# ------------------------------------------------------------------------------
+# Environment: stage (Cloud VPS)
+# ------------------------------------------------------------------------------
+STAGE_HOST="198.51.100.10"
+STAGE_PORT="22"
+STAGE_USER="stage-user"
+STAGE_AUTH_METHOD="key"
+STAGE_PASS=""
+STAGE_SSH_KEY="~/.ssh/id_ed25519"
+STAGE_JUMP_HOST="test-user@192.168.0.200"
+STAGE_JUMP_PASS="replace_with_jump_password"
+STAGE_DOMAIN="stage.example.com"
+STAGE_SSL_MODE="letsencrypt"
+STAGE_CERTBOT_EMAIL="admin@example.com"
+STAGE_SUDO_PASS=""
+
+# ------------------------------------------------------------------------------
+# Environment: prod (Production Cloud VPS)
+# ------------------------------------------------------------------------------
+PROD_HOST="203.0.113.10"
+PROD_PORT="22"
+PROD_USER="prod-user"
+PROD_AUTH_METHOD="key"
+PROD_PASS=""
+PROD_SSH_KEY="~/.ssh/id_ed25519"
+PROD_JUMP_HOST=""
+PROD_JUMP_PASS=""
+PROD_DOMAIN="prod.example.com"
+PROD_SSL_MODE="letsencrypt"
+PROD_CERTBOT_EMAIL="admin@example.com"
+PROD_SUDO_PASS=""

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/config.sh - Configuration loader and environment resolver
+# ==============================================================================
+
+if [[ -n "${_SUPA_CONFIG_SH_LOADED:-}" ]]; then
+    return 0
+fi
+_SUPA_CONFIG_SH_LOADED=1
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+CONFIG_FILE_DEFAULT="$(dirname "${BASH_SOURCE[0]}")/../config/supabase-stack.conf"
+ACTIVE_CONFIG_FILE="${ACTIVE_CONFIG_FILE:-$CONFIG_FILE_DEFAULT}"
+
+# Load unified configuration file
+load_config() {
+    local cfg_path="${1:-$ACTIVE_CONFIG_FILE}"
+
+    if [[ ! -f "$cfg_path" ]]; then
+        die "Configuration file not found: ${cfg_path}. Copy config/supabase-stack.conf.example to config/supabase-stack.conf and configure your hosts."
+    fi
+
+    # Read configuration file safely
+    # shellcheck disable=SC1090
+    source "$cfg_path"
+    ACTIVE_CONFIG_FILE="$cfg_path"
+}
+
+# Resolve active profile variables based on environment
+resolve_env() {
+    local env="$1"
+
+    case "$env" in
+        dev)
+            TARGET_HOST="${DEV_HOST:-}"
+            TARGET_PORT="${DEV_PORT:-22}"
+            TARGET_USER="${DEV_USER:-}"
+            TARGET_AUTH_METHOD="${DEV_AUTH_METHOD:-password}"
+            TARGET_PASS="${DEV_PASS:-}"
+            TARGET_SSH_KEY="${DEV_SSH_KEY:-}"
+            TARGET_JUMP_HOST="${DEV_JUMP_HOST:-}"
+            TARGET_JUMP_PASS="${DEV_JUMP_PASS:-}"
+            TARGET_DOMAIN="${DEV_DOMAIN:-}"
+            TARGET_SSL_MODE="${DEV_SSL_MODE:-self-signed}"
+            TARGET_CERTBOT_EMAIL="${DEV_CERTBOT_EMAIL:-}"
+            TARGET_SUDO_PASS="${DEV_SUDO_PASS:-}"
+            ;;
+        stage)
+            TARGET_HOST="${STAGE_HOST:-}"
+            TARGET_PORT="${STAGE_PORT:-22}"
+            TARGET_USER="${STAGE_USER:-}"
+            TARGET_AUTH_METHOD="${STAGE_AUTH_METHOD:-key}"
+            TARGET_PASS="${STAGE_PASS:-}"
+            TARGET_SSH_KEY="${STAGE_SSH_KEY:-}"
+            TARGET_JUMP_HOST="${STAGE_JUMP_HOST:-}"
+            TARGET_JUMP_PASS="${STAGE_JUMP_PASS:-}"
+            TARGET_DOMAIN="${STAGE_DOMAIN:-}"
+            TARGET_SSL_MODE="${STAGE_SSL_MODE:-letsencrypt}"
+            TARGET_CERTBOT_EMAIL="${STAGE_CERTBOT_EMAIL:-}"
+            TARGET_SUDO_PASS="${STAGE_SUDO_PASS:-}"
+            ;;
+        prod)
+            TARGET_HOST="${PROD_HOST:-}"
+            TARGET_PORT="${PROD_PORT:-22}"
+            TARGET_USER="${PROD_USER:-}"
+            TARGET_AUTH_METHOD="${PROD_AUTH_METHOD:-key}"
+            TARGET_PASS="${PROD_PASS:-}"
+            TARGET_SSH_KEY="${PROD_SSH_KEY:-}"
+            TARGET_JUMP_HOST="${PROD_JUMP_HOST:-}"
+            TARGET_JUMP_PASS="${PROD_JUMP_PASS:-}"
+            TARGET_DOMAIN="${PROD_DOMAIN:-}"
+            TARGET_SSL_MODE="${PROD_SSL_MODE:-letsencrypt}"
+            TARGET_CERTBOT_EMAIL="${PROD_CERTBOT_EMAIL:-}"
+            TARGET_SUDO_PASS="${PROD_SUDO_PASS:-}"
+            ;;
+        *)
+            die "Invalid environment: '${env}'. Allowed values: dev, stage, prod"
+            ;;
+    esac
+
+    # Global stack parameters
+    INSTALL_DIR="${STACK_INSTALL_DIR:-/opt/supabase-project}"
+    COMPOSE_OVERRIDES="${STACK_COMPOSE_OVERRIDES:-logs:nginx}"
+    ENABLE_S3_PROTOCOL="${STACK_ENABLE_S3_PROTOCOL:-true}"
+    REMOVE_SUPERUSER="${STACK_REMOVE_SUPERUSER:-true}"
+    ENABLE_CUSTOM_EMAIL="${STACK_ENABLE_CUSTOM_EMAIL:-true}"
+
+    # Validate essential host settings
+    if [[ -z "$TARGET_HOST" ]]; then
+        die "Host is not configured for environment '${env}'. Check ${ACTIVE_CONFIG_FILE}"
+    fi
+
+    if [[ -z "$TARGET_USER" ]]; then
+        die "User is not configured for environment '${env}'. Check ${ACTIVE_CONFIG_FILE}"
+    fi
+}

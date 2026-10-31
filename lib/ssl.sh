@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/ssl.sh - SSL / TLS certificate manager (Self-Signed Dev & Let's Encrypt)
+# ==============================================================================
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/ssh.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+
+# Generate cryptographically secure self-signed SAN certificates for Dev
+generate_dev_ssl() {
+    local domain="$TARGET_DOMAIN"
+    local host_ip="$TARGET_HOST"
+    local output_dir="$1"
+
+    log_step "Generating cryptographically secure self-signed SSL certificate for ${domain}"
+    ensure_dir "$output_dir" 0700
+
+    local ca_key="${output_dir}/local-ca.key"
+    local ca_crt="${output_dir}/local-ca.crt"
+    local srv_key="${output_dir}/privkey.pem"
+    local srv_csr="${output_dir}/server.csr"
+    local srv_crt="${output_dir}/cert.pem"
+    local fullchain="${output_dir}/fullchain.pem"
+    local chain="${output_dir}/chain.pem"
+    local dhparam="${output_dir}/dhparam.pem"
+
+    # 1. Generate Root CA
+    openssl req -x509 -new -nodes -sha256 -days 3650 \
+        -newkey rsa:2048 \
+        -keyout "$ca_key" \
+        -out "$ca_crt" \
+        -subj "/CN=Supabase-Dev-Local-Root-CA/O=Supabase-Stack" 2>/dev/null
+
+    # 2. Generate Server Key & CSR
+    openssl req -new -nodes -sha256 \
+        -newkey rsa:2048 \
+        -keyout "$srv_key" \
+        -out "$srv_csr" \
+        -subj "/CN=${domain}/O=Supabase-Stack" 2>/dev/null
+
+    # 3. Create OpenSSL ext file for SAN (Subject Alternative Names)
+    local ext_file="${output_dir}/san.cnf"
+    cat <<EOF > "$ext_file"
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+keyUsage = digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = ${domain}
+DNS.2 = dev.localhost
+DNS.3 = localhost
+IP.1 = ${host_ip}
+IP.2 = 127.0.0.1
+EOF
+
+    # 4. Sign Server Certificate with Root CA
+    openssl x509 -req -sha256 -days 365 \
+        -in "$srv_csr" \
+        -CA "$ca_crt" \
+        -CAkey "$ca_key" \
+        -CAcreateserial \
+        -out "$srv_crt" \
+        -extfile "$ext_file" 2>/dev/null
+
+    # 5. Build fullchain and chain
+    cat "$srv_crt" "$ca_crt" > "$fullchain"
+    cp "$ca_crt" "$chain"
+
+    # 6. Generate DH parameters
+    openssl dhparam -dsaparam -out "$dhparam" 2048 2>/dev/null
+
+    rm -f "$srv_csr" "$ext_file" "${output_dir}/local-ca.srl"
+    log_info "Generated self-signed certificates successfully in ${output_dir}"
+}
+
+# Deploy certificates to target environment volume for Nginx
+deploy_ssl_to_target() {
+    local ssl_mode="$TARGET_SSL_MODE"
+    local domain="$TARGET_DOMAIN"
+
+    if [[ "$ssl_mode" == "self-signed" ]]; then
+        log_step "Deploying self-signed certificates to remote host volume"
+        local local_tmp
+        local_tmp=$(mktemp -d /tmp/supa_ssl_XXXXXX)
+        generate_dev_ssl "$local_tmp"
+
+        # Prepare target directories on remote host
+        remote_sudo "mkdir -p ${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain} ${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams"
+        remote_sudo "chown -R ${TARGET_USER}:${TARGET_USER} ${INSTALL_DIR}/volumes/proxy/nginx/certs"
+
+        # Transfer certificates
+        remote_copy "${local_tmp}/fullchain.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/fullchain.pem"
+        remote_copy "${local_tmp}/privkey.pem"   "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/privkey.pem"
+        remote_copy "${local_tmp}/chain.pem"     "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/chain.pem"
+        remote_copy "${local_tmp}/dhparam.pem"   "${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/dhparam.pem"
+
+        rm -rf "$local_tmp"
+        log_info "Dev SSL certificates deployed to ${INSTALL_DIR}/volumes/proxy/nginx/certs"
+    else
+        log_info "SSL mode is '${ssl_mode}'. Let's Encrypt certbot will handle certificate issuance via HTTP-01 challenge."
+    fi
+}

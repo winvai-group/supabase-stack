@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/ssh.sh - Remote SSH and SCP execution abstraction with timeouts
+# ==============================================================================
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/config.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+
+# Build ephemeral askpass helper script
+_build_askpass_helper() {
+    local helper_dir
+    helper_dir=$(mktemp -d /tmp/supa_askpass_XXXXXX)
+    chmod 0700 "$helper_dir"
+    local helper_path="${helper_dir}/askpass.sh"
+
+    local jump_ip="${TARGET_JUMP_HOST#*@}"
+    jump_ip="${jump_ip%:*}"
+
+    cat <<EOF > "$helper_path"
+#!/bin/sh
+prompt="\$1"
+if [ -n "${jump_ip}" ] && echo "\$prompt" | grep -q "${jump_ip}"; then
+    printf '%s\n' "${TARGET_JUMP_PASS}"
+elif [ -n "${TARGET_HOST}" ] && echo "\$prompt" | grep -q "${TARGET_HOST}"; then
+    printf '%s\n' "${TARGET_PASS}"
+else
+    printf '%s\n' "${TARGET_PASS:-${TARGET_JUMP_PASS}}"
+fi
+EOF
+    chmod 0700 "$helper_path"
+    echo "$helper_path"
+}
+
+# Cleanup askpass helper script
+_cleanup_askpass_helper() {
+    local helper_path="$1"
+    if [[ -n "$helper_path" && -f "$helper_path" ]]; then
+        local helper_dir
+        helper_dir=$(dirname "$helper_path")
+        rm -rf "$helper_dir"
+    fi
+}
+
+# Build common SSH options
+_build_ssh_opts() {
+    local -a opts=(
+        -o "StrictHostKeyChecking=no"
+        -o "UserKnownHostsFile=/dev/null"
+        -o "LogLevel=ERROR"
+        -o "ConnectTimeout=15"
+        -o "ServerAliveInterval=5"
+        -o "ServerAliveCountMax=3"
+        -p "${TARGET_PORT:-22}"
+    )
+
+    if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
+        opts+=(-i "${TARGET_SSH_KEY}")
+    fi
+
+    if [[ -n "${TARGET_JUMP_HOST:-}" ]]; then
+        opts+=(-J "${TARGET_JUMP_HOST}")
+    fi
+
+    echo "${opts[@]}"
+}
+
+# Execute remote command over SSH with strict anti-hang guarantees
+remote_exec() {
+    local cmd="$1"
+    local timeout_secs="${2:-$DEFAULT_SSH_TIMEOUT}"
+
+    local helper_path=""
+    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+        helper_path=$(_build_askpass_helper)
+    fi
+
+    local ssh_opts
+    read -r -a ssh_opts <<< "$(_build_ssh_opts)"
+
+    local exit_code=0
+    if [[ -n "$helper_path" ]]; then
+        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+            timeout "${timeout_secs}s" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" < /dev/null || exit_code=$?
+    else
+        timeout "${timeout_secs}s" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" < /dev/null || exit_code=$?
+    fi
+
+    _cleanup_askpass_helper "$helper_path"
+    return "$exit_code"
+}
+
+# Copy files to remote host via SCP with strict anti-hang guarantees
+remote_copy() {
+    local src="$1"
+    local dest="$2"
+    local timeout_secs="${3:-30}"
+
+    local helper_path=""
+    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+        helper_path=$(_build_askpass_helper)
+    fi
+
+    local -a scp_opts=(
+        -o "StrictHostKeyChecking=no"
+        -o "UserKnownHostsFile=/dev/null"
+        -o "LogLevel=ERROR"
+        -o "ConnectTimeout=15"
+        -o "ServerAliveInterval=5"
+        -o "ServerAliveCountMax=3"
+        -P "${TARGET_PORT:-22}"
+    )
+
+    if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
+        scp_opts+=(-i "${TARGET_SSH_KEY}")
+    fi
+
+    if [[ -n "${TARGET_JUMP_HOST:-}" ]]; then
+        scp_opts+=(-J "${TARGET_JUMP_HOST}")
+    fi
+
+    local exit_code=0
+    if [[ -n "$helper_path" ]]; then
+        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+            timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" < /dev/null || exit_code=$?
+    else
+        timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" < /dev/null || exit_code=$?
+    fi
+
+    _cleanup_askpass_helper "$helper_path"
+    return "$exit_code"
+}
+
+# Run command with sudo privileges on remote host
+remote_sudo() {
+    local cmd="$1"
+    local timeout_secs="${2:-$DEFAULT_SSH_TIMEOUT}"
+
+    if [[ -n "${TARGET_SUDO_PASS:-}" ]]; then
+        remote_exec "echo '${TARGET_SUDO_PASS}' | sudo -S bash -c '${cmd}'" "$timeout_secs"
+    else
+        remote_exec "sudo bash -c '${cmd}'" "$timeout_secs"
+    fi
+}

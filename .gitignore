@@ -1,0 +1,45 @@
+# ==========================================
+# Supabase Stack - Version Control Exclusions
+# ==========================================
+
+# Secret environment and configuration files
+*.conf
+!*.conf.example
+config/*.conf
+!config/*.conf.example
+.env
+.env.*
+!.env.example
+
+# Upstream vendor repository (read-only reference, untracked)
+supabase-master/
+
+# User prompts and scratch notes
+prompt.md
+
+# Certificates, keys, and secrets
+*.pem
+*.key
+*.crt
+*.csr
+*.pfx
+*.p12
+
+# Backup and temporary files
+*.bak
+*.bak.*
+*.old
+*.tmp
+backups/
+.tmp/
+
+# Logs and runtime data
+*.log
+volumes/db/data/
+volumes/storage/
+
+# IDE and OS metadata
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

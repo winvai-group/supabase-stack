@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# bin/supabase-stack - Master orchestrator entrypoint for self-hosted Supabase
+# ==============================================================================
+
+set -Eeuo pipefail
+
+REAL_SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "$REAL_SCRIPT")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+# Source modules
+# shellcheck source=lib/common.sh
+source "${PROJECT_ROOT}/lib/common.sh"
+# shellcheck source=lib/config.sh
+source "${PROJECT_ROOT}/lib/config.sh"
+# shellcheck source=lib/ssh.sh
+source "${PROJECT_ROOT}/lib/ssh.sh"
+# shellcheck source=lib/docker.sh
+source "${PROJECT_ROOT}/lib/docker.sh"
+# shellcheck source=lib/ssl.sh
+source "${PROJECT_ROOT}/lib/ssl.sh"
+# shellcheck source=lib/templates.sh
+source "${PROJECT_ROOT}/lib/templates.sh"
+# shellcheck source=lib/superuser.sh
+source "${PROJECT_ROOT}/lib/superuser.sh"
+# shellcheck source=lib/deploy.sh
+source "${PROJECT_ROOT}/lib/deploy.sh"
+# shellcheck source=lib/verify.sh
+source "${PROJECT_ROOT}/lib/verify.sh"
+# shellcheck source=lib/hosts.sh
+source "${PROJECT_ROOT}/lib/hosts.sh"
+
+readonly VERSION="1.0.0"
+
+# Defaults
+TARGET_ENV="dev"
+CUSTOM_CONFIG=""
+
+print_usage() {
+    cat <<EOF
+Supabase Stack Orchestrator v${VERSION}
+
+Usage: $(basename "$0") [options] <command> [args...]
+
+Global Options:
+  -e, --env <dev|stage|prod>   Target environment (default: dev)
+  -c, --config <file>          Custom config file (default: config/supabase-stack.conf)
+  -h, --help                   Show this help message and exit
+  -v, --version                Show version information and exit
+
+Deployment & Lifecycle Commands:
+  setup                        Prepare target host, sync files, and bootstrap stack
+  start | up                   Start the stack (docker compose up -d --wait)
+  stop | down                  Stop the stack (docker compose down)
+  restart [svc...]             Restart the stack or specific services (--except supported)
+  recreate [svc...]            Force-recreate the stack or services (--except supported)
+  status | ps                  Show running service status
+  logs [service]               Follow logs for stack or specific service
+  pull                         Pull container images
+  update                       Update stack in place using upstream update.sh
+  reset [-y]                   Reset stack data and containers using upstream reset.sh
+
+Configuration & Inspection:
+  config                       Show active COMPOSE_FILE list
+  config add <name>...         Add compose override (e.g., logs, nginx, pg17)
+  config remove <name>...      Remove compose override
+  compose-config               Dump fully-resolved docker compose config
+  secrets                      Display database passwords, JWT, and API keys
+  inspect <service>            Run docker inspect on container
+  printenv <service>           Print environment variables of container
+
+Verification & Helpers:
+  check-connection             Test SSH connectivity to the target host
+  verify                       Run end-to-end service health checks
+  remove-superuser             Enforce non-superuser model & reassign DB objects
+  hosts [--apply]              Display or apply /etc/hosts entry for dev domain
+
+EOF
+}
+
+# Parse global options
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -e|--env)
+            TARGET_ENV="$2"
+            shift 2
+            ;;
+        -c|--config)
+            CUSTOM_CONFIG="$2"
+            shift 2
+            ;;
+        -h|--help)
+            print_usage
+            exit 0
+            ;;
+        -v|--version)
+            echo "supabase-stack v${VERSION}"
+            exit 0
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+if [[ $# -eq 0 ]]; then
+    print_usage
+    exit 1
+fi
+
+COMMAND="$1"
+shift
+
+# Load configuration and resolve environment
+load_config "$CUSTOM_CONFIG"
+resolve_env "$TARGET_ENV"
+
+# Dispatch command
+case "$COMMAND" in
+    setup|init)
+        prepare_target_host
+        sync_project_files
+        configure_target_env
+        start_target_stack
+        ;;
+    start|up)
+        run_upstream start "$@"
+        ;;
+    stop|down)
+        run_upstream stop "$@"
+        ;;
+    restart)
+        run_upstream restart "$@"
+        ;;
+    recreate)
+        run_upstream recreate "$@"
+        ;;
+    status|ps)
+        run_upstream status "$@"
+        ;;
+    logs)
+        run_upstream logs "$@"
+        ;;
+    inspect)
+        run_upstream inspect "$@"
+        ;;
+    printenv)
+        run_upstream printenv "$@"
+        ;;
+    pull)
+        run_upstream pull "$@"
+        ;;
+    compose-config)
+        run_upstream compose-config "$@"
+        ;;
+    config)
+        run_upstream config "$@"
+        ;;
+    secrets)
+        run_upstream secrets "$@"
+        ;;
+    update)
+        remote_exec "cd '${INSTALL_DIR}' && sh update.sh $(printf '%q ' "$@")" 300
+        ;;
+    reset)
+        remote_exec "cd '${INSTALL_DIR}' && sh reset.sh $(printf '%q ' "$@")" 120
+        ;;
+    check-connection)
+        log_step "Testing connection to ${TARGET_USER}@${TARGET_HOST} (Environment: ${TARGET_ENV})"
+        if remote_exec "uname -a" 8; then
+            log_info "Connection successful!"
+        else
+            die "Connection failed to ${TARGET_HOST}"
+        fi
+        ;;
+    verify)
+        verify_stack_health
+        ;;
+    remove-superuser)
+        enforce_remove_superuser
+        ;;
+    hosts)
+        if [[ "${1:-}" == "--apply" ]]; then
+            apply_hosts
+        else
+            show_hosts
+        fi
+        ;;
+    *)
+        die "Unknown command: '${COMMAND}'. Run '$(basename "$0") --help' for usage."
+        ;;
+esac

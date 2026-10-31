@@ -1,0 +1,1 @@
+bin/supabase-stack
