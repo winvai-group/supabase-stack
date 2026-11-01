@@ -254,9 +254,26 @@ The actual generated secrets are securely written to the remote `.env` file via 
 ## Supabase Studio Access from Windows 11
 
 ### 1. Configure Host Resolution
-Add the mapping to Windows 11 `hosts` file (`C:\Windows\System32\drivers\etc\hosts`).
+Configure the Windows 11 `hosts` file (`C:\Windows\System32\drivers\etc\hosts`) using the dedicated PowerShell script `scripts/Manage-HostsFile.ps1` which automatically creates timestamped backups prior to any modifications and flushes the DNS client cache.
 
 Run PowerShell as **Administrator**:
+
+**Add / Update domain mapping (with automated pre-modification backup):**
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress 192.168.59.141 -HostNames dev.supabase.local, dev.localhost
+```
+
+**Cancel / Remove domain mapping (with pre-modification backup):**
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames dev.supabase.local, dev.localhost
+```
+
+**Restore hosts file from latest backup:**
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Restore
+```
+
+*Quick One-Line Fallback:*
 ```powershell
 Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n192.168.59.141 dev.supabase.local dev.localhost"
 ```

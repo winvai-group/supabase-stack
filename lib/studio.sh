@@ -67,10 +67,10 @@ Password:       ${pass}
 
 Connecting from Windows 11 Browser:
 1. Ensure host resolution in C:\\Windows\\System32\\drivers\\etc\\hosts:
-   ${TARGET_HOST} ${TARGET_DOMAIN} dev.localhost
-
-   (PowerShell as Administrator):
-   Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${TARGET_HOST} ${TARGET_DOMAIN} dev.localhost"
+   - Automated via PowerShell Script (Run as Administrator):
+     powershell.exe -ExecutionPolicy Bypass -File .\\scripts\\Manage-HostsFile.ps1 -Add -IpAddress ${TARGET_HOST} -HostNames ${TARGET_DOMAIN}, dev.localhost
+   - Or quick fallback:
+     Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${TARGET_HOST} ${TARGET_DOMAIN} dev.localhost"
 
 2. Navigate to: https://${TARGET_DOMAIN}/
 3. In the HTTP Basic Auth dialog, enter:

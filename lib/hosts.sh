@@ -44,20 +44,28 @@ show_windows_hosts() {
 ================================================================================
              Windows 11 Hosts Configuration for Supabase Studio
 ================================================================================
-File Location:
-  C:\\Windows\\System32\\drivers\\etc\\hosts
+Target Host: ${host_ip}
+Domain:      ${domain} (and dev.localhost)
+Hosts File:  C:\\Windows\\System32\\drivers\\etc\\hosts
 
-Required Mapping:
-  ${host_ip}    ${domain} dev.localhost
+1. Automated Management via PowerShell Script (Run PowerShell as Administrator):
+   - Add / Update domain mapping (with automated pre-modification backup):
+     powershell.exe -ExecutionPolicy Bypass -File .\\scripts\\Manage-HostsFile.ps1 -Add -IpAddress ${host_ip} -HostNames ${domain}, dev.localhost
 
-One-Line Automated Installation (Run PowerShell as Administrator):
-  Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${host_ip} ${domain} dev.localhost"
+   - Cancel / Remove domain mapping (with pre-modification backup):
+     powershell.exe -ExecutionPolicy Bypass -File .\\scripts\\Manage-HostsFile.ps1 -Remove -HostNames ${domain}, dev.localhost
 
-Verification (PowerShell or Command Prompt):
-  Test-NetConnection -ComputerName ${domain} -Port 443
+   - Restore hosts file from latest backup:
+     powershell.exe -ExecutionPolicy Bypass -File .\\scripts\\Manage-HostsFile.ps1 -Restore
+
+2. Quick One-Line Fallback (Run PowerShell as Administrator):
+   Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${host_ip} ${domain} dev.localhost"
+
+3. Verification (PowerShell or Command Prompt):
+   Test-NetConnection -ComputerName ${domain} -Port 443
 
 After adding the entry, open your browser to:
-  https://${domain}/
+   https://${domain}/
 ================================================================================
 
 EOF

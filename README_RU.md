@@ -256,14 +256,31 @@ JWT_JWKS=**************** [MASKED]
 ## 8. Доступ к Supabase Studio из браузера Windows 11
 
 ### Шаг 1: Настройка hosts в Windows 11
-Добавьте запись сопоставления IP и домена в файл `C:\Windows\System32\drivers\etc\hosts`.
+Для удобного управления сопоставлением доменов в файле `C:\Windows\System32\drivers\etc\hosts` разработан специальный PowerShell-скрипт `scripts/Manage-HostsFile.ps1`, который автоматически создаёт резервную копию перед любыми изменениями и сбрасывает кэш DNS-клиента Windows.
 
 Запустите **PowerShell от имени Администратора**:
+
+**Добавление / обновление сопоставления доменов (с автоматическим бэкапом):**
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress 192.168.59.141 -HostNames dev.supabase.local, dev.localhost
+```
+
+**Отмена / удаление сопоставления доменов (с автоматическим бэкапом):**
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames dev.supabase.local, dev.localhost
+```
+
+**Восстановление файла hosts из последней резервной копии:**
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Restore
+```
+
+*Быстрый однострочный вариант (без сохранения бэкапа):*
 ```powershell
 Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n192.168.59.141 dev.supabase.local dev.localhost"
 ```
 
-Проверьте подключение по HTTPS:
+Проверьте сетевую связность по HTTPS:
 ```powershell
 Test-NetConnection -ComputerName dev.supabase.local -Port 443
 ```

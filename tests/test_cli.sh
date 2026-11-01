@@ -43,6 +43,7 @@ fi
 echo -n "Test 4: hosts --windows output... "
 win_hosts_output=$("$BIN" hosts --windows)
 if echo "$win_hosts_output" | grep -q "Windows 11 Hosts Configuration" && \
+   echo "$win_hosts_output" | grep -q "Manage-HostsFile.ps1" && \
    echo "$win_hosts_output" | grep -q "Add-Content"; then
     echo "PASS"
 else
