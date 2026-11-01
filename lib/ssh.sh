@@ -132,6 +132,97 @@ remote_copy() {
     return "$exit_code"
 }
 
+# Fetch files from remote host via SCP with strict anti-hang guarantees
+remote_fetch() {
+    local src="$1"
+    local dest="$2"
+    local timeout_secs="${3:-60}"
+
+    local helper_path=""
+    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+        helper_path=$(_build_askpass_helper)
+    fi
+
+    local -a scp_opts=(
+        -o "StrictHostKeyChecking=no"
+        -o "UserKnownHostsFile=/dev/null"
+        -o "LogLevel=ERROR"
+        -o "ConnectTimeout=15"
+        -o "ServerAliveInterval=5"
+        -o "ServerAliveCountMax=3"
+        -P "${TARGET_PORT:-22}"
+    )
+
+    if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
+        scp_opts+=(-i "${TARGET_SSH_KEY}")
+    fi
+
+    if [[ -n "${TARGET_JUMP_HOST:-}" ]]; then
+        scp_opts+=(-J "${TARGET_JUMP_HOST}")
+    fi
+
+    local exit_code=0
+    if [[ -n "$helper_path" ]]; then
+        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+            timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" < /dev/null || exit_code=$?
+    else
+        timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" < /dev/null || exit_code=$?
+    fi
+
+    _cleanup_askpass_helper "$helper_path"
+    return "$exit_code"
+}
+
+# Stream stdin to remote command over SSH
+remote_stream_in() {
+    local cmd="$1"
+    local timeout_secs="${2:-300}"
+
+    local helper_path=""
+    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+        helper_path=$(_build_askpass_helper)
+    fi
+
+    local -a ssh_opts
+    read -ra ssh_opts < <(_build_ssh_opts)
+
+    local exit_code=0
+    if [[ -n "$helper_path" ]]; then
+        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+            timeout "${timeout_secs}s" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    else
+        timeout "${timeout_secs}s" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    fi
+
+    _cleanup_askpass_helper "$helper_path"
+    return "$exit_code"
+}
+
+# Stream stdout from remote command over SSH
+remote_stream_out() {
+    local cmd="$1"
+    local timeout_secs="${2:-300}"
+
+    local helper_path=""
+    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+        helper_path=$(_build_askpass_helper)
+    fi
+
+    local -a ssh_opts
+    read -ra ssh_opts < <(_build_ssh_opts)
+
+    local exit_code=0
+    if [[ -n "$helper_path" ]]; then
+        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+            timeout "${timeout_secs}s" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" < /dev/null || exit_code=$?
+    else
+        timeout "${timeout_secs}s" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" < /dev/null || exit_code=$?
+    fi
+
+    _cleanup_askpass_helper "$helper_path"
+    return "$exit_code"
+}
+
 # Run command with sudo privileges on remote host
 remote_sudo() {
     local cmd="$1"

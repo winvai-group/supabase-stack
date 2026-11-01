@@ -36,6 +36,10 @@ source "${PROJECT_ROOT}/lib/deploy.sh"
 source "${PROJECT_ROOT}/lib/verify.sh"
 # shellcheck source=lib/hosts.sh
 source "${PROJECT_ROOT}/lib/hosts.sh"
+# shellcheck source=lib/cache_certs.sh
+source "${PROJECT_ROOT}/lib/cache_certs.sh"
+# shellcheck source=lib/cache_images.sh
+source "${PROJECT_ROOT}/lib/cache_images.sh"
 
 readonly VERSION="1.1.0"
 
@@ -59,7 +63,8 @@ Global Options:
 
 Deployment & Lifecycle Commands:
   setup [options]              Bootstrap target host, sync files, and start stack
-                               Flags: --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes
+                               Flags: --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
+                                      --update-images, --skip-image-cache, --force-renewal
   start | up                   Start the stack (docker compose up -d --wait)
   stop | down                  Stop the stack (docker compose down)
   restart [svc...]             Restart the stack or specific services (--except supported)
@@ -94,6 +99,15 @@ Verification & Helpers:
   remove-superuser             Enforce non-superuser model & reassign DB objects
   hosts [options]              Display or apply domain hosts entry (--windows, --apply)
   export-dev-ca                Export Dev Root CA certificate for Windows 11 trust store
+
+Certificate & Image Caching (Untracked):
+  backup-certs                 Back up remote SSL certificates to local cache
+  restore-certs                Restore cached SSL certificates to target volume
+  cert-status                  Display SSL certificate cache status
+  cache-images                 Save target container images to local image cache
+  load-images                  Load locally cached container images to target host
+  update-images                Pull latest images from registry and refresh local cache
+  image-status                 Display container image cache details & manifest
 
 EOF
 }
@@ -171,6 +185,18 @@ case "$COMMAND" in
                     ;;
                 -y|--yes)
                     assume_yes=1
+                    shift
+                    ;;
+                --update-images)
+                    export UPDATE_IMAGES=1
+                    shift
+                    ;;
+                --skip-image-cache|--no-image-cache)
+                    export SKIP_IMAGE_CACHE=1
+                    shift
+                    ;;
+                --force-renewal)
+                    export FORCE_CERT_RENEWAL=1
                     shift
                     ;;
                 *)
@@ -283,6 +309,27 @@ case "$COMMAND" in
                 show_hosts
                 ;;
         esac
+        ;;
+    backup-certs)
+        backup_certs "$@"
+        ;;
+    restore-certs)
+        restore_certs "$@"
+        ;;
+    cert-status)
+        show_cert_cache_status "$@"
+        ;;
+    cache-images)
+        save_image_cache "$@"
+        ;;
+    load-images)
+        load_image_cache "$@"
+        ;;
+    update-images)
+        update_image_cache "$@"
+        ;;
+    image-status)
+        show_image_cache_status "$@"
         ;;
     *)
         die "Unknown command: '${COMMAND}'. Run '$(basename "$0") --help' for usage."

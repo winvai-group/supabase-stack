@@ -26,13 +26,17 @@ prompt*.md
 *.pfx
 *.p12
 
-# Backup and temporary files
+# Backup, cache, and temporary files
 *.bak
 *.bak.*
 *.old
 *.tmp
 backups/
 .tmp/
+cache/
+cache/**
+*.tar
+*.tar.gz
 
 # Logs and runtime data
 *.log

@@ -23,6 +23,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/templates.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/superuser.sh"
 # shellcheck source=lib/mask.sh
 source "$(dirname "${BASH_SOURCE[0]}")/mask.sh"
+# shellcheck source=lib/cache_certs.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cache_certs.sh"
+# shellcheck source=lib/cache_images.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cache_images.sh"
 
 # Resolve local vendor docker directory
 resolve_local_vendor_dir() {
@@ -262,10 +266,24 @@ fi
 
 # 4. Pull and start stack
 start_target_stack() {
-    log_step "Pulling images and starting Supabase Stack on ${TARGET_HOST}"
+    log_step "Preparing container images and starting Supabase Stack on ${TARGET_HOST}"
 
-    # Allow adequate time for downloading 14 large container images (~3-4GB)
-    remote_exec "cd '${INSTALL_DIR}' && docker compose pull" 1800
+    # Container image cache handling for dev machine
+    if [[ "${UPDATE_IMAGES:-0}" == "1" ]]; then
+        update_image_cache
+    elif [[ "${TARGET_ENV}" == "dev" && "${SKIP_IMAGE_CACHE:-0}" != "1" ]]; then
+        local img_cache_dir
+        img_cache_dir="$(get_image_cache_dir)"
+        if find "$img_cache_dir" -maxdepth 1 -name "*.tar" -size +0c 2>/dev/null | grep -q .; then
+            log_info "Loading container images from local cache to accelerate deployment..."
+            load_image_cache || true
+        else
+            remote_exec "cd '${INSTALL_DIR}' && docker compose pull" 1800
+        fi
+    else
+        remote_exec "cd '${INSTALL_DIR}' && docker compose pull" 1800
+    fi
+
     remote_exec "cd '${INSTALL_DIR}' && docker compose up -d --wait" 600
 
     if [[ "$REMOVE_SUPERUSER" == "true" ]]; then
@@ -277,6 +295,11 @@ start_target_stack() {
     local mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
     remote_exec "$mcp_role_cmd" 30
     log_info "Studio MCP credentials configured."
+
+    # Cache active certificates locally on stage/prod to prevent ACME rate limits
+    if [[ "$TARGET_SSL_MODE" != "self-signed" ]]; then
+        backup_certs "${TARGET_ENV}" >/dev/null 2>&1 || true
+    fi
 
     log_info "Supabase Stack started successfully on ${TARGET_HOST}!"
 }

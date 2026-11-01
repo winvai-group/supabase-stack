@@ -7,6 +7,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+# shellcheck source=lib/cache_certs.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cache_certs.sh"
 
 # Generate cryptographically secure self-signed SAN certificates for Dev
 generate_dev_ssl() {
@@ -103,6 +105,12 @@ deploy_ssl_to_target() {
         rm -rf "$local_tmp"
         log_info "Dev SSL certificates deployed to ${INSTALL_DIR}/volumes/proxy/nginx/certs"
     else
-        log_info "SSL mode is '${ssl_mode}'. Let's Encrypt certbot will handle certificate issuance via HTTP-01 challenge."
+        # Stage / Prod with Let's Encrypt: restore cached certs if valid to prevent ACME rate limits
+        if [[ "${FORCE_CERT_RENEWAL:-0}" != "1" ]] && is_cert_cache_valid "${TARGET_ENV}"; then
+            log_info "Valid SSL certificate cache found for ${domain}. Restoring to avoid Let's Encrypt rate limits..."
+            restore_certs "${TARGET_ENV}" || true
+        else
+            log_info "SSL mode is '${ssl_mode}'. Let's Encrypt certbot will handle certificate issuance via HTTP-01 challenge."
+        fi
     fi
 }

@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/cache_certs.sh - Local SSL Certificate Cache Manager (Stage & Prod)
+# ==============================================================================
+
+# Include guard
+if [[ -n "${_SUPA_CACHE_CERTS_SH_LOADED:-}" ]]; then
+    return 0
+fi
+_SUPA_CACHE_CERTS_SH_LOADED=1
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/config.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+# shellcheck source=lib/ssh.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+
+get_cert_cache_dir() {
+    local env_name="${1:-$TARGET_ENV}"
+    local base_dir
+    base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/cache/certs/${env_name}"
+    ensure_dir "$base_dir" 0700
+    echo "$base_dir"
+}
+
+get_cert_cache_archive() {
+    local env_name="${1:-$TARGET_ENV}"
+    local cache_dir
+    cache_dir="$(get_cert_cache_dir "$env_name")"
+    echo "${cache_dir}/letsencrypt-certs.tar.gz"
+}
+
+is_cert_cache_valid() {
+    local env_name="${1:-${TARGET_ENV:-stage}}"
+    local archive
+    archive="$(get_cert_cache_archive "$env_name")"
+
+    if [[ ! -f "$archive" || ! -s "$archive" ]]; then
+        return 1
+    fi
+
+    # Extract certificate text from archive
+    local cert_text
+    if ! cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null); then
+        return 1
+    fi
+
+    if [[ -z "$cert_text" ]]; then
+        return 1
+    fi
+
+    # Check if certificate is valid for at least 86400 seconds (1 day)
+    if echo "$cert_text" | openssl x509 -noout -checkend 86400 >/dev/null 2>&1; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+backup_certs() {
+    local env_name="${1:-${TARGET_ENV:-stage}}"
+    local domain="${TARGET_DOMAIN:-}"
+    log_step "Backing up SSL certificates from ${TARGET_HOST:-localhost} to local cache (${env_name})"
+
+    local remote_script="
+set -e
+vol_path=\$(docker volume inspect supabase_nginx_letsencrypt --format '{{.Mountpoint}}' 2>/dev/null || true)
+if [ -z \"\$vol_path\" ] || [ ! -d \"\$vol_path/live\" ]; then
+    echo 'ERROR: No certificates found in docker volume supabase_nginx_letsencrypt' >&2
+    exit 2
+fi
+
+tar -czf /tmp/supa_certs_backup.tar.gz -C \"\$vol_path\" .
+chown '${TARGET_USER}:${TARGET_USER}' /tmp/supa_certs_backup.tar.gz
+chmod 0600 /tmp/supa_certs_backup.tar.gz
+"
+
+    if ! remote_sudo "$remote_script" 30; then
+        log_warn "Could not create certificate archive on target ${TARGET_HOST}."
+        return 1
+    fi
+
+    local archive
+    archive="$(get_cert_cache_archive "$env_name")"
+    ensure_dir "$(dirname "$archive")" 0700
+
+    if ! remote_fetch "/tmp/supa_certs_backup.tar.gz" "$archive" 60; then
+        remote_sudo "rm -f /tmp/supa_certs_backup.tar.gz" 15 || true
+        log_warn "Failed to download certificate backup from ${TARGET_HOST}."
+        return 1
+    fi
+
+    remote_sudo "rm -f /tmp/supa_certs_backup.tar.gz" 15 || true
+    chmod 0600 "$archive"
+
+    # Extract human-readable cert details
+    local expiry
+    expiry=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2- || echo 'Unknown')
+
+    log_info "Certificates cached locally: ${archive}"
+    log_info "Domain: ${domain} | Expiration: ${expiry}"
+    return 0
+}
+
+restore_certs() {
+    local env_name="${1:-${TARGET_ENV:-stage}}"
+    local domain="${TARGET_DOMAIN:-}"
+    local archive
+    archive="$(get_cert_cache_archive "$env_name")"
+
+    if ! is_cert_cache_valid "$env_name"; then
+        log_warn "No valid cached certificates found for ${env_name} in ${archive}."
+        return 1
+    fi
+
+    log_step "Restoring cached SSL certificates for ${domain} on ${TARGET_HOST:-localhost}"
+
+    # Copy archive to remote host
+    if ! remote_copy "$archive" "/tmp/supa_certs_restore.tar.gz" 60; then
+        log_warn "Failed to upload certificate archive to ${TARGET_HOST}."
+        return 1
+    fi
+
+    local remote_restore_script="
+set -e
+docker volume create supabase_nginx_letsencrypt >/dev/null 2>&1 || true
+vol_path=\$(docker volume inspect supabase_nginx_letsencrypt --format '{{.Mountpoint}}')
+mkdir -p \"\$vol_path\"
+tar -xzf /tmp/supa_certs_restore.tar.gz -C \"\$vol_path\"
+rm -f /tmp/supa_certs_restore.tar.gz
+
+# If nginx container is running, trigger config reload
+if docker compose ps -q nginx 2>/dev/null | grep -q .; then
+    docker compose exec -T nginx nginx -s reload 2>/dev/null || true
+fi
+"
+
+    if ! remote_sudo "$remote_restore_script" 45; then
+        remote_sudo "rm -f /tmp/supa_certs_restore.tar.gz" 15 || true
+        log_warn "Failed to extract certificates into docker volume on ${TARGET_HOST}."
+        return 1
+    fi
+
+    log_info "Cached SSL certificates successfully restored to volume supabase_nginx_letsencrypt."
+    return 0
+}
+
+show_cert_cache_status() {
+    local env_name="${1:-${TARGET_ENV:-stage}}"
+    local archive
+    archive="$(get_cert_cache_archive "$env_name")"
+
+    echo ""
+    echo "================================================================================"
+    echo "                      SSL Certificate Cache Status (${env_name})"
+    echo "================================================================================"
+    echo "Cache File:   ${archive}"
+
+    if [[ ! -f "$archive" ]]; then
+        echo "Status:       NOT CACHED (No local certificate backup)"
+        echo "================================================================================"
+        echo ""
+        return 0
+    fi
+
+    local size
+    size=$(ls -lh "$archive" | awk '{print $5}')
+    local cert_text
+    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || true)
+
+    if [[ -z "$cert_text" ]]; then
+        echo "Status:       INVALID (Archive does not contain expected certificate)"
+        echo "Size:         ${size}"
+        echo "================================================================================"
+        echo ""
+        return 0
+    fi
+
+    local subject expiry
+    subject=$(echo "$cert_text" | openssl x509 -noout -subject 2>/dev/null | sed 's/^subject=//')
+    expiry=$(echo "$cert_text" | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2-)
+
+    local is_valid="VALID (Active & Unexpired)"
+    if ! echo "$cert_text" | openssl x509 -noout -checkend 0 >/dev/null 2>&1; then
+        is_valid="EXPIRED"
+    fi
+
+    echo "Status:       ${is_valid}"
+    echo "Subject:      ${subject}"
+    echo "Expires:      ${expiry}"
+    echo "Archive Size: ${size}"
+    echo "================================================================================"
+    echo ""
+}

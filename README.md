@@ -50,6 +50,8 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
   - `utils/rotate-new-api-keys.sh`: `--update-env`, `--unmask`.
   - `utils/upgrade-pg17.sh`: `--yes`.
   - `utils/db-passwd.sh`, `utils/reassign-owner.sh`.
+- **Local SSL Certificate Caching (Stage & Prod)**: Automated local caching of Let's Encrypt certificates, accounts, and DH parameters (gitignored in `cache/certs/`) to prevent ACME rate limit exhaustion (`too many certificates issued`) during frequent redeployments.
+- **Local Container Image Caching (Dev)**: Automated caching and streaming of stack container image tarballs (gitignored in `cache/images/`) directly over SSH to accelerate repeated clean-state dev testing, with on-demand refresh (`--update-images`).
 - **Windows 11 Studio Integration**: Built-in helpers to configure Windows 11 host resolution (`C:\Windows\System32\drivers\etc\hosts`) and export the Dev Root CA for instant browser trust.
 - **Studio Credentials CLI**: One-click command and flag (`-s, --studio-credentials`) to display Studio URL, username, and password.
 - **Unified Configuration**: A single configuration file (`config/supabase-stack.conf`) configures all environments, domains, SSH connections, jump hosts, and SMTP settings.
@@ -81,7 +83,12 @@ supabase-stack/
 │   ├── studio.sh                 # Studio credentials extractor and Windows 11 access helpers
 │   ├── deploy.sh                 # Host bootstrap, synchronization, and stack launcher
 │   ├── verify.sh                 # End-to-end integration health probes
-│   └── hosts.sh                  # Client /etc/hosts & Windows 11 hosts helper
+│   ├── hosts.sh                  # Client /etc/hosts & Windows 11 hosts helper
+│   ├── cache_certs.sh            # SSL certificate local cache manager (Stage & Prod)
+│   └── cache_images.sh           # Container image local cache manager (Dev)
+├── cache/                        # Local untracked storage for certs & container images
+│   ├── certs/                    # Let's Encrypt archives (stage, prod)
+│   └── images/                   # Exported container image archives (*.tar) & manifest
 ├── config/
 │   ├── supabase-stack.conf.example # Tracked safe template with dummy placeholders
 │   ├── supabase-stack.conf       # Active configuration (gitignored)
@@ -212,6 +219,17 @@ All commands accept `-e, --env <dev|stage|prod>` (defaults to `dev`) and `-c, --
 | `export-dev-ca` | Exports Dev Root CA for Windows 11 certificate store | `[target_file]` |
 | `verify` | Runs end-to-end integration health checks | None |
 | `check-connection` | Validates SSH reachability and authentication | None |
+
+### Local Caching & Performance Optimization
+| Command | Description | Supported Flags |
+|:---|:---|:---|
+| `backup-certs` | Backs up remote SSL certificates to local cache | `[env]` |
+| `restore-certs` | Restores cached SSL certificates to target volume | `[env]` |
+| `cert-status` | Displays SSL certificate cache status and expiration | `[env]` |
+| `cache-images` | Saves target container images to local image cache | `[--force]` |
+| `load-images` | Loads locally cached container images to target host | None |
+| `update-images` | Pulls latest images from registry and refreshes local cache | None |
+| `image-status` | Displays container image cache details & manifest | None |
 
 ---
 
@@ -405,6 +423,61 @@ Execute the automated test suite covering CLI parsing, secret masking, configura
 ```bash
 ./tests/run_all.sh
 ```
+
+---
+
+## Local Caching & Performance Optimization
+
+To protect against external rate limits and accelerate development iteration cycles, `supabase-stack` includes local caching systems for SSL certificates and container images. Both cache directories are strictly excluded from version control (`.gitignore`).
+
+### 1. SSL Certificate Caching (Stage & Prod)
+Let's Encrypt enforces a strict limit of 5 duplicate certificates per week per domain. When frequently resetting and redeploying test environments, this limit can block deployments for up to 7 days.
+
+`supabase-stack` automatically captures and caches issued certificates, ACME accounts, renewal metadata, and DH parameters from `supabase_nginx_letsencrypt` into `cache/certs/<env>/`:
+
+- **Automatic Restore**: During `setup`, if a valid cached certificate exists for the target domain, it is restored into the volume before Nginx boots. Nginx reuses the existing certificate, eliminating ACME requests.
+- **Automatic Backup**: After successful deployment, newly issued or renewed certificates are automatically synchronized to local cache.
+- **Manual Commands**:
+  ```bash
+  # Check certificate cache status and expiration
+  ./supabase-stack.sh -e stage cert-status
+
+  # Explicitly backup certificates from target to local cache
+  ./supabase-stack.sh -e stage backup-certs
+
+  # Explicitly restore cached certificates to target host volume
+  ./supabase-stack.sh -e stage restore-certs
+
+  # Bypass cache and force fresh certificate issuance
+  ./supabase-stack.sh -e stage setup --force-renewal
+  ```
+
+### 2. Container Image Caching (Dev)
+Downloading the full 14-container stack (~3.5 GB) from public registries on every clean-state test cycle consumes substantial time and bandwidth.
+
+`supabase-stack` streams container images directly over SSH between Docker and the local `cache/images/` directory:
+
+- **Fast Dev Deployment**: When running `setup` on `dev`, images found in `cache/images/` are loaded via direct SSH streaming into the Docker daemon. Transferring over local virtual networks takes seconds rather than minutes.
+- **On-Demand Update**: Update images in the cache whenever new versions are needed:
+  ```bash
+  # Check image cache status and manifest
+  ./supabase-stack.sh -e dev image-status
+
+  # Save/export stack images from dev machine to local cache
+  ./supabase-stack.sh -e dev cache-images
+
+  # Load cached images onto dev machine
+  ./supabase-stack.sh -e dev load-images
+
+  # Pull latest images from registries and update local cache
+  ./supabase-stack.sh -e dev update-images
+
+  # Deploy to dev while updating images in cache
+  ./supabase-stack.sh -e dev setup --update-images
+
+  # Deploy to dev while skipping local cache
+  ./supabase-stack.sh -e dev setup --skip-image-cache
+  ```
 
 ---
 
