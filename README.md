@@ -10,14 +10,16 @@ A production-grade, modular orchestration and management service for self-hostin
 3. [Repository Structure](#repository-structure)
 4. [Prerequisites & Supported Systems](#prerequisites--supported-systems)
 5. [Configuration Guide](#configuration-guide)
-6. [CLI Command Reference](#cli-command-reference)
-7. [Environment Lifecycle & Deployment](#environment-lifecycle--deployment)
-8. [Security & Non-Superuser Model](#security--non-superuser-model)
-9. [Custom Email Templates](#custom-email-templates)
-10. [S3 Protocol Endpoint](#s3-protocol-endpoint)
-11. [Verification & Testing](#verification--testing)
-12. [Troubleshooting & FAQ](#troubleshooting--faq)
-13. [Translations](#translations)
+6. [CLI Command & Upstream Flags Reference](#cli-command--upstream-flags-reference)
+7. [Zero Terminal Secret Exposure (Masking)](#zero-terminal-secret-exposure-masking)
+8. [Supabase Studio Access from Windows 11](#supabase-studio-access-from-windows-11)
+9. [Studio Credentials Retrieval](#studio-credentials-retrieval)
+10. [Environment Lifecycle & Deployment](#environment-lifecycle--deployment)
+11. [Security & Non-Superuser Model](#security--non-superuser-model)
+12. [Custom Email Templates](#custom-email-templates)
+13. [S3 Protocol Endpoint](#s3-protocol-endpoint)
+14. [Verification & Testing](#verification--testing)
+15. [Translations](#translations)
 
 ---
 
@@ -36,9 +38,21 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
 
 ## Key Architecture & Features
 
-- **Upstream Immutability**: All original files in `supabase-master/docker/*` are preserved untouched. Enhancements are injected dynamically through Docker Compose overlay layers (`COMPOSE_FILE`).
+- **Upstream Immutability**: All original files in `supabase-master/docker/*` are preserved untouched. Enhancements are injected dynamically through Docker Compose overlay layers (`COMPOSE_FILE`) and modular wrapper utilities.
+- **Zero Terminal Secret Exposure**: Passwords, JWT secrets, database credentials, and API keys generated during deployment and key rotation are automatically masked in console output (`**************** [MASKED]`).
+- **Complete Upstream Flag Support**: The orchestrator surfaces all operational flags from upstream scripts:
+  - `run.sh`: `start`, `stop`, `restart`, `recreate`, `status`, `logs`, `inspect`, `printenv`, `pull`, `config`, `compose-config`, `secrets`.
+  - `setup.sh`: `--skip-deps`, `--with-aws`, `-p|--project-dir`, `--ref`, `--head`, `-y|--yes`.
+  - `update.sh`: `--dry-run`, `--to`, `--from`, `-y|--yes`.
+  - `reset.sh`: `-y`.
+  - `utils/generate-keys.sh`: `--update-env`, `--unmask`.
+  - `utils/add-new-auth-keys.sh`: `--update-env`, `--unmask`.
+  - `utils/rotate-new-api-keys.sh`: `--update-env`, `--unmask`.
+  - `utils/upgrade-pg17.sh`: `--yes`.
+  - `utils/db-passwd.sh`, `utils/reassign-owner.sh`.
+- **Windows 11 Studio Integration**: Built-in helpers to configure Windows 11 host resolution (`C:\Windows\System32\drivers\etc\hosts`) and export the Dev Root CA for instant browser trust.
+- **Studio Credentials CLI**: One-click command and flag (`-s, --studio-credentials`) to display Studio URL, username, and password.
 - **Unified Configuration**: A single configuration file (`config/supabase-stack.conf`) configures all environments, domains, SSH connections, jump hosts, and SMTP settings.
-- **Full Upstream CLI Compatibility**: Every native flag and subcommand from upstream `run.sh`, `setup.sh`, `update.sh`, and `reset.sh` is accessible via `supabase-stack`.
 - **Integrated Observability**: Logflare analytics, Vector log collection, and Supabase Studio Logs Explorer enabled out-of-the-box.
 - **Enterprise HTTPS**: Nginx reverse proxy with automated Let's Encrypt certificates on stage/prod, and cryptographically secure OpenSSL SAN certificates on dev.
 - **Zero-Superuser Studio Security**: Reassigns public schema ownership to the standard `postgres` role and removes superuser permissions from Studio/Meta.
@@ -53,7 +67,7 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
 ```text
 supabase-stack/
 ├── bin/
-│   └── supabase-stack            # Primary orchestrator CLI entrypoint (< 150 lines)
+│   └── supabase-stack            # Primary orchestrator CLI entrypoint (< 300 lines)
 ├── lib/
 │   ├── common.sh                 # Shared utilities, logging, millisecond backup, timeouts
 │   ├── config.sh                 # Configuration loader and environment profile resolver
@@ -62,12 +76,16 @@ supabase-stack/
 │   ├── ssl.sh                    # OpenSSL self-signed and Let's Encrypt certificate manager
 │   ├── templates.sh              # Responsive email templates and GoTrue integration
 │   ├── superuser.sh              # Studio non-superuser enforcer and DB object reassigner
+│   ├── mask.sh                   # Stream filter masking passwords and secrets on stdout
+│   ├── upstream.sh               # Upstream Docker script and utility flag dispatcher
+│   ├── studio.sh                 # Studio credentials extractor and Windows 11 access helpers
 │   ├── deploy.sh                 # Host bootstrap, synchronization, and stack launcher
 │   ├── verify.sh                 # End-to-end integration health probes
-│   └── hosts.sh                  # Client /etc/hosts manager for local dev domains
+│   └── hosts.sh                  # Client /etc/hosts & Windows 11 hosts helper
 ├── config/
 │   ├── supabase-stack.conf.example # Tracked safe template with dummy placeholders
-│   └── supabase-stack.conf       # Active configuration (gitignored)
+│   ├── supabase-stack.conf       # Active configuration (gitignored)
+│   └── dev-root-ca.crt           # Exported Dev Root CA for Windows 11 trust store
 ├── overlays/
 │   └── docker-compose.custom.yml # Compose layer for email templates & dev SSL
 ├── templates/
@@ -78,7 +96,8 @@ supabase-stack/
 │       ├── invite.html
 │       └── email_change.html
 ├── tests/
-│   ├── test_cli.sh               # CLI parser and help tests
+│   ├── test_cli.sh               # CLI parser and flag interface tests
+│   ├── test_mask.sh              # Secret masking filter tests
 │   ├── test_config.sh            # Configuration loader and profile switch tests
 │   ├── test_ssl.sh               # OpenSSL SAN certificate generation tests
 │   ├── test_ssh.sh               # Remote connectivity and jump-host tests
@@ -86,6 +105,8 @@ supabase-stack/
 ├── supabase-master/              # Official upstream Supabase repository (read-only)
 │   └── docker/                   # Upstream compose files and utility scripts
 ├── supabase-stack.sh             # Convenience symlink to bin/supabase-stack
+├── prompt.md                     # Canonical English agent instruction specification
+├── prompt_ru.md                  # Russian agent instruction specification
 ├── .gitignore                    # Version control exclusions protecting secrets
 ├── .gitattributes                # Consistent LF line endings
 ├── README.md                     # Canonical English documentation
@@ -114,7 +135,7 @@ supabase-stack/
    ```bash
    cp config/supabase-stack.conf.example config/supabase-stack.conf
    ```
-2. Populate the required host, domain, and credential fields:
+2. Populate host, domain, and credential parameters in `config/supabase-stack.conf`:
 
 ```ini
 # Global stack defaults
@@ -154,57 +175,218 @@ STAGE_SSL_MODE="letsencrypt"
 
 ---
 
-## CLI Command Reference
+## CLI Command & Upstream Flags Reference
 
-All commands support `--env <dev|stage|prod>` (defaults to `dev`).
+All commands accept `-e, --env <dev|stage|prod>` (defaults to `dev`) and `-c, --config <file>`.
 
-| Command | Description |
-|:---|:---|
-| `./supabase-stack.sh setup` | Bootstraps target host, installs Docker, syncs files, and starts stack |
-| `./supabase-stack.sh start` | Starts all services (`docker compose up -d --wait`) |
-| `./supabase-stack.sh stop` | Stops the stack (`docker compose down`) |
-| `./supabase-stack.sh restart [svc...]` | Restarts the stack (supports `--except <svc>...`) |
-| `./supabase-stack.sh recreate [svc...]` | Force-recreates services (supports `--except <svc>...`) |
-| `./supabase-stack.sh status` | Displays container status (`docker compose ps`) |
-| `./supabase-stack.sh logs [svc]` | Follows live container logs |
-| `./supabase-stack.sh pull` | Pulls latest Docker images |
-| `./supabase-stack.sh secrets` | Displays database passwords, JWT secrets, and API keys |
-| `./supabase-stack.sh verify` | Runs automated health probes across all 10+ stack services |
-| `./supabase-stack.sh remove-superuser` | Reassigns public schema objects from `supabase_admin` to `postgres` |
-| `./supabase-stack.sh hosts [--apply]` | Shows or applies `/etc/hosts` mapping for local dev domains |
-| `./supabase-stack.sh check-connection` | Validates SSH reachability and authentication to target environment |
+### Deployment & Lifecycle
+| Command | Description | Supported Flags |
+|:---|:---|:---|
+| `setup` | Prepares target, syncs files, sets `.env`, and starts stack | `--skip-deps`, `--with-aws`, `-p\|--project-dir <dir>`, `-y\|--yes` |
+| `start` / `up` | Starts all services (`docker compose up -d --wait`) | None |
+| `stop` / `down` | Stops the stack (`docker compose down`) | None |
+| `restart` | Restarts the stack or specific services | `[services...]`, `--except <svc>...` |
+| `recreate` | Force-recreates services | `[services...]`, `--except <svc>...` |
+| `status` / `ps` | Displays running containers and ports | None |
+| `logs` | Follows service logs | `[service]` |
+| `pull` | Pulls all container images | None |
+| `update` | Updates deployment in-place using upstream `update.sh` | `--dry-run`, `--to <tag>`, `--from <ref>`, `-y\|--yes` |
+| `reset` | Wipes data and containers via upstream `reset.sh` | `-y` |
+
+### Cryptographic Keys & Upstream Utilities
+| Command | Description | Supported Flags |
+|:---|:---|:---|
+| `generate-keys` | Generates secrets and legacy symmetric keys | `--update-env`, `--unmask` |
+| `add-new-auth-keys` | Generates EC P-256 keypair and opaque API keys | `--update-env`, `--unmask` |
+| `rotate-new-api-keys` | Rotates opaque API keys (`sb_publishable_`, `sb_secret_`) | `--update-env`, `--unmask` |
+| `upgrade-pg17` | Upgrades PostgreSQL from 15 to 17 in-place | `--yes` |
+| `db-passwd` | Changes PostgreSQL database passwords | Interactive / `.env` driven |
+| `reassign-owner` | Reassigns `public` schema ownership to `postgres` role | None |
+
+### Studio & Access Helpers
+| Command | Description | Supported Flags |
+|:---|:---|:---|
+| `-s, --studio-credentials` | Displays Studio URL, username, and password | Global flag |
+| `studio-credentials` | Displays Studio credentials and access instructions | Subcommand |
+| `hosts` | Displays domain resolution mapping | `--windows` / `-w`, `--apply` |
+| `export-dev-ca` | Exports Dev Root CA for Windows 11 certificate store | `[target_file]` |
+| `verify` | Runs end-to-end integration health checks | None |
+| `check-connection` | Validates SSH reachability and authentication | None |
+
+---
+
+## Zero Terminal Secret Exposure (Masking)
+
+During stack deployment (`setup`) and key generation (`generate-keys`, `add-new-auth-keys`, `rotate-new-api-keys`), all secrets written to the console are automatically intercepted and masked:
+
+```text
+===> Configuring target environment variables (.env)
+Generating secrets and cryptographic keys (console output masked)...
+
+JWT_SECRET=**************** [MASKED]
+ANON_KEY=**************** [MASKED]
+SERVICE_ROLE_KEY=**************** [MASKED]
+SECRET_KEY_BASE=**************** [MASKED]
+REALTIME_DB_ENC_KEY=**************** [MASKED]
+VAULT_ENC_KEY=**************** [MASKED]
+PG_META_CRYPTO_KEY=**************** [MASKED]
+LOGFLARE_PUBLIC_ACCESS_TOKEN=**************** [MASKED]
+LOGFLARE_PRIVATE_ACCESS_TOKEN=**************** [MASKED]
+S3_PROTOCOL_ACCESS_KEY_ID=**************** [MASKED]
+S3_PROTOCOL_ACCESS_KEY_SECRET=**************** [MASKED]
+MINIO_ROOT_PASSWORD=**************** [MASKED]
+POSTGRES_PASSWORD=**************** [MASKED]
+DASHBOARD_PASSWORD=**************** [MASKED]
+
+SUPABASE_PUBLISHABLE_KEY=**************** [MASKED]
+SUPABASE_SECRET_KEY=**************** [MASKED]
+JWT_KEYS=**************** [MASKED]
+JWT_JWKS=**************** [MASKED]
+```
+
+The actual generated secrets are securely written to the remote `.env` file via upstream `sed` routines without modifying upstream vendor scripts. To inspect raw keys when explicitly authorized, use `--unmask`:
+```bash
+./supabase-stack.sh -e dev generate-keys --unmask
+```
+
+---
+
+## Supabase Studio Access from Windows 11
+
+### 1. Configure Host Resolution
+Add the mapping to Windows 11 `hosts` file (`C:\Windows\System32\drivers\etc\hosts`).
+
+Run PowerShell as **Administrator**:
+```powershell
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n192.168.59.141 dev.supabase.local dev.localhost"
+```
+
+Verify connection:
+```powershell
+Test-NetConnection -ComputerName dev.supabase.local -Port 443
+```
+
+### 2. Install Dev Root CA (Optional - Eliminates Browser Warnings)
+Export the Dev Root CA from the dev machine:
+```bash
+./supabase-stack.sh -e dev export-dev-ca
+```
+
+Install into the Windows 11 Trusted Root Certification Authorities store (PowerShell as Administrator):
+```powershell
+Import-Certificate -FilePath "\\wsl.localhost\Ubuntu-26.04\home\antigravity\.gemini\antigravity\worktrees\supabase-stack\mask_secrets_supabase_flags\config\dev-root-ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+### 3. Open Studio in Browser
+Navigate to:
+```text
+https://dev.supabase.local/
+```
+*(Or navigate to `https://192.168.59.141/` directly)*
+
+When prompted by the HTTP Basic Auth dialog, enter the credentials retrieved in the next section.
+
+---
+
+## Studio Credentials Retrieval
+
+Retrieve the target environment's Studio URL, login, and password using the global flag:
+```bash
+./supabase-stack.sh -e dev --studio-credentials
+```
+Or via the command:
+```bash
+./supabase-stack.sh -e dev studio-credentials
+```
+
+Output:
+```text
+================================================================================
+                    Supabase Studio Access & Credentials
+================================================================================
+Environment:    dev
+Target Host:    192.168.59.141 (Port: 443 / HTTPS)
+Studio URL:     https://dev.supabase.local/
+Direct IP URL:  https://192.168.59.141/ (Subject to SAN certificate)
+Username:       supabase
+Password:       adbc1f4b227f69f824b87e261d35c061
+================================================================================
+```
+
+For the stage VPS:
+```bash
+./supabase-stack.sh -e stage --studio-credentials
+```
+
+---
+
+## Environment Lifecycle & Deployment
+
+### Bootstrapping Dev
+```bash
+./supabase-stack.sh -e dev setup
+```
+
+### Bootstrapping Stage
+```bash
+./supabase-stack.sh -e stage setup
+```
+
+### Verification Probes
+Run end-to-end integration probes validating all endpoints over HTTPS:
+```bash
+./supabase-stack.sh -e dev verify
+./supabase-stack.sh -e stage verify
+```
 
 ---
 
 ## Security & Non-Superuser Model
 
 In accordance with official Supabase security standards:
-1. Supabase Studio and Postgres-Meta connect using the `postgres` user role instead of `supabase_admin`:
+1. Supabase Studio and Postgres-Meta connect using the standard `postgres` user role instead of `supabase_admin`:
    - `POSTGRES_USER_READ_WRITE=postgres`
    - `PG_META_DB_USER=postgres`
 2. All objects in the `public` schema (tables, views, sequences, functions, types) are reassigned from `supabase_admin` to `postgres`.
-3. The automated test suite verifies that `supabase_admin` owns exactly `0` objects in the `public` schema.
+3. The verification suite confirms that `supabase_admin` owns exactly `0` objects in `public`:
+   ```text
+   Objects in public schema owned by supabase_admin: 0
+   SUCCESS: Non-superuser model verified! Studio operates without superuser privileges.
+   ```
+
+---
+
+## Custom Email Templates
+
+Pre-configured responsive HTML templates are served through an internal Nginx endpoint (`http://nginx:8088/email-templates/`) and bound to GoTrue mailer settings:
+- **Confirmation**: `confirmation.html`
+- **Password Recovery**: `recovery.html`
+- **Magic Link**: `magic_link.html`
+- **User Invitation**: `invite.html`
+- **Email Change**: `email_change.html`
 
 ---
 
 ## S3 Protocol Endpoint
 
-Supabase Storage provides an S3-compatible protocol endpoint routed through `/storage/v1/s3`.
+Supabase Storage provides an AWS S3-compatible protocol gateway at `/storage/v1/s3` with SigV4 authentication.
 
-To use the AWS CLI with your self-hosted instance:
+Example AWS CLI configuration:
 ```bash
-# Configure AWS CLI profile
 aws configure set aws_access_key_id "<S3_PROTOCOL_ACCESS_KEY_ID>"
 aws configure set aws_secret_access_key "<S3_PROTOCOL_ACCESS_KEY_SECRET>"
 aws configure set default.region "stub"
 
-# List buckets
 aws --endpoint-url https://dev.supabase.local/storage/v1/s3 s3 ls
 ```
 
-Credentials can be viewed at any time using:
+---
+
+## Verification & Testing
+
+Execute the automated test suite covering CLI parsing, secret masking, configuration loading, SSL generation, and SSH connectivity:
 ```bash
-./supabase-stack.sh -e dev secrets
+./tests/run_all.sh
 ```
 
 ---
@@ -212,3 +394,5 @@ Credentials can be viewed at any time using:
 ## Translations
 
 - Russian documentation: [README_RU.md](README_RU.md)
+- Agent Prompt (Canonical English): [prompt.md](prompt.md)
+- Agent Prompt (Russian): [prompt_ru.md](prompt_ru.md)

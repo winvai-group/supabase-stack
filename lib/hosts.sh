@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# lib/hosts.sh - /etc/hosts helper for local development domains
+# lib/hosts.sh - /etc/hosts & Windows 11 hosts helper for local dev domains
 # ==============================================================================
+
+# Include guard
+if [[ -n "${_SUPA_HOSTS_SH_LOADED:-}" ]]; then
+    return 0
+fi
+_SUPA_HOSTS_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -13,10 +19,48 @@ show_hosts() {
     local domain="$DEV_DOMAIN"
 
     echo ""
-    echo "Add the following line to your local /etc/hosts (or C:\\Windows\\System32\\drivers\\etc\\hosts):"
+    echo "================================================================================"
+    echo "                      Domain Resolution Configuration"
+    echo "================================================================================"
     echo ""
-    printf "%-18s %s dev.localhost\n" "$host_ip" "$domain"
+    echo "1. Linux / WSL / macOS (/etc/hosts):"
+    printf "   %-18s %s dev.localhost\n" "$host_ip" "$domain"
     echo ""
+    echo "2. Windows 11 (C:\\Windows\\System32\\drivers\\etc\\hosts):"
+    printf "   %-18s %s dev.localhost\n" "$host_ip" "$domain"
+    echo ""
+    echo "Quick Windows 11 Setup (Run PowerShell as Administrator):"
+    echo "   Add-Content -Path \"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\" -Value \"\`n${host_ip} ${domain} dev.localhost\""
+    echo ""
+    echo "================================================================================"
+}
+
+show_windows_hosts() {
+    local host_ip="$DEV_HOST"
+    local domain="$DEV_DOMAIN"
+
+    cat <<EOF
+
+================================================================================
+             Windows 11 Hosts Configuration for Supabase Studio
+================================================================================
+File Location:
+  C:\\Windows\\System32\\drivers\\etc\\hosts
+
+Required Mapping:
+  ${host_ip}    ${domain} dev.localhost
+
+One-Line Automated Installation (Run PowerShell as Administrator):
+  Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${host_ip} ${domain} dev.localhost"
+
+Verification (PowerShell or Command Prompt):
+  Test-NetConnection -ComputerName ${domain} -Port 443
+
+After adding the entry, open your browser to:
+  https://${domain}/
+================================================================================
+
+EOF
 }
 
 apply_hosts() {

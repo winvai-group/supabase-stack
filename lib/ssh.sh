@@ -137,9 +137,12 @@ remote_sudo() {
     local cmd="$1"
     local timeout_secs="${2:-$DEFAULT_SSH_TIMEOUT}"
 
+    local b64_cmd
+    b64_cmd=$(printf '%s' "$cmd" | base64 | tr -d '\r\n')
+
     if [[ -n "${TARGET_SUDO_PASS:-}" ]]; then
-        remote_exec "echo '${TARGET_SUDO_PASS}' | sudo -S bash -c '${cmd}'" "$timeout_secs"
+        remote_exec "echo '${TARGET_SUDO_PASS}' | sudo -S bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
     else
-        remote_exec "sudo bash -c '${cmd}'" "$timeout_secs"
+        remote_exec "sudo bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
     fi
 }

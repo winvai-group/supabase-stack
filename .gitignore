@@ -12,10 +12,11 @@ config/*.conf
 !.env.example
 
 # Upstream vendor repository (read-only reference, untracked)
+supabase-master
 supabase-master/
 
 # User prompts and scratch notes
-prompt.md
+prompt*.md
 
 # Certificates, keys, and secrets
 *.pem

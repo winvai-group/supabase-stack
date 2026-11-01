@@ -97,6 +97,9 @@ deploy_ssl_to_target() {
         remote_copy "${local_tmp}/chain.pem"     "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/chain.pem"
         remote_copy "${local_tmp}/dhparam.pem"   "${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/dhparam.pem"
 
+        # Save local copy of Root CA for easy Windows 11 installation
+        cp -f "${local_tmp}/local-ca.crt" "$(dirname "${BASH_SOURCE[0]}")/../config/dev-root-ca.crt" 2>/dev/null || true
+
         rm -rf "$local_tmp"
         log_info "Dev SSL certificates deployed to ${INSTALL_DIR}/volumes/proxy/nginx/certs"
     else

@@ -13,6 +13,8 @@ echo "=========================================================="
 
 bash "${SCRIPT_DIR}/test_cli.sh"
 echo ""
+bash "${SCRIPT_DIR}/test_mask.sh"
+echo ""
 bash "${SCRIPT_DIR}/test_config.sh"
 echo ""
 bash "${SCRIPT_DIR}/test_ssl.sh"

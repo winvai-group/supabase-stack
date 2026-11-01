@@ -3,6 +3,12 @@
 # lib/deploy.sh - Target host bootstrap, synchronization, and stack deployment
 # ==============================================================================
 
+# Include guard
+if [[ -n "${_SUPA_DEPLOY_SH_LOADED:-}" ]]; then
+    return 0
+fi
+_SUPA_DEPLOY_SH_LOADED=1
+
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # shellcheck source=lib/config.sh
@@ -15,31 +21,73 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssl.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/templates.sh"
 # shellcheck source=lib/superuser.sh
 source "$(dirname "${BASH_SOURCE[0]}")/superuser.sh"
+# shellcheck source=lib/mask.sh
+source "$(dirname "${BASH_SOURCE[0]}")/mask.sh"
 
-LOCAL_DOCKER_DIR="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
+# Resolve local vendor docker directory
+resolve_local_vendor_dir() {
+    if [[ -n "${STACK_VENDOR_DIR:-}" && -d "${STACK_VENDOR_DIR}" ]]; then
+        echo "${STACK_VENDOR_DIR}"
+        return 0
+    fi
+
+    local candidate="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
+    if [[ -d "$candidate" ]]; then
+        echo "$candidate"
+        return 0
+    fi
+
+    if command -v git >/dev/null 2>&1; then
+        local common_git
+        common_git=$(git rev-parse --git-common-dir 2>/dev/null || true)
+        if [[ -n "$common_git" && -d "$(dirname "$common_git")/supabase-master/docker" ]]; then
+            echo "$(dirname "$common_git")/supabase-master/docker"
+            return 0
+        fi
+    fi
+
+    echo "$candidate"
+}
+
+LOCAL_DOCKER_DIR="$(resolve_local_vendor_dir)"
 LOCAL_OVERLAYS_DIR="$(dirname "${BASH_SOURCE[0]}")/../overlays"
 
 # 1. Install system prerequisites and Docker on target
 prepare_target_host() {
-    log_step "Preparing target host ${TARGET_USER}@${TARGET_HOST}"
+    local skip_deps="${1:-0}"
+    local with_aws="${2:-0}"
 
-    local prep_script='
+    log_step "Preparing target host ${TARGET_USER}@${TARGET_HOST} (skip_deps=${skip_deps}, with_aws=${with_aws})"
+
+    local prep_script="
 set -Eeuo pipefail
 
 # Prioritize IPv4 to avoid broken IPv6 routes during image pulls
 if [ -f /etc/gai.conf ]; then
-    grep -q "precedence ::ffff:0:0/96 100" /etc/gai.conf 2>/dev/null || echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
+    grep -q 'precedence ::ffff:0:0/96 100' /etc/gai.conf 2>/dev/null || echo 'precedence ::ffff:0:0/96 100' >> /etc/gai.conf
 else
-    echo "precedence ::ffff:0:0/96 100" > /etc/gai.conf
+    echo 'precedence ::ffff:0:0/96 100' > /etc/gai.conf
 fi
 sysctl -w net.ipv6.conf.all.disable_ipv6=1 -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
 
+# Ensure reliable DNS resolution by disabling default DNS routing on interfaces lacking a default gateway
+if command -v resolvectl >/dev/null 2>&1; then
+    def_iface=\$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i==\"dev\") print \$(i+1)}' | head -n1)
+    if [ -n \"\$def_iface\" ]; then
+        for iface in \$(resolvectl --no-legend 2>/dev/null | awk '{print \$2}'); do
+            if [ \"\$iface\" != \"\$def_iface\" ]; then
+                resolvectl default-route \"\$iface\" no 2>/dev/null || true
+            fi
+        done
+    fi
+fi
+
 # Auto-expand LVM logical volume if unallocated space exists in volume group
 if command -v lvextend >/dev/null 2>&1; then
-    lv_root=$(df / | tail -n1 | tr -s " " | cut -d" " -f1)
-    case "$lv_root" in
+    lv_root=\$(df / | tail -n1 | tr -s ' ' | cut -d' ' -f1)
+    case \"\$lv_root\" in
         /dev/mapper/*)
-            lvextend -l +100%FREE "$lv_root" -r >/dev/null 2>&1 || true
+            lvextend -l +100%FREE \"\$lv_root\" -r >/dev/null 2>&1 || true
             ;;
     esac
 fi
@@ -47,48 +95,60 @@ fi
 # Detect OS family
 if [ -f /etc/os-release ]; then
     . /etc/os-release
-    OS_ID="${ID:-ubuntu}"
-    OS_CODENAME="${VERSION_CODENAME:-}"
+    OS_ID=\"\${ID:-ubuntu}\"
+    OS_CODENAME=\"\${VERSION_CODENAME:-}\"
 else
-    echo "ERROR: /etc/os-release missing" >&2
+    echo 'ERROR: /etc/os-release missing' >&2
     exit 1
 fi
 
-case "$OS_ID" in
-    ubuntu|debian)
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update -qq -y
-        apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release
+if [ '${skip_deps}' != '1' ]; then
+    case \"\$OS_ID\" in
+        ubuntu|debian)
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq -y
+            apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release
 
-        if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-            echo "Installing Docker Engine and Compose plugin..."
-            install -m 0755 -d /etc/apt/keyrings
-            curl -fsSL "https://download.docker.com/linux/${OS_ID}/gpg" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
-            chmod a+r /etc/apt/keyrings/docker.gpg
-            codename="${OS_CODENAME:-$(lsb_release -cs 2>/dev/null || echo stable)}"
-            echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/${OS_ID} ${codename} stable" > /etc/apt/sources.list.d/docker.list
-            apt-get update -y
-            apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-        fi
-        ;;
-    centos|rhel|fedora|rocky|almalinux)
-        dnf install -q -y git openssl jq ca-certificates curl dnf-plugins-core
-        if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-            echo "Installing Docker Engine and Compose plugin (RHEL/CentOS)..."
-            dnf config-manager --add-repo "https://download.docker.com/linux/centos/docker-ce.repo" 2>/dev/null || true
-            dnf install -q -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-        fi
-        ;;
-    *)
-        echo "Unsupported distribution: $OS_ID" >&2
-        exit 1
-        ;;
-esac
+            if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+                echo 'Installing Docker Engine and Compose plugin...'
+                install -m 0755 -d /etc/apt/keyrings
+                curl -fsSL \"https://download.docker.com/linux/\${OS_ID}/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+                chmod a+r /etc/apt/keyrings/docker.gpg
+                codename=\"\${OS_CODENAME:-\$(lsb_release -cs 2>/dev/null || echo stable)}\"
+                echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/\${OS_ID} \${codename} stable\" > /etc/apt/sources.list.d/docker.list
+                apt-get update -y
+                apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+            fi
+            ;;
+        centos|rhel|fedora|rocky|almalinux)
+            dnf install -q -y git openssl jq ca-certificates curl dnf-plugins-core
+            if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+                echo 'Installing Docker Engine and Compose plugin (RHEL/CentOS)...'
+                dnf config-manager --add-repo 'https://download.docker.com/linux/centos/docker-ce.repo' 2>/dev/null || true
+                dnf install -q -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+            fi
+            ;;
+        *)
+            echo \"Unsupported distribution: \$OS_ID\" >&2
+            exit 1
+            ;;
+    esac
+fi
+
+# Optional AWS CLI v2 installation
+if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
+    echo 'Installing AWS CLI v2...'
+    tmp_aws=\$(mktemp -d)
+    curl -fsSL 'https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip' -o \"\$tmp_aws/awscliv2.zip\"
+    unzip -q \"\$tmp_aws/awscliv2.zip\" -d \"\$tmp_aws\"
+    \"\$tmp_aws/aws/install\" || true
+    rm -rf \"\$tmp_aws\"
+fi
 
 # Start docker and configure group
 systemctl enable --now docker
-usermod -aG docker "'"'"$TARGET_USER"'"'" || true
-'
+usermod -aG docker '${TARGET_USER}' || true
+"
     remote_sudo "$prep_script" 300
     log_info "Target host prerequisites and Docker verified."
 }
@@ -112,7 +172,7 @@ sync_project_files() {
     remote_exec "chmod +x '${INSTALL_DIR}'/*.sh '${INSTALL_DIR}'/utils/*.sh 2>/dev/null || true" 15
 }
 
-# 3. Render target .env configuration
+# 3. Render target .env configuration with secret masking
 configure_target_env() {
     log_step "Configuring target environment variables (.env)"
 
@@ -182,10 +242,14 @@ sed -i.old \
     volumes/api/envoy/lds.template.yaml 2>/dev/null || true
 rm -f volumes/api/envoy/lds.template.yaml.old
 
-# Generate secrets using upstream generators only on fresh installation
-if [ "$is_first_install" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
-    sh utils/generate-keys.sh --update-env
-    sh utils/add-new-auth-keys.sh --update-env
+# Generate secrets using upstream generators only on fresh installation (masked console output)
+if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
+    echo 'Generating secrets and cryptographic keys (console output masked)...'
+    sh utils/generate-keys.sh --update-env | sed -E \
+        -e 's/^([A-Za-z0-9_]*(SECRET|KEY|PASSWORD|TOKEN|PASS|JWKS)[A-Za-z0-9_]*)=.+$/\1=**************** [MASKED]/' \
+        -e 's/(New database password: ).+$/\1**************** [MASKED]/'
+    sh utils/add-new-auth-keys.sh --update-env | sed -E \
+        -e 's/^([A-Za-z0-9_]*(SECRET|KEY|PASSWORD|TOKEN|PASS|JWKS)[A-Za-z0-9_]*)=.+$/\1=**************** [MASKED]/'
 fi
 "
     remote_exec "$env_config_script" 60

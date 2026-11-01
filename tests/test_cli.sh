@@ -39,4 +39,28 @@ else
     echo "PASS"
 fi
 
+# 4. Test hosts --windows output
+echo -n "Test 4: hosts --windows output... "
+win_hosts_output=$("$BIN" hosts --windows)
+if echo "$win_hosts_output" | grep -q "Windows 11 Hosts Configuration" && \
+   echo "$win_hosts_output" | grep -q "Add-Content"; then
+    echo "PASS"
+else
+    echo "FAIL"
+    exit 1
+fi
+
+# 5. Test upstream commands in help output
+echo -n "Test 5: Upstream commands documented in help... "
+if echo "$help_output" | grep -q "generate-keys" && \
+   echo "$help_output" | grep -q "add-new-auth-keys" && \
+   echo "$help_output" | grep -q "rotate-new-api-keys" && \
+   echo "$help_output" | grep -q "upgrade-pg17" && \
+   echo "$help_output" | grep -q "studio-credentials"; then
+    echo "PASS"
+else
+    echo "FAIL"
+    exit 1
+fi
+
 echo "All CLI tests passed successfully!"

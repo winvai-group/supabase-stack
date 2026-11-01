@@ -24,7 +24,7 @@ fi
 # 2. Test resolving dev environment
 echo -n "Test 2: Resolve 'dev' profile... "
 resolve_env "dev"
-if [[ "$TARGET_HOST" == "$DEV_HOST" && "$TARGET_DOMAIN" == "dev.supabase.local" && "$TARGET_SSL_MODE" == "self-signed" ]]; then
+if [[ "$TARGET_HOST" == "$DEV_HOST" && "$TARGET_DOMAIN" == "$DEV_DOMAIN" && "$TARGET_SSL_MODE" == "self-signed" ]]; then
     echo "PASS"
 else
     echo "FAIL (Unexpected values: HOST=$TARGET_HOST, DOMAIN=$TARGET_DOMAIN)"
@@ -34,7 +34,7 @@ fi
 # 3. Test resolving stage environment
 echo -n "Test 3: Resolve 'stage' profile... "
 resolve_env "stage"
-if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "stage.winvai.ru" && -n "$TARGET_JUMP_HOST" ]]; then
+if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && -n "$TARGET_JUMP_HOST" ]]; then
     echo "PASS"
 else
     echo "FAIL (Unexpected values: HOST=$TARGET_HOST, DOMAIN=$TARGET_DOMAIN, JUMP=$TARGET_JUMP_HOST)"

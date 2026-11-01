@@ -10,18 +10,19 @@
 3. [Структура репозитория](#3-структура-репозитория)
 4. [Поддерживаемые операционные системы](#4-поддерживаемые-операционные-системы)
 5. [Единая конфигурация](#5-единая-конфигурация)
-6. [Справочник команд CLI](#6-справочник-команд-cli)
-7. [Развёртывание окружений](#7-развёртывание-окружений)
-   - [Развёртывание локального Dev на VMware](#развёртывание-локального-dev-на-vmware)
-   - [Развёртывание Stage VPS через Jump-хост](#развёртывание-stage-vps-через-jump-хост)
-8. [Безопасность: удаление прав суперпользователя](#8-безопасность-удаление-прав-суперпользователя)
-9. [Кастомные шаблоны email](#9-кастомные-шаблоны-email)
-10. [Протокол S3 (S3 Gateway)](#10-протокол-s3-s3-gateway)
-11. [Аналитика и сбор логов (Logflare + Vector)](#11-аналитика-и-сбор-логов-logflare--vector)
-12. [Тестирование и проверка](#12-тестирование-и-проверка)
-13. [Резервное копирование и безопасность данных](#13-резервное-копирование-и-безопасность-данных)
-14. [Устранение неполадок](#14-устранение-неполадок)
-15. [Английская версия](#15-английская-версия)
+6. [Справочник команд CLI и флагов оригинальных скриптов](#6-справочник-команд-cli-и-флагов-оригинальных-скриптов)
+7. [Маскирование секретов в терминале](#7-маскирование-секретов-в-терминале)
+8. [Доступ к Supabase Studio из браузера Windows 11](#8-доступ-к-supabase-studio-из-браузера-windows-11)
+9. [Получение логина и пароля Studio](#9-получение-логина-и-пароля-studio)
+10. [Развёртывание окружений](#10-развёртывание-окружений)
+    - [Развёртывание локального Dev на VMware](#развёртывание-локального-dev-на-vmware)
+    - [Развёртывание Stage VPS через Jump-хост](#развёртывание-stage-vps-через-jump-хост)
+11. [Безопасность: удаление прав суперпользователя](#11-безопасность-удаление-прав-суперпользователя)
+12. [Кастомные шаблоны email](#12-кастомные-шаблоны-email)
+13. [Протокол S3 (S3 Gateway)](#13-протокол-s3-s3-gateway)
+14. [Аналитика и сбор логов (Logflare + Vector)](#14-аналитика-и-сбор-логов-logflare--vector)
+15. [Тестирование и проверка](#15-тестирование-и-проверка)
+16. [Английская версия](#16-английская-версия)
 
 ---
 
@@ -40,9 +41,21 @@ Supabase Stack предоставляет автоматизированный �
 
 ## 2. Архитектура и ключевые особенности
 
-- **Неприкосновенность оригинальных скриптов**: Исходные файлы в `supabase-master/docker/*` остаются на 100% неизменными. Все расширения подключаются на уровне слоёв Docker Compose.
+- **Неприкосновенность оригинальных скриптов**: Исходные файлы в `supabase-master/docker/*` остаются на 100% неизменными. Все расширения подключаются на уровне слоёв Docker Compose и модульных скриптов проекта.
+- **Полное маскирование секретов в консоли**: При развертывании (`setup`) и генерации ключей (`generate-keys`, `add-new-auth-keys`, `rotate-new-api-keys`) все пароли, секреты JWT и токены автоматически маскируются шаблоном `**************** [MASKED]` без модификации файлов вендора.
+- **Поддержка всех оригинальных флагов**: Утилита `supabase-stack` полностью поддерживает все команды и флаги оригинальных скриптов Supabase:
+  - `run.sh`: `start`, `stop`, `restart`, `recreate`, `--except`, `status`, `logs`, `inspect`, `printenv`, `pull`, `config`, `compose-config`, `secrets`.
+  - `setup.sh`: `--skip-deps`, `--with-aws`, `-p|--project-dir`, `--ref`, `--head`, `-y|--yes`.
+  - `update.sh`: `--dry-run`, `--to`, `--from`, `-y|--yes`.
+  - `reset.sh`: `-y`.
+  - `utils/generate-keys.sh`: `--update-env`, `--unmask`.
+  - `utils/add-new-auth-keys.sh`: `--update-env`, `--unmask`.
+  - `utils/rotate-new-api-keys.sh`: `--update-env`, `--unmask`.
+  - `utils/upgrade-pg17.sh`: `--yes`.
+  - `utils/db-passwd.sh`, `utils/reassign-owner.sh`.
+- **Интеграция с Windows 11**: Встроенные помощники настройки сопоставления доменов в `C:\Windows\System32\drivers\etc\hosts` и экспорт корневого сертификата Dev Root CA для браузеров Windows.
+- **Быстрый вывод учётных данных Studio**: Специальный флаг (`-s, --studio-credentials`) и команда (`studio-credentials`) для отображения URL, логина и пароля Studio.
 - **Единый файл конфигурации**: Все параметры (IP, порты, учётные записи SSH, параметры Jump-хоста, домены, SMTP) задаются в `config/supabase-stack.conf`.
-- **Поддержка всех оригинальных флагов**: Утилита `supabase-stack` полностью поддерживает все команды и флаги оригинального `run.sh` (`start`, `stop`, `restart`, `recreate`, `--except`, `status`, `logs`, `inspect`, `printenv`, `pull`, `config`, `compose-config`, `secrets`).
 - **Nginx HTTPS из коробки**: Защищённый обратный прокси с автоматическим получением сертификатов Let's Encrypt для внешних доменов и криптографически надёжным OpenSSL SAN для локальной разработки.
 - **Модель без суперпользователя**: Studio и Meta переведены на учётную запись `postgres`, а все объекты схемы `public` переназначаются скриптом миграции.
 - **Кастомные шаблоны писем**: Современные адаптивные HTML-шаблоны для подтверждения почты, восстановления пароля, входа по волшебной ссылке и приглашений.
@@ -57,56 +70,75 @@ Supabase Stack предоставляет автоматизированный �
 ```text
 supabase-stack/
 ├── bin/
-│   └── supabase-stack            # Главный исполняемый оркестратор CLI
+│   └── supabase-stack            # Главный исполняемый оркестратор CLI (< 300 строк)
 ├── lib/
-│   ├── common.sh                 # Логирование, таймауты, бэкапы с миллисекундами
-│   ├── config.sh                 # Парсер конфигурации и селектор профилей
-│   ├── ssh.sh                    # Обертка SSH/SCP с askpass и проксированием jump-host
-│   ├── docker.sh                 # Диспетчер команд Docker Compose и run.sh
-│   ├── ssl.sh                    # Генератор сертификатов OpenSSL и Let's Encrypt
-│   ├── templates.sh              # Развёртывание HTML-шаблонов писем для GoTrue
-│   ├── superuser.sh              # Снятие прав суперпользователя и миграция схемы
+│   ├── common.sh                 # Общие функции, логгер, бэкапы с миллисекундами, таймауты
+│   ├── config.sh                 # Парсер конфигурации и переключатель профилей окружений
+│   ├── ssh.sh                    # Обертка SSH/SCP с askpass и поддержкой jump-хоста
+│   ├── docker.sh                 # Диспетчер Docker Compose и команд run.sh
+│   ├── ssl.sh                    # Генератор сертификатов OpenSSL SAN и управление Let's Encrypt
+│   ├── templates.sh              # Развертывание HTML-шаблонов писем и настройка GoTrue
+│   ├── superuser.sh              # Лишение Studio прав суперпользователя и перенос схемы public
+│   ├── mask.sh                   # Фильтр потока для маскирования секретов и паролей в консоли
+│   ├── upstream.sh               # Диспетчер оригинальных скриптов Docker и их флагов
+│   ├── studio.sh                 # Извлечение учетных данных Studio и настройка доступа Windows 11
 │   ├── deploy.sh                 # Подготовка хоста, синхронизация и запуск стека
-│   ├── verify.sh                 # Автоматизированная проверка работоспособности всех служб
-│   └── hosts.sh                  # Управление локальным файлом /etc/hosts для dev
+│   ├── verify.sh                 # Сквозное автоматизированное тестирование всех сервисов
+│   └── hosts.sh                  # Помощник настройки /etc/hosts и hosts в Windows 11
 ├── config/
-│   ├── supabase-stack.conf.example # Шаблон конфигурации для Git (без секретов)
-│   └── supabase-stack.conf       # Рабочая конфигурация с реальными данными (в .gitignore)
+│   ├── supabase-stack.conf.example # Эталонный безопасный шаблон конфигурации
+│   ├── supabase-stack.conf       # Активная конфигурация (в .gitignore)
+│   └── dev-root-ca.crt           # Экспортированный корневой сертификат Dev для Windows 11
 ├── overlays/
-│   └── docker-compose.custom.yml # Слой Compose для шаблонов писем и локального CA
+│   └── docker-compose.custom.yml # Слой Compose для шаблонов писем и сертификатов Nginx
 ├── templates/
-│   └── email/                    # Адаптивные HTML-шаблоны писем
+│   └── email/                    # Адаптивные HTML-шаблоны транзакционных писем
+│       ├── confirmation.html
+│       ├── recovery.html
+│       ├── magic_link.html
+│       ├── invite.html
+│       └── email_change.html
 ├── tests/
-│   ├── test_cli.sh               # Тесты интерфейса командной строки
-│   ├── test_config.sh            # Тесты загрузки и валидации конфигурации
+│   ├── test_cli.sh               # Тесты интерфейса CLI и флагов
+│   ├── test_mask.sh              # Тесты фильтра маскирования секретов
+│   ├── test_config.sh            # Тесты загрузчика конфигурации и профилей
 │   ├── test_ssl.sh               # Тесты генерации сертификатов OpenSSL SAN
-│   ├── test_ssh.sh               # Тесты подключения SSH к Dev и Stage
-│   └── run_all.sh                # Запуск полного набора автотестов
-├── supabase-master/              # Оригинальный репозиторий Supabase (read-only)
-│   └── docker/                   # Исходные файлы docker-compose и скрипты
-├── supabase-stack.sh             # Удобный симлинк на bin/supabase-stack
-├── README.md                     # Документация на английском языке
-└── README_RU.md                  # Документация на русском языке
+│   ├── test_ssh.sh               # Тесты подключения по SSH и через Jump-хост
+│   └── run_all.sh                # Запуск всех тестов проекта
+├── supabase-master/              # Официальный репозиторий Supabase (read-only)
+│   └── docker/                   # Оригинальные compose-файлы и скрипты
+├── supabase-stack.sh             # Симлинк на bin/supabase-stack
+├── prompt.md                     # Каноническая английская спецификация промпта агента
+├── prompt_ru.md                  # Русская спецификация промпта агента
+├── .gitignore                    # Исключения версионного контроля для защиты секретов
+├── .gitattributes                # Принудительные LF окончания строк
+├── README.md                     # Каноническая документация на английском языке
+└── README_RU.md                  # Полная русскоязычная документация
 ```
 
 ---
 
 ## 4. Поддерживаемые операционные системы
 
-- **Семейство Debian / Ubuntu**: Ubuntu 22.04 LTS, Ubuntu 24.04 LTS, Ubuntu 26.04, Debian 11/12.
-- **Семейство RHEL / CentOS**: RHEL 8/9, CentOS Stream 9, Rocky Linux 9, AlmaLinux 9, Fedora 39+.
+- **Debian / Ubuntu**: Debian 11+, Ubuntu 22.04 LTS, Ubuntu 24.04 LTS, Ubuntu 26.04.
+- **RHEL / Fedora**: RHEL 8+, CentOS Stream 9, Rocky Linux 9, AlmaLinux 9, Fedora 39+.
+
+### Зависимости локальной машины
+- `bash` (v4.4+)
+- `ssh`, `scp` (клиент OpenSSH)
+- `curl`, `jq`
+- `openssl` (v1.1+)
 
 ---
 
 ## 5. Единая конфигурация
 
-Все параметры проекта настраиваются в едином файле `config/supabase-stack.conf`. Для создания рабочего файла скопируйте шаблон:
+1. Создайте рабочий конфигурационный файл из примера:
+   ```bash
+   cp config/supabase-stack.conf.example config/supabase-stack.conf
+   ```
+2. Заполните параметры хостов, учетных данных и почты в `config/supabase-stack.conf`:
 
-```bash
-cp config/supabase-stack.conf.example config/supabase-stack.conf
-```
-
-Пример конфигурации:
 ```ini
 # Глобальные параметры
 STACK_INSTALL_DIR="/opt/supabase-project"
@@ -114,7 +146,7 @@ STACK_COMPOSE_OVERRIDES="logs:nginx"
 STACK_ENABLE_S3_PROTOCOL="true"
 STACK_REMOVE_SUPERUSER="true"
 
-# Настройки почты (Google SMTP)
+# Настройки SMTP (Google SMTP)
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT="587"
 SMTP_USER="winvairu@gmail.com"
@@ -122,7 +154,7 @@ SMTP_PASS="asjvvuudiyydinuz"
 SMTP_ADMIN_EMAIL="winvairu@gmail.com"
 SMTP_SENDER_NAME="Supabase Stack"
 
-# Окружение dev (VMware local)
+# Dev (локальная машина VMware)
 DEV_HOST="192.168.59.141"
 DEV_PORT="22"
 DEV_USER="local"
@@ -131,7 +163,7 @@ DEV_PASS="Local.Com,"
 DEV_DOMAIN="dev.supabase.local"
 DEV_SSL_MODE="self-signed"
 
-# Окружение stage (Cloud VPS через Jump-хост)
+# Stage (облачный VPS через Jump-хост)
 STAGE_HOST="95.174.95.249"
 STAGE_PORT="22"
 STAGE_USER="stage-user"
@@ -145,98 +177,199 @@ STAGE_SSL_MODE="letsencrypt"
 
 ---
 
-## 6. Справочник команд CLI
+## 6. Справочник команд CLI и флагов оригинальных скриптов
 
-Все команды принимают флаг окружения `-e` или `--env` (`dev`, `stage`, `prod`). По умолчанию используется `dev`.
+Все команды поддерживают выбор окружения через `-e, --env <dev|stage|prod>` (по умолчанию `dev`) и пользовательский конфиг `-c, --config <file>`.
 
-### Основные команды
+### Развёртывание и жизненный цикл
+| Команда | Описание | Поддерживаемые флаги |
+|:---|:---|:---|
+| `setup` | Подготовка хоста, синхронизация файлов, генерация ключей и запуск | `--skip-deps`, `--with-aws`, `-p\|--project-dir <dir>`, `-y\|--yes` |
+| `start` / `up` | Запуск всех сервисов (`docker compose up -d --wait`) | Нет |
+| `stop` / `down` | Остановка всех сервисов (`docker compose down`) | Нет |
+| `restart` | Перезапуск стека или отдельных контейнеров | `[сервисы...]`, `--except <сервис>...` |
+| `recreate` | Принудительное пересоздание контейнеров | `[сервисы...]`, `--except <сервис>...` |
+| `status` / `ps` | Статус работы контейнеров и открытые порты | Нет |
+| `logs` | Просмотр логов в реальном времени | `[сервис]` |
+| `pull` | Скачивание актуальных образов контейнеров | Нет |
+| `update` | Обновление на месте через оригинальный `update.sh` | `--dry-run`, `--to <tag>`, `--from <ref>`, `-y\|--yes` |
+| `reset` | Полная очистка данных и сброс через оригинальный `reset.sh` | `-y` |
+
+### Криптографические ключи и утилиты вендора
+| Команда | Описание | Поддерживаемые флаги |
+|:---|:---|:---|
+| `generate-keys` | Генерация базовых секретов и симметричных JWT-ключей | `--update-env`, `--unmask` |
+| `add-new-auth-keys` | Генерация асимметричной пары EC P-256 и непрозрачных API-ключей | `--update-env`, `--unmask` |
+| `rotate-new-api-keys` | Ротация непрозрачных API-ключей (`sb_publishable_`, `sb_secret_`) | `--update-env`, `--unmask` |
+| `upgrade-pg17` | Обновление PostgreSQL с версии 15 до 17 без потери данных | `--yes` |
+| `db-passwd` | Интерактивная смена паролей пользователей базы данных | Интерактивно / `.env` |
+| `reassign-owner` | Переназначение объектов схемы `public` пользователю `postgres` | Нет |
+
+### Studio и помощники доступа
+| Команда | Описание | Поддерживаемые флаги |
+|:---|:---|:---|
+| `-s, --studio-credentials` | Отображение URL, логина и пароля Studio | Глобальный флаг |
+| `studio-credentials` | Отображение учетных данных Studio и инструкций | Подкоманда |
+| `hosts` | Показ настроек сопоставления доменов | `--windows` / `-w`, `--apply` |
+| `export-dev-ca` | Экспорт Dev Root CA для хранилища доверенных сертификатов Windows 11 | `[файл_назначения]` |
+| `verify` | Сквозное автоматизированное тестирование всех сервисов по HTTPS | Нет |
+| `check-connection` | Проверка сетевой связности по SSH до целевого сервера | Нет |
+
+---
+
+## 7. Маскирование секретов в терминале
+
+При развертывании стека (`setup`) и генерации ключей (`generate-keys`, `add-new-auth-keys`, `rotate-new-api-keys`) весь консольный вывод фильтруется в реальном времени. Все секретные данные защищаются надежными масками:
+
+```text
+===> Configuring target environment variables (.env)
+Generating secrets and cryptographic keys (console output masked)...
+
+JWT_SECRET=**************** [MASKED]
+ANON_KEY=**************** [MASKED]
+SERVICE_ROLE_KEY=**************** [MASKED]
+SECRET_KEY_BASE=**************** [MASKED]
+REALTIME_DB_ENC_KEY=**************** [MASKED]
+VAULT_ENC_KEY=**************** [MASKED]
+PG_META_CRYPTO_KEY=**************** [MASKED]
+LOGFLARE_PUBLIC_ACCESS_TOKEN=**************** [MASKED]
+LOGFLARE_PRIVATE_ACCESS_TOKEN=**************** [MASKED]
+S3_PROTOCOL_ACCESS_KEY_ID=**************** [MASKED]
+S3_PROTOCOL_ACCESS_KEY_SECRET=**************** [MASKED]
+MINIO_ROOT_PASSWORD=**************** [MASKED]
+POSTGRES_PASSWORD=**************** [MASKED]
+DASHBOARD_PASSWORD=**************** [MASKED]
+
+SUPABASE_PUBLISHABLE_KEY=**************** [MASKED]
+SUPABASE_SECRET_KEY=**************** [MASKED]
+JWT_KEYS=**************** [MASKED]
+JWT_JWKS=**************** [MASKED]
+```
+
+Реальные значения секретов безопасно записываются в файл `.env` на целевом сервере оригинальными процедурами вендора. Для вывода открытых ключей при необходимости используйте флаг `--unmask`:
 ```bash
-# Проверка связи с хостом
-./supabase-stack.sh -e dev check-connection
-./supabase-stack.sh -e stage check-connection
-
-# Развёртывание и инициализация
-./supabase-stack.sh -e dev setup
-./supabase-stack.sh -e stage setup
-
-# Управление контейнерами
-./supabase-stack.sh -e dev start
-./supabase-stack.sh -e dev stop
-./supabase-stack.sh -e dev restart
-./supabase-stack.sh -e dev restart --except nginx
-./supabase-stack.sh -e dev status
-./supabase-stack.sh -e dev logs
-./supabase-stack.sh -e dev logs studio
-
-# Просмотр паролей и сгенерированных ключей API
-./supabase-stack.sh -e dev secrets
-
-# Комплексная проверка работоспособности стека
-./supabase-stack.sh -e dev verify
-
-# Настройка /etc/hosts на рабочей станции разработчика
-./supabase-stack.sh -e dev hosts
-./supabase-stack.sh -e dev hosts --apply
+./supabase-stack.sh -e dev generate-keys --unmask
 ```
 
 ---
 
-## 7. Развёртывание окружений
+## 8. Доступ к Supabase Studio из браузера Windows 11
+
+### Шаг 1: Настройка hosts в Windows 11
+Добавьте запись сопоставления IP и домена в файл `C:\Windows\System32\drivers\etc\hosts`.
+
+Запустите **PowerShell от имени Администратора**:
+```powershell
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n192.168.59.141 dev.supabase.local dev.localhost"
+```
+
+Проверьте подключение по HTTPS:
+```powershell
+Test-NetConnection -ComputerName dev.supabase.local -Port 443
+```
+
+### Шаг 2: Установка Dev Root CA (устраняет предупреждения браузера)
+Экспортируйте корневой сертификат локального CA с dev машины:
+```bash
+./supabase-stack.sh -e dev export-dev-ca
+```
+
+Установите сертификат в доверенные корневые центры сертификации Windows 11 (PowerShell от Администратора):
+```powershell
+Import-Certificate -FilePath "\\wsl.localhost\Ubuntu-26.04\home\antigravity\.gemini\antigravity\worktrees\supabase-stack\mask_secrets_supabase_flags\config\dev-root-ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+### Шаг 3: Открытие Studio в браузере
+Перейдите по адресу:
+```text
+https://dev.supabase.local/
+```
+*(Также доступно прямое открытие по IP-адресу: `https://192.168.59.141/`)*
+
+При появлении окна HTTP Basic Auth введите логин и пароль, полученные в следующем разделе.
+
+---
+
+## 9. Получение логина и пароля Studio
+
+Для получения актуальных данных для входа используйте глобальный флаг:
+```bash
+./supabase-stack.sh -e dev --studio-credentials
+```
+Или подкоманду:
+```bash
+./supabase-stack.sh -e dev studio-credentials
+```
+
+Пример вывода:
+```text
+================================================================================
+                    Supabase Studio Access & Credentials
+================================================================================
+Environment:    dev
+Target Host:    192.168.59.141 (Port: 443 / HTTPS)
+Studio URL:     https://dev.supabase.local/
+Direct IP URL:  https://192.168.59.141/ (Subject to SAN certificate)
+Username:       supabase
+Password:       adbc1f4b227f69f824b87e261d35c061
+================================================================================
+```
+
+Для окружения Stage VPS:
+```bash
+./supabase-stack.sh -e stage --studio-credentials
+```
+
+---
+
+## 10. Развёртывание окружений
 
 ### Развёртывание локального Dev на VMware
-1. Запустите первоначальную настройку:
-   ```bash
-   ./supabase-stack.sh -e dev setup
-   ```
-2. Добавьте домен в локальный `/etc/hosts`:
-   ```bash
-   sudo ./supabase-stack.sh -e dev hosts --apply
-   ```
-3. Откройте панель Supabase Studio:
-   `https://dev.supabase.local`
-   *(Логин и пароль панели отображаются по команде `./supabase-stack.sh -e dev secrets`)*.
+```bash
+./supabase-stack.sh -e dev setup
+```
 
 ### Развёртывание Stage VPS через Jump-хост
-1. Запустите настройку через промежуточный хост:
-   ```bash
-   ./supabase-stack.sh -e stage setup
-   ```
-2. Откройте публичную панель Supabase Studio:
-   `https://stage.winvai.ru`
-3. Сертификат Let's Encrypt будет автоматически выписан и применён контейнером Nginx.
+```bash
+./supabase-stack.sh -e stage setup
+```
+
+### Проверка работоспособности (Health Probes)
+Выполните сквозную проверку всех 14 сервисов стека:
+```bash
+./supabase-stack.sh -e dev verify
+./supabase-stack.sh -e stage verify
+```
 
 ---
 
-## 8. Безопасность: удаление прав суперпользователя
+## 11. Безопасность: удаление прав суперпользователя
 
-В соответствии с официальными рекомендациями Supabase:
-1. Studio и Postgres-Meta подключаются от имени обычного пользователя `postgres`.
-2. Все таблицы, представления, последовательности, функции и типы данных в схеме `public` переводятся в собственность пользователя `postgres`.
-3. Команда проверки подтверждает, что суперпользователю `supabase_admin` принадлежит 0 объектов в схеме `public`:
-   ```bash
-   ./supabase-stack.sh -e dev remove-superuser
-   ```
-
----
-
-## 9. Кастомные шаблоны email
-
-Шаблоны расположены в каталоге `templates/email/`:
-- `confirmation.html` — подтверждение email при регистрации.
-- `recovery.html` — сброс пароля.
-- `magic_link.html` — вход без пароля по ссылке.
-- `invite.html` — приглашение пользователя в проект.
-- `email_change.html` — подтверждение смены email.
-
-Шаблоны монтируются в Nginx и отдаются сервису GoTrue по внутреннему адресу `http://nginx:8088/email-templates/`.
+В строгом соответствии с рекомендациями безопасности Supabase:
+1. Supabase Studio и Postgres-Meta подключаются под стандартным пользователем `postgres` вместо `supabase_admin`:
+   - `POSTGRES_USER_READ_WRITE=postgres`
+   - `PG_META_DB_USER=postgres`
+2. Все объекты схемы `public` (таблицы, представления, функции, типы) переназначаются от `supabase_admin` к `postgres`.
+3. Модуль верификации автоматически подтверждает, что `supabase_admin` владеет ровно `0` объектов в схеме `public`.
 
 ---
 
-## 10. Протокол S3 (S3 Gateway)
+## 12. Кастомные шаблоны email
 
-Supabase Storage предоставляет эндпоинт протокола S3 по пути `/storage/v1/s3`.
+Адаптивные HTML-шаблоны раздаются внутренним HTTP-сервером Nginx (`http://nginx:8088/email-templates/`) и подключены к GoTrue:
+- `confirmation.html` - подтверждение регистрации
+- `recovery.html` - сброс пароля
+- `magic_link.html` - вход по волшебной ссылке
+- `invite.html` - приглашение пользователя
+- `email_change.html` - подтверждение смены адреса
 
-Для работы с AWS CLI:
+---
+
+## 13. Протокол S3 (S3 Gateway)
+
+Хранилище Supabase Storage предоставляет шлюз AWS S3 по адресу `/storage/v1/s3` с поддержкой подписи SigV4.
+
+Пример работы через AWS CLI:
 ```bash
 aws configure set aws_access_key_id "<S3_PROTOCOL_ACCESS_KEY_ID>"
 aws configure set aws_secret_access_key "<S3_PROTOCOL_ACCESS_KEY_SECRET>"
@@ -247,38 +380,26 @@ aws --endpoint-url https://dev.supabase.local/storage/v1/s3 s3 ls
 
 ---
 
-## 11. Аналитика и сбор логов (Logflare + Vector)
+## 14. Аналитика и сбор логов (Logflare + Vector)
 
-Служба аналитики Logflare и сборщик логов Vector подключены в Compose-слое `docker-compose.logs.yml`. Логи всех контейнеров автоматически передаются через сокет Docker в Vector и доступны в Supabase Studio в разделе **Logs Explorer**.
+Стек включает готовый контур наблюдаемости:
+- `analytics`: Logflare сервер для сбора событий
+- `vector`: сборщик системных логов Docker и передача в Logflare
+- Logs Explorer в Supabase Studio: отображение логов базы данных, аутентификации и API
 
 ---
 
-## 12. Тестирование и проверка
+## 15. Тестирование и проверка
 
-Для запуска набора автоматизированных тестов выполните:
+Запуск автоматизированного тестового набора:
 ```bash
-bash tests/run_all.sh
+./tests/run_all.sh
 ```
 
 ---
 
-## 13. Резервное копирование и безопасность данных
+## 16. Английская версия
 
-При любых модификациях конфигурационных файлов скрипты проекта автоматически создают резервную копию с точностью до миллисекунд по шаблону:
-`<имя_файла>.bak.YYYYMMDD_HHMMSS_mmm`
-
-Файлы `.env`, пароли и секретные ключи автоматически исключены из Git благодаря правилам `.gitignore`.
-
----
-
-## 14. Устранение неполадок
-
-- **Таймауты SSH**: убедитесь, что промежуточный Jump-хост (`192.168.59.134`) включён и доступен по порту 22.
-- **Ошибка 502 Bad Gateway в Nginx**: проверьте статус сервисов командой `./supabase-stack.sh -e <env> status`.
-- **Сертификат Let's Encrypt не выдаётся**: проверьте, что DNS-запись домена указывает на публичный IP вашего VPS (`95.174.95.249`) и порты 80 и 443 не заблокированы брандмауэром.
-
----
-
-## 15. Английская версия
-
-Официальная англоязычная документация доступна в [README.md](README.md).
+- Англоязычная документация: [README.md](README.md)
+- Канонический промпт агента (English): [prompt.md](prompt.md)
+- Промпт агента (Russian): [prompt_ru.md](prompt_ru.md)

@@ -24,6 +24,12 @@ source "${PROJECT_ROOT}/lib/ssl.sh"
 source "${PROJECT_ROOT}/lib/templates.sh"
 # shellcheck source=lib/superuser.sh
 source "${PROJECT_ROOT}/lib/superuser.sh"
+# shellcheck source=lib/mask.sh
+source "${PROJECT_ROOT}/lib/mask.sh"
+# shellcheck source=lib/upstream.sh
+source "${PROJECT_ROOT}/lib/upstream.sh"
+# shellcheck source=lib/studio.sh
+source "${PROJECT_ROOT}/lib/studio.sh"
 # shellcheck source=lib/deploy.sh
 source "${PROJECT_ROOT}/lib/deploy.sh"
 # shellcheck source=lib/verify.sh
@@ -31,11 +37,12 @@ source "${PROJECT_ROOT}/lib/verify.sh"
 # shellcheck source=lib/hosts.sh
 source "${PROJECT_ROOT}/lib/hosts.sh"
 
-readonly VERSION="1.0.0"
+readonly VERSION="1.1.0"
 
 # Defaults
 TARGET_ENV="dev"
 CUSTOM_CONFIG=""
+SHOW_STUDIO_CREDS_FLAG=0
 
 print_usage() {
     cat <<EOF
@@ -46,11 +53,13 @@ Usage: $(basename "$0") [options] <command> [args...]
 Global Options:
   -e, --env <dev|stage|prod>   Target environment (default: dev)
   -c, --config <file>          Custom config file (default: config/supabase-stack.conf)
+  -s, --studio-credentials    Show Supabase Studio URL, login and password
   -h, --help                   Show this help message and exit
   -v, --version                Show version information and exit
 
 Deployment & Lifecycle Commands:
-  setup                        Prepare target host, sync files, and bootstrap stack
+  setup [options]              Bootstrap target host, sync files, and start stack
+                               Flags: --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes
   start | up                   Start the stack (docker compose up -d --wait)
   stop | down                  Stop the stack (docker compose down)
   restart [svc...]             Restart the stack or specific services (--except supported)
@@ -58,8 +67,16 @@ Deployment & Lifecycle Commands:
   status | ps                  Show running service status
   logs [service]               Follow logs for stack or specific service
   pull                         Pull container images
-  update                       Update stack in place using upstream update.sh
-  reset [-y]                   Reset stack data and containers using upstream reset.sh
+  update [options]             Update stack via upstream update.sh (--dry-run, --to, --from, -y)
+  reset [-y]                   Reset stack data and containers via upstream reset.sh (-y)
+
+Cryptographic & Key Management Commands:
+  generate-keys [--update-env] Generate secrets & JWT keys with masked console output
+  add-new-auth-keys [--update-env] Generate EC keypair & opaque keys with masked output
+  rotate-new-api-keys [--update-env] Rotate opaque API keys with masked console output
+  upgrade-pg17 [--yes]         Upgrade PostgreSQL from 15 to 17 via upstream upgrade-pg17.sh
+  db-passwd                    Update database passwords via upstream db-passwd.sh
+  reassign-owner               Reassign public schema objects from supabase_admin to postgres
 
 Configuration & Inspection:
   config                       Show active COMPOSE_FILE list
@@ -69,12 +86,14 @@ Configuration & Inspection:
   secrets                      Display database passwords, JWT, and API keys
   inspect <service>            Run docker inspect on container
   printenv <service>           Print environment variables of container
+  studio-credentials           Print Supabase Studio URL, username, and password
 
 Verification & Helpers:
   check-connection             Test SSH connectivity to the target host
   verify                       Run end-to-end service health checks
   remove-superuser             Enforce non-superuser model & reassign DB objects
-  hosts [--apply]              Display or apply /etc/hosts entry for dev domain
+  hosts [options]              Display or apply domain hosts entry (--windows, --apply)
+  export-dev-ca                Export Dev Root CA certificate for Windows 11 trust store
 
 EOF
 }
@@ -90,6 +109,10 @@ while [[ $# -gt 0 ]]; do
             CUSTOM_CONFIG="$2"
             shift 2
             ;;
+        -s|--studio-credentials|--studio-creds)
+            SHOW_STUDIO_CREDS_FLAG=1
+            shift
+            ;;
         -h|--help)
             print_usage
             exit 0
@@ -103,6 +126,14 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# If studio credentials flag was passed without a command, execute it directly
+if [[ "$SHOW_STUDIO_CREDS_FLAG" -eq 1 && $# -eq 0 ]]; then
+    load_config "$CUSTOM_CONFIG"
+    resolve_env "$TARGET_ENV"
+    show_studio_credentials
+    exit 0
+fi
 
 if [[ $# -eq 0 ]]; then
     print_usage
@@ -119,52 +150,112 @@ resolve_env "$TARGET_ENV"
 # Dispatch command
 case "$COMMAND" in
     setup|init)
-        prepare_target_host
+        skip_deps=0
+        with_aws=0
+        custom_dir=""
+        assume_yes=0
+
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --skip-deps)
+                    skip_deps=1
+                    shift
+                    ;;
+                --with-aws)
+                    with_aws=1
+                    shift
+                    ;;
+                -p|--project-dir)
+                    custom_dir="$2"
+                    shift 2
+                    ;;
+                -y|--yes)
+                    assume_yes=1
+                    shift
+                    ;;
+                *)
+                    break
+                    ;;
+            esac
+        done
+
+        if [[ -n "$custom_dir" ]]; then
+            INSTALL_DIR="$custom_dir"
+        fi
+
+        prepare_target_host "$skip_deps" "$with_aws"
         sync_project_files
         configure_target_env
         start_target_stack
         ;;
     start|up)
-        run_upstream start "$@"
+        upstream_run start "$@"
         ;;
     stop|down)
-        run_upstream stop "$@"
+        upstream_run stop "$@"
         ;;
     restart)
-        run_upstream restart "$@"
+        upstream_run restart "$@"
         ;;
     recreate)
-        run_upstream recreate "$@"
+        upstream_run recreate "$@"
         ;;
     status|ps)
-        run_upstream status "$@"
+        upstream_run status "$@"
         ;;
     logs)
-        run_upstream logs "$@"
+        upstream_run logs "$@"
         ;;
     inspect)
-        run_upstream inspect "$@"
+        upstream_run inspect "$@"
         ;;
     printenv)
-        run_upstream printenv "$@"
+        upstream_run printenv "$@"
         ;;
     pull)
-        run_upstream pull "$@"
+        upstream_run pull "$@"
         ;;
     compose-config)
-        run_upstream compose-config "$@"
+        upstream_run compose-config "$@"
         ;;
     config)
-        run_upstream config "$@"
+        upstream_run config "$@"
         ;;
     secrets)
-        run_upstream secrets "$@"
+        upstream_run secrets "$@"
         ;;
     update)
-        remote_exec "cd '${INSTALL_DIR}' && sh update.sh $(printf '%q ' "$@")" 300
+        upstream_update "$@"
         ;;
     reset)
-        remote_exec "cd '${INSTALL_DIR}' && sh reset.sh $(printf '%q ' "$@")" 120
+        upstream_reset "$@"
+        ;;
+    generate-keys)
+        upstream_generate_keys "$@"
+        ;;
+    add-new-auth-keys)
+        upstream_add_auth_keys "$@"
+        ;;
+    rotate-new-api-keys|rotate-keys)
+        upstream_rotate_api_keys "$@"
+        ;;
+    upgrade-pg17)
+        upstream_upgrade_pg17 "$@"
+        ;;
+    db-passwd)
+        upstream_db_passwd "$@"
+        ;;
+    reassign-owner)
+        upstream_reassign_owner "$@"
+        ;;
+    upstream-setup)
+        upstream_setup "$@"
+        ;;
+    studio-credentials|studio-creds)
+        show_studio_credentials
+        ;;
+    export-dev-ca)
+        export_dev_ca "$@"
         ;;
     check-connection)
         log_step "Testing connection to ${TARGET_USER}@${TARGET_HOST} (Environment: ${TARGET_ENV})"
@@ -181,11 +272,17 @@ case "$COMMAND" in
         enforce_remove_superuser
         ;;
     hosts)
-        if [[ "${1:-}" == "--apply" ]]; then
-            apply_hosts
-        else
-            show_hosts
-        fi
+        case "${1:-}" in
+            --windows|-w)
+                show_windows_hosts
+                ;;
+            --apply)
+                apply_hosts
+                ;;
+            *)
+                show_hosts
+                ;;
+        esac
         ;;
     *)
         die "Unknown command: '${COMMAND}'. Run '$(basename "$0") --help' for usage."
