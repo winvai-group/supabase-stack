@@ -85,7 +85,45 @@ supabase-stack/
 │   ├── verify.sh                 # End-to-end integration health probes
 │   ├── hosts.sh                  # Client /etc/hosts & Windows 11 hosts helper
 │   ├── cache_certs.sh            # SSL certificate local cache manager (Stage & Prod)
-│   └── cache_images.sh           # Container image local cache manager (Dev)
+│   ├── cache_images.sh           # Container image local cache manager (Dev)
+│   ├── harden.sh                 # Host security hardening orchestrator
+│   ├── sshd_sec.sh               # SSH daemon hardening and port 22222 migration
+│   ├── firewall_sec.sh           # Standalone 3-port firewall & DOCKER-USER isolation
+│   ├── monitoring_sec.sh         # VictoriaMetrics monitoring setup
+│   ├── telegram_sec.sh           # Multi-host Telegram watchdog bot installer
+│   └── users_sec.sh              # Non-superuser administration policy enforcer
+├── AGENTS.md                     # Antigravity agent operational guidelines & invariants
+├── .agents/                      # Antigravity workspace customization catalog
+│   ├── AGENTS.md                 # Rules applicable within the customization catalog
+│   ├── rules/                    # Modular constraint rules (always_on / model_decision)
+│   │   ├── upstream-invariance.md
+│   │   ├── zero-hardcoded-config.md
+│   │   ├── anti-hang-timeouts.md
+│   │   ├── backup-invariant.md
+│   │   ├── modular-architecture.md
+│   │   ├── secret-masking.md
+│   │   ├── network-routing.md
+│   │   ├── studio-security.md
+│   │   └── multi-distro-support.md
+│   ├── skills/                   # Reusable operational & engineering workflows
+│   │   ├── deploy-environment/   # Multi-tier provisioning & deployment
+│   │   ├── verify-stack/         # Health probes & endpoint verification
+│   │   ├── manage-secrets/       # Secret generation, masking & key rotation
+│   │   ├── studio-windows-access/# Windows 11 browser integration & hosts management
+│   │   └── server-hardening/     # Standalone security hardening & monitoring
+│   ├── agents/                   # Custom specialized subagents
+│   │   ├── supabase-architect.md # Systems topology & Compose overlays advisor
+│   │   ├── deployment-verifier.md# Endpoint verification & health probe executor
+│   │   └── security-auditor.md   # Security, secret masking & compliance auditor
+│   ├── hooks.json                # PreToolUse and PostToolUse lifecycle event hooks
+│   ├── mcp_config.json           # Workspace Model Context Protocol server definitions
+│   ├── scripts/                  # Automated helper & audit scripts
+│   │   ├── audit-secrets.sh
+│   │   ├── pre-tool-audit.sh
+│   │   └── post-tool-audit.sh
+│   └── plugins/                  # Workspace bundled plugins
+│       └── supabase-stack-ops/
+│           └── plugin.json
 ├── cache/                        # Local untracked storage for certs & container images
 │   ├── certs/                    # Let's Encrypt archives (stage, prod)
 │   └── images/                   # Exported container image archives (*.tar) & manifest
@@ -93,8 +131,24 @@ supabase-stack/
 │   ├── supabase-stack.conf.example # Tracked safe template with dummy placeholders
 │   ├── supabase-stack.conf       # Active configuration (gitignored)
 │   └── dev-root-ca.crt           # Exported Dev Root CA for Windows 11 trust store
+├── docs/                         # Technical documentation & project specifications
+│   ├── README.md                 # Documentation catalog index
+│   ├── architecture.md           # System architecture, topology, and security model
+│   ├── production-guide.md       # Operational runbook for production maintenance
+│   ├── plan.md                   # Implementation plan & phase decomposition
+│   ├── walkthrough.md            # Verification walkthrough & test reports
+│   ├── prompt.md                 # Canonical English agent instruction specification
+│   └── prompt_ru.md              # Russian agent instruction specification
 ├── overlays/
 │   └── docker-compose.custom.yml # Compose layer for email templates & dev SSL
+├── scripts/                      # Client automation scripts & PowerShell modules
+│   ├── Manage-HostsFile.ps1      # Windows 11 hosts file manager with backup & restore
+│   └── Modules/HostsManager/     # PowerShell Script Module (PSM1 / PSD1)
+├── services/                     # Background services & daemons
+│   ├── supabase-exporter.sh      # Supabase Docker container Prometheus metrics exporter
+│   ├── supabase-watchdog.py      # Host resource & container health watchdog daemon
+│   ├── supabase-tg-bot.py        # Multi-host Telegram interactive bot
+│   └── tg_bot/                   # Modular Telegram bot package
 ├── templates/
 │   └── email/                    # Responsive HTML transactional email templates
 │       ├── confirmation.html
@@ -108,11 +162,14 @@ supabase-stack/
 │   ├── test_config.sh            # Configuration loader and profile switch tests
 │   ├── test_ssl.sh               # OpenSSL SAN certificate generation tests
 │   ├── test_ssh.sh               # Remote connectivity and jump-host tests
+│   ├── test_cache.sh             # SSL certificate & image cache tests
+│   ├── test_harden.sh            # Security hardening & monitoring unit tests
 │   └── run_all.sh                # Test suite master runner
 ├── supabase-master/              # Official upstream Supabase repository (read-only)
 │   └── docker/                   # Upstream compose files and utility scripts
 ├── supabase-stack.sh             # Convenience symlink to bin/supabase-stack
-├── prompt.md                     # Canonical English agent instruction specification
+├── .gitignore                    # Version control exclusions
+└── .gitattributes                # Enforce LF line endings
 ├── prompt_ru.md                  # Russian agent instruction specification
 ├── .gitignore                    # Version control exclusions protecting secrets
 ├── .gitattributes                # Consistent LF line endings

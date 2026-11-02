@@ -88,7 +88,45 @@ supabase-stack/
 │   ├── verify.sh                 # Сквозное автоматизированное тестирование всех сервисов
 │   ├── hosts.sh                  # Помощник настройки /etc/hosts и hosts в Windows 11
 │   ├── cache_certs.sh            # Управление локальным кэшем сертификатов SSL (Stage и Prod)
-│   └── cache_images.sh           # Управление локальным кэшем образов контейнеров (Dev)
+│   ├── cache_images.sh           # Управление локальным кэшем образов контейнеров (Dev)
+│   ├── harden.sh                 # Оркестратор усиления безопасности хоста
+│   ├── sshd_sec.sh               # Усиление демона SSH и миграция на порт 22222
+│   ├── firewall_sec.sh           # Автономный 3-портовый файрвол и изоляция DOCKER-USER
+│   ├── monitoring_sec.sh         # Настройка мониторинга VictoriaMetrics
+│   ├── telegram_sec.sh           # Установка мульти-хостового сторожевого Telegram-бота
+│   └── users_sec.sh              # Контроль политик пользователей и прав sudo
+├── AGENTS.md                     # Операционные стандарты и инварианты агентов Antigravity
+├── .agents/                      # Каталог кастомизаций Antigravity
+│   ├── AGENTS.md                 # Правила каталога кастомизаций
+│   ├── rules/                    # Модульные правила-ограничения (always_on / model_decision)
+│   │   ├── upstream-invariance.md
+│   │   ├── zero-hardcoded-config.md
+│   │   ├── anti-hang-timeouts.md
+│   │   ├── backup-invariant.md
+│   │   ├── modular-architecture.md
+│   │   ├── secret-masking.md
+│   │   ├── network-routing.md
+│   │   ├── studio-security.md
+│   │   └── multi-distro-support.md
+│   ├── skills/                   # Повторно используемые рабочие процессы (скиллы)
+│   │   ├── deploy-environment/   # Развертывание и синхронизация окружений
+│   │   ├── verify-stack/         # Проверка работоспособности и эндпоинтов
+│   │   ├── manage-secrets/       # Генерация, маскирование и ротация ключей
+│   │   ├── studio-windows-access/# Доступ к Studio из Windows 11 и настройка hosts
+│   │   └── server-hardening/     # Усиление безопасности сервера и мониторинг
+│   ├── agents/                   # Специализированные субагенты
+│   │   ├── supabase-architect.md # Архитектор сервисов и слоев Compose
+│   │   ├── deployment-verifier.md# Исполнитель тестов и валидации эндпоинтов
+│   │   └── security-auditor.md   # Аудитор безопасности, маскирования и портов
+│   ├── hooks.json                # Хуки жизненного цикла PreToolUse и PostToolUse
+│   ├── mcp_config.json           # Конфигурация серверов Model Context Protocol
+│   ├── scripts/                  # Скрипты автоматической проверки и аудита
+│   │   ├── audit-secrets.sh
+│   │   ├── pre-tool-audit.sh
+│   │   └── post-tool-audit.sh
+│   └── plugins/                  # Плагины рабочей области
+│       └── supabase-stack-ops/
+│           └── plugin.json
 ├── cache/                        # Локальное хранилище кэша (не отслеживается в git)
 │   ├── certs/                    # Архивы сертификатов Let's Encrypt (stage, prod)
 │   └── images/                   # Экспортированные архивы образов (*.tar) и манифест
@@ -96,8 +134,24 @@ supabase-stack/
 │   ├── supabase-stack.conf.example # Эталонный безопасный шаблон конфигурации
 │   ├── supabase-stack.conf       # Активная конфигурация (в .gitignore)
 │   └── dev-root-ca.crt           # Экспортированный корневой сертификат Dev для Windows 11
+├── docs/                         # Техническая документация и спецификации
+│   ├── README.md                 # Каталог и оглавление документации
+│   ├── architecture.md           # Архитектура системы, топология и безопасность
+│   ├── production-guide.md       # Руководство по поддержанию уровня Production
+│   ├── plan.md                   # План реализации и декомпозиция этапов
+│   ├── walkthrough.md            # Отчет о тестировании и верификации
+│   ├── prompt.md                 # Каноническая спецификация промпта на английском
+│   └── prompt_ru.md              # Каноническая спецификация промпта на русском
 ├── overlays/
 │   └── docker-compose.custom.yml # Слой Compose для шаблонов писем и сертификатов Nginx
+├── scripts/                      # Скрипты клиентской автоматизации и PowerShell
+│   ├── Manage-HostsFile.ps1      # Управление файлом hosts Windows 11 с бэкапами
+│   └── Modules/HostsManager/     # Модуль PowerShell (PSM1 / PSD1)
+├── services/                     # Фоновые службы и демоны
+│   ├── supabase-exporter.sh      # Экспортер метрик Prometheus для контейнеров Supabase
+│   ├── supabase-watchdog.py      # Демон сторожевого контроля ресурсов и контейнеров
+│   ├── supabase-tg-bot.py        # Мульти-хостовый интерактивный Telegram-бот
+│   └── tg_bot/                   # Модульный пакет Telegram-бота
 ├── templates/
 │   └── email/                    # Адаптивные HTML-шаблоны транзакционных писем
 │       ├── confirmation.html
@@ -111,12 +165,12 @@ supabase-stack/
 │   ├── test_config.sh            # Тесты загрузчика конфигурации и профилей
 │   ├── test_ssl.sh               # Тесты генерации сертификатов OpenSSL SAN
 │   ├── test_ssh.sh               # Тесты подключения по SSH и через Jump-хост
+│   ├── test_cache.sh             # Тесты кэширования сертификатов и образов
+│   ├── test_harden.sh            # Модульные тесты усиления безопасности
 │   └── run_all.sh                # Запуск всех тестов проекта
 ├── supabase-master/              # Официальный репозиторий Supabase (read-only)
 │   └── docker/                   # Оригинальные compose-файлы и скрипты
 ├── supabase-stack.sh             # Симлинк на bin/supabase-stack
-├── prompt.md                     # Каноническая английская спецификация промпта агента
-├── prompt_ru.md                  # Русская спецификация промпта агента
 ├── .gitignore                    # Исключения версионного контроля для защиты секретов
 ├── .gitattributes                # Принудительные LF окончания строк
 ├── README.md                     # Каноническая документация на английском языке

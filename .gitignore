@@ -15,8 +15,8 @@ config/*.conf
 supabase-master
 supabase-master/
 
-# User prompts and scratch notes
-prompt*.md
+# User prompts and scratch notes in root
+/prompt*.md
 
 # Certificates, keys, and secrets
 *.pem

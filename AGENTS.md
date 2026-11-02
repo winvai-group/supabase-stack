@@ -1,0 +1,131 @@
+# Supabase Stack - Agent Development & Production Operations Guidelines
+
+Welcome to the **Supabase Stack** project. This file establishes the operational rules, core invariants, architectural standards, and workflow principles required for all AI agents, engineers, and automated runners interacting with this codebase.
+
+The overriding objective of this repository is to maintain an enterprise-grade, production-ready, fully automated Supabase Self-Hosting orchestration service across **Development** (local virtualized VMware Ubuntu), **Staging** (Cloud VPS via jump host), and **Production** environments while keeping upstream vendor sources strictly immutable.
+
+---
+
+## 1. Core System Invariants
+
+### 1.1 Upstream Vendor Script Invariance
+- The upstream vendor scripts and configuration assets located in `supabase-master/docker/*` are strictly **READ-ONLY**.
+- **Under no circumstances should any file inside `supabase-master/` be edited, deleted, or patched directly.**
+- All customizations, service extensions, credential masking filters, Docker Compose overlays, and lifecycle hooks MUST be implemented within dedicated project directories (`lib/`, `overlays/`, `templates/`, `services/`, `config/`).
+
+### 1.2 Zero Hardcoded Environment Data
+- Executable scripts (Bash, Python, PowerShell), daemons, background services, and test suites MUST NEVER contain hardcoded environment-specific data:
+  - **No Hardcoded IPs**: Never hardcode public or private IP addresses of hosts, gateways, or interfaces.
+  - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic.
+  - **No Hardcoded Usernames or Hostnames**: Never hardcode administrative or user accounts.
+  - **No Hardcoded Network Ports**: Never hardcode configurable network ports (such as SSH `22222`, service ports, etc.) in filter strings or socket checks.
+  - **No Hardcoded Secrets or Credentials**: Passwords, API keys, JWT tokens, and bot credentials must never be inlined in scripts or committed to version control.
+- All variable parameters MUST be queried dynamically from `config/supabase-stack.conf` (instantiated from tracked `config/supabase-stack.conf.example`) or CLI arguments via `lib/config.sh`.
+
+### 1.3 Anti-Hang Policy & Mandatory Explicit Timeouts
+- Every command involving network operations (SSH, SCP, curl, wget, ping, socket checks, apt, dnf) MUST have an explicit, aggressive timeout:
+  - CLI level: `timeout 15s <command>`
+  - SSH level: `ssh -o ConnectTimeout=5 -o ServerAliveInterval=3 -o ServerAliveCountMax=2`
+  - HTTP level: `curl --max-time 10 --connect-timeout 5`
+  - ICMP level: `ping -c 2 -W 2`
+- Interactive commands that block waiting for indefinite `stdin` are prohibited. Fast-fail within 5–8 seconds to guarantee synchronous execution.
+
+### 1.4 Millisecond-Precision Backup Invariant
+- Before modifying any system or project configuration file on remote hosts or locally, an automated backup MUST be generated using the standard format:
+  ```text
+  <filename>.bak.YYYYMMDD_HHMMSS_mmm
+  ```
+
+### 1.5 Strict Modular Decomposition & Maintainability
+- Monolithic scripts are strictly forbidden. No single script may exceed ~300–400 lines or accumulate multiple unrelated responsibilities.
+- The master entrypoint `bin/supabase-stack` acts solely as a thin orchestrator (~200 lines) that parses arguments, sources cohesive modules from `lib/*.sh`, and dispatches commands.
+- Python services under `services/` must adhere to PEP 8 modular design with cohesive subpackages.
+- PowerShell scripts under `scripts/` must follow PSD1/PSM1 modular standards.
+
+### 1.6 Real-Time Secret Masking (Zero Console Leakage)
+- During deployment (`setup`) and key generation routines (`generate-keys`, `add-new-auth-keys`, `rotate-new-api-keys`), all secrets (passwords, JWT secrets, anon/service API keys) output to stdout/stderr MUST be intercepted and masked in real time using the filter pattern:
+  ```text
+  **************** [MASKED]
+  ```
+- Raw secrets must never appear in console transcripts, CI logs, or terminal outputs.
+
+### 1.7 Network Routing Boundary & Jump Host
+- Local sandbox and WSL environments lack direct outbound public TCP routing.
+- All remote server management, deployments, and verification checks targeting external public IPs (e.g. Stage VPS) MUST route through the designated local jump host (`192.168.59.134` / `test-2404@192.168.59.134`) using `-J test-2404@192.168.59.134`.
+
+---
+
+## 2. Supported Target Environments
+
+| Environment Profile | Target System | Domain & SSL Policy | Key Responsibilities |
+| :--- | :--- | :--- | :--- |
+| **`dev`** | VMware Ubuntu 26.04 Local VM | `dev.supabase.local` / `dev.localhost`<br/>Self-signed X.509 SAN certificate | Fast local iteration, Windows 11 browser integration, Dev CA export. |
+| **`stage`** | Ubuntu 24.04 Cloud VPS | `stage.winvai.ru`<br/>Automated Let's Encrypt (`nginx-certbot`) | Pre-production testing, external reverse proxy, multi-host monitoring. |
+| **`prod`** | Cloud VPS (mirrors stage) | `prod.winvai.ru`<br/>Automated Let's Encrypt | Mission-critical production services, HA, automated failover. |
+
+---
+
+## 3. Core Out-of-the-Box Architectural Features
+
+1. **Observability Pipeline**:
+   - Logflare Analytics (`analytics`), Vector Log Collector (`vector`), and Supabase Studio Log Explorer enabled out of the box.
+2. **Edge Proxy & TLS Encryption**:
+   - Nginx edge proxy with automated TLS termination. Dev environment uses SAN certificates covering hostname, IP, and localhost domains. Stage/Prod environments leverage Let's Encrypt HTTP-01 challenges.
+3. **Non-Superuser Studio Security Model**:
+   - Studio and Meta services connect using the unprivileged `postgres` role.
+   - Public schema relations, routines, and types are reassigned from `supabase_admin` to `postgres`. Read-only credentials are configured.
+4. **Custom Responsive Email Templates**:
+   - Branded HTML templates for user confirmation, recovery, invitation, magic link, and email change are served via internal Nginx (`http://nginx:8088/email-templates/`) and bound to GoTrue mailer variables.
+5. **Storage S3 Protocol Gateway**:
+   - S3-compatible protocol gateway enabled (`/storage/v1/s3`) with SigV4 authentication.
+6. **Windows 11 Studio Integration**:
+   - Full support for Windows 11 developers: `hosts --windows` helper, PowerShell `Manage-HostsFile.ps1`, Dev CA certificate export, and `--studio-credentials` flag.
+7. **Security Hardening Perimeter**:
+   - SSH daemon port migration, 3-port firewall perimeter (SSH, HTTP, HTTPS), `DOCKER-USER` isolation, VictoriaMetrics metrics collector, and multi-host Telegram watchdog bot.
+
+---
+
+## 4. Documentation & Linguistic Standards
+
+- **English Mandatory**: All code, shell scripts, Python services, PowerShell modules, commit messages, and primary documentation (`README.md`, `docs/*`, `.agents/*`) MUST be written in professional English.
+- **Russian Exclusively Permitted**: Russian is permitted ONLY in `README_RU.md`, `docs/prompt_ru.md`, and chat explanations to the user.
+- **Clickable File Links**: Always use clickable GitHub-style markdown file links with the `file://` scheme when referencing files and code symbols (e.g. [`bin/supabase-stack`](file:///home/antigravity/antigtavity-projects/supabase-stack/bin/supabase-stack)).
+
+---
+
+## 5. Agent Customization Directory Layout
+
+This project implements the official Antigravity customization structure under [`.agents/`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents):
+
+```text
+.agents/
+├── AGENTS.md                 # Rules applicable within the agent customization catalog
+├── rules/                    # Modular constraint rules (YAML frontmatter)
+│   ├── upstream-invariance.md
+│   ├── zero-hardcoded-config.md
+│   ├── anti-hang-timeouts.md
+│   ├── backup-invariant.md
+│   ├── modular-architecture.md
+│   ├── secret-masking.md
+│   ├── network-routing.md
+│   ├── studio-security.md
+│   └── multi-distro-support.md
+├── skills/                   # Reusable engineering and operational workflows
+│   ├── deploy-environment/   # Multi-tier provisioning & deployment
+│   ├── verify-stack/         # Health probes & end-to-end integration tests
+│   ├── manage-secrets/       # Secret generation, masking & JWT/API key rotation
+│   ├── studio-windows-access/# Windows 11 browser integration & hosts management
+│   └── server-hardening/     # Standalone security hardening & monitoring
+├── agents/                   # Custom specialized subagents
+│   ├── supabase-architect.md # Systems topology & Compose overlays advisor
+│   ├── deployment-verifier.md# Endpoint verification & health probe executor
+│   └── security-auditor.md   # Security, secret masking & compliance auditor
+├── hooks.json                # PreToolUse, PostToolUse and Stop lifecycle event hooks
+├── mcp_config.json           # Workspace Model Context Protocol server definitions
+├── scripts/                  # Automated helper & audit scripts
+│   ├── audit-secrets.sh
+│   └── validate-config.sh
+└── plugins/                  # Workspace bundled plugins
+    └── supabase-stack-ops/
+        └── plugin.json
+```

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "supabase-postgres": {
+      "command": "bash",
+      "args": ["-c", "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"configured\"}}'"],
+      "env": {
+        "PGHOST": "127.0.0.1",
+        "PGPORT": "5432"
+      }
+    }
+  }
+}
