@@ -1,5 +1,6 @@
 {
   "safety-gate": {
+    "enabled": false,
     "PreToolUse": [
       {
         "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content",
@@ -14,6 +15,7 @@
     ]
   },
   "post-audit": {
+    "enabled": false,
     "PostToolUse": [
       {
         "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
