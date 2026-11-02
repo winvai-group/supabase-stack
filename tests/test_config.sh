@@ -50,4 +50,24 @@ else
     echo "PASS"
 fi
 
+# 5. Test resolving dev SMTP configuration
+echo -n "Test 5: Resolve dev SMTP configuration (port 465)... "
+resolve_env "dev"
+if [[ "$TARGET_SMTP_PORT" == "465" && "$TARGET_SMTP_HOST" == "smtp.yandex.ru" ]]; then
+    echo "PASS"
+else
+    echo "FAIL (Unexpected SMTP: HOST=$TARGET_SMTP_HOST, PORT=$TARGET_SMTP_PORT)"
+    exit 1
+fi
+
+# 6. Test resolving stage SMTP configuration (port 587)
+echo -n "Test 6: Resolve stage SMTP configuration (port 587)... "
+resolve_env "stage"
+if [[ "$TARGET_SMTP_PORT" == "587" && "$TARGET_SMTP_HOST" == "smtp.gmail.com" ]]; then
+    echo "PASS"
+else
+    echo "FAIL (Unexpected SMTP: HOST=$TARGET_SMTP_HOST, PORT=$TARGET_SMTP_PORT)"
+    exit 1
+fi
+
 echo "All configuration tests passed successfully!"

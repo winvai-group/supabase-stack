@@ -46,6 +46,12 @@ resolve_env() {
             TARGET_SSL_MODE="${DEV_SSL_MODE:-self-signed}"
             TARGET_CERTBOT_EMAIL="${DEV_CERTBOT_EMAIL:-}"
             TARGET_SUDO_PASS="${DEV_SUDO_PASS:-}"
+            TARGET_SMTP_HOST="${DEV_SMTP_HOST:-${SMTP_HOST:-}}"
+            TARGET_SMTP_PORT="${DEV_SMTP_PORT:-${SMTP_PORT:-}}"
+            TARGET_SMTP_USER="${DEV_SMTP_USER:-${SMTP_USER:-}}"
+            TARGET_SMTP_PASS="${DEV_SMTP_PASS:-${SMTP_PASS:-}}"
+            TARGET_SMTP_ADMIN_EMAIL="${DEV_SMTP_ADMIN_EMAIL:-${SMTP_ADMIN_EMAIL:-}}"
+            TARGET_SMTP_SENDER_NAME="${DEV_SMTP_SENDER_NAME:-${SMTP_SENDER_NAME:-}}"
             ;;
         stage)
             TARGET_HOST="${STAGE_HOST:-}"
@@ -60,6 +66,12 @@ resolve_env() {
             TARGET_SSL_MODE="${STAGE_SSL_MODE:-letsencrypt}"
             TARGET_CERTBOT_EMAIL="${STAGE_CERTBOT_EMAIL:-}"
             TARGET_SUDO_PASS="${STAGE_SUDO_PASS:-}"
+            TARGET_SMTP_HOST="${STAGE_SMTP_HOST:-${SMTP_HOST:-}}"
+            TARGET_SMTP_PORT="${STAGE_SMTP_PORT:-${SMTP_PORT:-}}"
+            TARGET_SMTP_USER="${STAGE_SMTP_USER:-${SMTP_USER:-}}"
+            TARGET_SMTP_PASS="${STAGE_SMTP_PASS:-${SMTP_PASS:-}}"
+            TARGET_SMTP_ADMIN_EMAIL="${STAGE_SMTP_ADMIN_EMAIL:-${SMTP_ADMIN_EMAIL:-}}"
+            TARGET_SMTP_SENDER_NAME="${STAGE_SMTP_SENDER_NAME:-${SMTP_SENDER_NAME:-}}"
             ;;
         prod)
             TARGET_HOST="${PROD_HOST:-}"
@@ -74,6 +86,12 @@ resolve_env() {
             TARGET_SSL_MODE="${PROD_SSL_MODE:-letsencrypt}"
             TARGET_CERTBOT_EMAIL="${PROD_CERTBOT_EMAIL:-}"
             TARGET_SUDO_PASS="${PROD_SUDO_PASS:-}"
+            TARGET_SMTP_HOST="${PROD_SMTP_HOST:-${SMTP_HOST:-}}"
+            TARGET_SMTP_PORT="${PROD_SMTP_PORT:-${SMTP_PORT:-}}"
+            TARGET_SMTP_USER="${PROD_SMTP_USER:-${SMTP_USER:-}}"
+            TARGET_SMTP_PASS="${PROD_SMTP_PASS:-${SMTP_PASS:-}}"
+            TARGET_SMTP_ADMIN_EMAIL="${PROD_SMTP_ADMIN_EMAIL:-${SMTP_ADMIN_EMAIL:-}}"
+            TARGET_SMTP_SENDER_NAME="${PROD_SMTP_SENDER_NAME:-${SMTP_SENDER_NAME:-}}"
             ;;
         *)
             die "Invalid environment: '${env}'. Allowed values: dev, stage, prod"

@@ -186,6 +186,13 @@ configure_target_env() {
     local api_url="https://${domain}/auth/v1"
     local site_url="https://${domain}"
 
+    local smtp_host="${TARGET_SMTP_HOST:-${SMTP_HOST:-}}"
+    local smtp_port="${TARGET_SMTP_PORT:-${SMTP_PORT:-}}"
+    local smtp_user="${TARGET_SMTP_USER:-${SMTP_USER:-}}"
+    local smtp_pass="${TARGET_SMTP_PASS:-${SMTP_PASS:-}}"
+    local smtp_admin="${TARGET_SMTP_ADMIN_EMAIL:-${SMTP_ADMIN_EMAIL:-}}"
+    local smtp_sender="${TARGET_SMTP_SENDER_NAME:-${SMTP_SENDER_NAME:-}}"
+
     local use_local_ca="0"
     if [[ "$TARGET_SSL_MODE" == "self-signed" ]]; then
         use_local_ca="1"
@@ -212,12 +219,12 @@ sed -i.old \
     -e 's|^SITE_URL=.*$|SITE_URL=${site_url}|' \
     -e 's|^PROXY_DOMAIN=.*$|PROXY_DOMAIN=${domain}|' \
     -e 's|^CERTBOT_EMAIL=.*$|CERTBOT_EMAIL=${certbot_email}|' \
-    -e 's|^SMTP_HOST=.*$|SMTP_HOST=${SMTP_HOST}|' \
-    -e 's|^SMTP_PORT=.*$|SMTP_PORT=${SMTP_PORT}|' \
-    -e 's|^SMTP_USER=.*$|SMTP_USER=${SMTP_USER}|' \
-    -e 's|^SMTP_PASS=.*$|SMTP_PASS=${SMTP_PASS}|' \
-    -e 's|^SMTP_ADMIN_EMAIL=.*$|SMTP_ADMIN_EMAIL=${SMTP_ADMIN_EMAIL}|' \
-    -e 's|^SMTP_SENDER_NAME=.*$|SMTP_SENDER_NAME=${SMTP_SENDER_NAME}|' \
+    -e 's|^SMTP_HOST=.*$|SMTP_HOST=${smtp_host}|' \
+    -e 's|^SMTP_PORT=.*$|SMTP_PORT=${smtp_port}|' \
+    -e 's|^SMTP_USER=.*$|SMTP_USER=${smtp_user}|' \
+    -e 's|^SMTP_PASS=.*$|SMTP_PASS=${smtp_pass}|' \
+    -e 's|^SMTP_ADMIN_EMAIL=.*$|SMTP_ADMIN_EMAIL=${smtp_admin}|' \
+    -e 's|^SMTP_SENDER_NAME=.*$|SMTP_SENDER_NAME=${smtp_sender}|' \
     -e 's|^ENABLE_EMAIL_AUTOCONFIRM=.*$|ENABLE_EMAIL_AUTOCONFIRM=false|' \
     -e 's|^ENABLE_EMAIL_SIGNUP=.*$|ENABLE_EMAIL_SIGNUP=true|' \
     .env

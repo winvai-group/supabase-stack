@@ -40,6 +40,13 @@ DEV_DOMAIN="dev.supabase.local"
 DEV_SSL_MODE="self-signed"
 DEV_CERTBOT_EMAIL="admin@supabase.local"
 DEV_SUDO_PASS="replace_with_dev_sudo_password"
+# Dedicated SMTP settings for dev (e.g. Yandex SMTPS on port 465 to bypass residential ISP blocks on port 587):
+DEV_SMTP_HOST="smtp.yandex.ru"
+DEV_SMTP_PORT="465"
+DEV_SMTP_USER="winvairu@yandex.ru"
+DEV_SMTP_PASS="replace_with_yandex_app_password"
+DEV_SMTP_ADMIN_EMAIL="winvairu@yandex.ru"
+DEV_SMTP_SENDER_NAME="Supabase Stack"
 
 # ------------------------------------------------------------------------------
 # Environment: stage (Cloud VPS)
