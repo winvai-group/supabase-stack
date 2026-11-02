@@ -170,7 +170,7 @@ sync_project_files() {
 
     # Transfer custom compose override
     log_info "Transferring custom compose overlays..."
-    remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" 15
+    remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" 60
 
     # Ensure execution permissions on scripts
     remote_exec "chmod +x '${INSTALL_DIR}'/*.sh '${INSTALL_DIR}'/utils/*.sh 2>/dev/null || true" 15

@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/telegram_sec.sh - Host Watchdog & Multi-Host Telegram Bot integration
+# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Rule: Zero hardcoded tokens or owner IDs; loaded from configuration.
+# ==============================================================================
+
+# Include guard
+if [[ -n "${_SUPA_TELEGRAM_SEC_SH_LOADED:-}" ]]; then
+    return 0
+fi
+_SUPA_TELEGRAM_SEC_SH_LOADED=1
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/config.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+# shellcheck source=lib/ssh.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+
+configure_target_telegram_watchdog() {
+    local token="${TARGET_TG_BOT_TOKEN:-}"
+    local owner_id="${TARGET_TG_OWNER_ID:-}"
+
+    if [[ -z "$token" || -z "$owner_id" ]]; then
+        log_info "Telegram Bot Token or Owner ID is empty. Skipping Watchdog daemon deployment."
+        return 0
+    fi
+
+    log_step "Deploying autonomous Watchdog daemon on ${TARGET_HOST} (Environment: ${TARGET_ENV})"
+
+    local local_watchdog_script="$(dirname "${BASH_SOURCE[0]}")/../services/supabase-watchdog.py"
+    local b64_watchdog=""
+    if [[ -f "$local_watchdog_script" ]]; then
+        b64_watchdog="$(base64 -w0 "$local_watchdog_script" 2>/dev/null || base64 "$local_watchdog_script" | tr -d '\n')"
+    fi
+
+    local tg_script="
+set -Eeuo pipefail
+
+daemon_dir=\"/opt/supabase-watchdog\"
+env_dir=\"/etc/supabase-watchdog\"
+env_file=\"\${env_dir}/supabase-watchdog.env\"
+
+# 1. Provision dedicated unprivileged system user
+if ! getent group tg-monitor >/dev/null 2>&1; then
+    groupadd --system tg-monitor 2>/dev/null || true
+fi
+if ! id -u tg-monitor >/dev/null 2>&1; then
+    useradd --system --no-create-home --home-dir \"\${daemon_dir}\" \
+        --shell /usr/sbin/nologin -g tg-monitor tg-monitor 2>/dev/null || true
+fi
+
+# Add to docker group to inspect container status
+if getent group docker >/dev/null 2>&1; then
+    usermod -aG docker tg-monitor 2>/dev/null || true
+fi
+
+mkdir -p \"\${daemon_dir}\" \"\${env_dir}\"
+
+# 2. Deploy script
+if [ -n '${b64_watchdog}' ]; then
+    echo '${b64_watchdog}' | base64 -d > \"\${daemon_dir}/supabase-watchdog.py\"
+    chmod 0755 \"\${daemon_dir}/supabase-watchdog.py\"
+    chown root:root \"\${daemon_dir}/supabase-watchdog.py\"
+fi
+
+# 3. Deploy environment configuration (chmod 0640)
+cat << EOF > \"\${env_file}\"
+TELEGRAM_BOT_TOKEN=${token}
+TELEGRAM_OWNER_ID=${owner_id}
+ENVIRONMENT_NAME=${TARGET_ENV}
+SERVER_NAME=${TARGET_DOMAIN:-${TARGET_HOST}}
+ALERT_CPU_THRESHOLD=${TARGET_ALERT_CPU:-90.0}
+ALERT_RAM_THRESHOLD=${TARGET_ALERT_RAM:-90.0}
+ALERT_DISK_THRESHOLD=${TARGET_ALERT_DISK:-85.0}
+ALERT_CHECK_INTERVAL=${TARGET_ALERT_INTERVAL:-30}
+ALERT_COOLDOWN_SEC=${TARGET_ALERT_COOLDOWN:-900}
+EOF
+
+chown root:tg-monitor \"\${env_file}\"
+chmod 0640 \"\${env_file}\"
+chmod 0750 \"\${env_dir}\"
+
+# 4. Install systemd service
+cat << EOF > /etc/systemd/system/supabase-watchdog.service
+[Unit]
+Description=Supabase Stack Autonomous Host Watchdog & Alert Daemon
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tg-monitor
+Group=tg-monitor
+WorkingDirectory=\${daemon_dir}
+EnvironmentFile=\${env_file}
+ExecStart=/usr/bin/python3 \${daemon_dir}/supabase-watchdog.py
+Restart=always
+RestartSec=10s
+
+# Sandboxing
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadOnlyPaths=/
+ReadWritePaths=\${daemon_dir}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now supabase-watchdog
+systemctl restart supabase-watchdog
+"
+    remote_sudo "$tg_script" 60
+    log_success "Supabase Watchdog daemon active on ${TARGET_HOST}."
+}
+
+test_telegram_alert() {
+    local token="${TARGET_TG_BOT_TOKEN:-${TELEGRAM_BOT_TOKEN:-}}"
+    local owner_id="${TARGET_TG_OWNER_ID:-${TELEGRAM_OWNER_ID:-}}"
+    local target_host="${TARGET_HOST:-localhost}"
+    local target_env="${TARGET_ENV:-dev}"
+
+    if [[ -z "$token" || -z "$owner_id" ]]; then
+        log_warn "Cannot send test alert: TELEGRAM_BOT_TOKEN or TELEGRAM_OWNER_ID is empty."
+        return 1
+    fi
+
+    log_step "Sending test notification to Telegram Owner ID: ${owner_id} (Env: ${target_env}, Host: ${target_host})..."
+
+    local now_str
+    now_str="$(date '+%Y-%m-%d %H:%M:%S')"
+    local msg="🔔 *[SUPABASE STACK SECURITY]*
+━━━━━━━━━━━━━━━━━━━━
+├ 🖥️ *Host:* \`${target_host}\`
+├ 🌐 *Env:* \`${target_env^^}\`
+├ 🕒 *Time:* \`${now_str}\`
+├ 🛡️ *Profile:* \`standalone (3 ports: 80, 443, 22222)\`
+├ 📊 *TSDB:* \`VictoriaMetrics (127.0.0.1:8428)\`
+└ 👤 *Access:* \`SSH Keys Only (Root Disabled)\`
+━━━━━━━━━━━━━━━━━━━━
+_Host watchdog & bot synchronization active._"
+
+    # Send from target host to ensure valid egress routing
+    local send_cmd="
+curl -s -m 10 -X POST 'https://api.telegram.org/bot${token}/sendMessage' \
+    --data-urlencode 'chat_id=${owner_id}' \
+    --data-urlencode 'text=${msg}' \
+    --data-urlencode 'parse_mode=Markdown' 2>&1 || true
+"
+    local resp
+    resp="$(remote_exec "$send_cmd" 15 || true)"
+
+    if echo "$resp" | grep -q '"ok":true'; then
+        log_success "Telegram test notification delivered successfully!"
+        return 0
+    elif echo "$resp" | grep -q 'chat not found'; then
+        log_warn "Telegram test notification: Bot returned 'chat not found'."
+        log_info "NOTE: You must first open @supabase_stack_bot in Telegram and send /start to activate communication with owner ID ${owner_id}!"
+        return 0
+    else
+        log_warn "Telegram test notification failed. API response: ${resp}"
+        return 1
+    fi
+}
+
+# Manage multi-host interactive Telegram bot daemon
+manage_multihost_bot() {
+    local action="${1:-status}"
+    local runner="${TELEGRAM_BOT_RUNNER:-dev}"
+
+    if [[ "$runner" == "dev" ]]; then
+        resolve_env "dev"
+        case "$action" in
+            test)
+                test_telegram_alert
+                ;;
+            start)
+                log_step "Starting multi-host interactive Telegram bot service on dev host (${TARGET_HOST})..."
+                remote_sudo "systemctl start supabase-tg-bot" 15
+                log_success "Telegram bot service started on ${TARGET_HOST}."
+                ;;
+            stop)
+                log_step "Stopping Telegram bot service on dev host (${TARGET_HOST})..."
+                remote_sudo "systemctl stop supabase-tg-bot" 15
+                log_success "Telegram bot service stopped on ${TARGET_HOST}."
+                ;;
+            status)
+                if remote_exec "systemctl is-active --quiet supabase-tg-bot" 10 >/dev/null 2>&1; then
+                    log_success "Telegram bot is running on dev host (${TARGET_HOST}) as systemd service supabase-tg-bot."
+                else
+                    log_info "Telegram bot service is inactive on dev host (${TARGET_HOST})."
+                fi
+                ;;
+            *)
+                die "Unknown tg-bot subcommand: '${action}'. Allowed: start, stop, status, test"
+                ;;
+        esac
+    else
+        case "$action" in
+            test)
+                test_telegram_alert
+                ;;
+            start)
+                log_step "Starting multi-host interactive Telegram bot daemon in background..."
+                python3 "${PROJECT_ROOT}/services/supabase-tg-bot.py" >/dev/null 2>&1 &
+                log_success "Telegram bot started with PID $!."
+                ;;
+            stop)
+                log_step "Stopping Telegram bot daemon..."
+                pkill -f "services/supabase-tg-bot.py" 2>/dev/null || true
+                log_success "Telegram bot stopped."
+                ;;
+            status)
+                if pgrep -f "services/supabase-tg-bot.py" >/dev/null 2>&1; then
+                    log_success "Telegram bot is running (PID: $(pgrep -f "services/supabase-tg-bot.py" | xargs))."
+                else
+                    log_info "Telegram bot is not currently running."
+                fi
+                ;;
+            *)
+                die "Unknown tg-bot subcommand: '${action}'. Allowed: start, stop, status, test"
+                ;;
+        esac
+    fi
+}

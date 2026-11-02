@@ -17,6 +17,34 @@ STACK_REMOVE_SUPERUSER="true"
 STACK_ENABLE_CUSTOM_EMAIL="true"
 
 # ------------------------------------------------------------------------------
+# Server Security & Hardening ("standalone" profile)
+# ------------------------------------------------------------------------------
+SERVER_PROFILE="standalone"
+SSH_PORT="22222"
+
+# Public SSH keys authorized for administrative access (newline-separated)
+SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEKEYPLACEHOLDERDO_NOT_USE user@example.invalid"
+
+# ------------------------------------------------------------------------------
+# 24/7 Monitoring Suite (VictoriaMetrics & Node Exporter)
+# ------------------------------------------------------------------------------
+MONITORING_ENGINE="victoriametrics"
+VICTORIAMETRICS_RETENTION="1m"
+VICTORIA_METRICS_URL="http://127.0.0.1:8428"
+
+# ------------------------------------------------------------------------------
+# Autonomous Telegram Watchdog & Multi-Host Bot
+# ------------------------------------------------------------------------------
+TELEGRAM_BOT_TOKEN="9287516920:AAFgF21xM1kyvyBBr77e2icsImVdXSxC3H8"
+TELEGRAM_OWNER_ID="354871622"
+ALERT_CPU_THRESHOLD="90.0"
+ALERT_RAM_THRESHOLD="90.0"
+ALERT_DISK_THRESHOLD="85.0"
+ALERT_CHECK_INTERVAL="30"
+ALERT_COOLDOWN_SEC="900"
+TELEGRAM_BOT_RUNNER="dev"
+
+# ------------------------------------------------------------------------------
 # SMTP Configuration (Used by GoTrue Auth)
 # ------------------------------------------------------------------------------
 SMTP_HOST="smtp.example.com"
@@ -40,7 +68,6 @@ DEV_DOMAIN="dev.supabase.local"
 DEV_SSL_MODE="self-signed"
 DEV_CERTBOT_EMAIL="admin@supabase.local"
 DEV_SUDO_PASS="replace_with_dev_sudo_password"
-# Dedicated SMTP settings for dev (e.g. Yandex SMTPS on port 465 to bypass residential ISP blocks on port 587):
 DEV_SMTP_HOST="smtp.yandex.ru"
 DEV_SMTP_PORT="465"
 DEV_SMTP_USER="winvairu@yandex.ru"

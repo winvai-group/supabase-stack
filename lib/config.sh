@@ -105,6 +105,25 @@ resolve_env() {
     REMOVE_SUPERUSER="${STACK_REMOVE_SUPERUSER:-true}"
     ENABLE_CUSTOM_EMAIL="${STACK_ENABLE_CUSTOM_EMAIL:-true}"
 
+    # Global security & hardening parameters
+    TARGET_SERVER_PROFILE="${SERVER_PROFILE:-standalone}"
+    TARGET_SSH_PORT="${SSH_PORT:-22222}"
+    TARGET_SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
+
+    # Global monitoring parameters
+    TARGET_MONITORING_ENGINE="${MONITORING_ENGINE:-victoriametrics}"
+    TARGET_VM_RETENTION="${VICTORIAMETRICS_RETENTION:-1m}"
+    TARGET_VM_URL="${VICTORIA_METRICS_URL:-http://127.0.0.1:8428}"
+
+    # Global Telegram Watchdog & Bot parameters
+    TARGET_TG_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+    TARGET_TG_OWNER_ID="${TELEGRAM_OWNER_ID:-}"
+    TARGET_ALERT_CPU="${ALERT_CPU_THRESHOLD:-90.0}"
+    TARGET_ALERT_RAM="${ALERT_RAM_THRESHOLD:-90.0}"
+    TARGET_ALERT_DISK="${ALERT_DISK_THRESHOLD:-85.0}"
+    TARGET_ALERT_INTERVAL="${ALERT_CHECK_INTERVAL:-30}"
+    TARGET_ALERT_COOLDOWN="${ALERT_COOLDOWN_SEC:-900}"
+
     # Validate essential host settings
     if [[ -z "$TARGET_HOST" ]]; then
         die "Host is not configured for environment '${env}'. Check ${ACTIVE_CONFIG_FILE}"

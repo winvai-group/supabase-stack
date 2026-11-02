@@ -21,6 +21,8 @@ bash "${SCRIPT_DIR}/test_ssl.sh"
 echo ""
 bash "${SCRIPT_DIR}/test_cache.sh"
 echo ""
+bash "${SCRIPT_DIR}/test_harden.sh"
+echo ""
 bash "${SCRIPT_DIR}/test_ssh.sh"
 
 echo ""

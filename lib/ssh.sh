@@ -52,6 +52,9 @@ _build_ssh_opts() {
         -o "ConnectTimeout=15"
         -o "ServerAliveInterval=5"
         -o "ServerAliveCountMax=3"
+        -o "ControlMaster=auto"
+        -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
+        -o "ControlPersist=60s"
         -p "${TARGET_PORT:-22}"
     )
 
@@ -109,6 +112,9 @@ remote_copy() {
         -o "ConnectTimeout=15"
         -o "ServerAliveInterval=5"
         -o "ServerAliveCountMax=3"
+        -o "ControlMaster=auto"
+        -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
+        -o "ControlPersist=60s"
         -P "${TARGET_PORT:-22}"
     )
 
@@ -150,6 +156,9 @@ remote_fetch() {
         -o "ConnectTimeout=15"
         -o "ServerAliveInterval=5"
         -o "ServerAliveCountMax=3"
+        -o "ControlMaster=auto"
+        -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
+        -o "ControlPersist=60s"
         -P "${TARGET_PORT:-22}"
     )
 

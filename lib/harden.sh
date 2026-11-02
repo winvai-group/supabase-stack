@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/harden.sh - Master Hardening & Server Preparation Orchestrator
+# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Rule: Standalone profile without harming Supabase stack services.
+#       Only 3 ports: 80, 443, 22222. VictoriaMetrics TSDB only.
+# ==============================================================================
+
+# Include guard
+if [[ -n "${_SUPA_HARDEN_SH_LOADED:-}" ]]; then
+    return 0
+fi
+_SUPA_HARDEN_SH_LOADED=1
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/config.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+# shellcheck source=lib/ssh.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+# shellcheck source=lib/users_sec.sh
+source "$(dirname "${BASH_SOURCE[0]}")/users_sec.sh"
+# shellcheck source=lib/sshd_sec.sh
+source "$(dirname "${BASH_SOURCE[0]}")/sshd_sec.sh"
+# shellcheck source=lib/firewall_sec.sh
+source "$(dirname "${BASH_SOURCE[0]}")/firewall_sec.sh"
+# shellcheck source=lib/monitoring_sec.sh
+source "$(dirname "${BASH_SOURCE[0]}")/monitoring_sec.sh"
+# shellcheck source=lib/telegram_sec.sh
+source "$(dirname "${BASH_SOURCE[0]}")/telegram_sec.sh"
+
+# Install fundamental security packages and kernel sysctl parameters
+prepare_system_security_baseline() {
+    log_step "Applying kernel sysctl tuning and security baseline on ${TARGET_HOST}"
+
+    local baseline_script="
+set -Eeuo pipefail
+
+# 1. Sysctl security and Docker routing configuration
+cat << 'EOF' > /etc/sysctl.d/99-supabase-stack.conf
+# Supabase Stack Hardened Baseline
+net.ipv4.ip_forward = 1
+net.ipv4.conf.all.rp_filter = 2
+net.ipv4.conf.default.rp_filter = 2
+fs.file-max = 2097152
+fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 8192
+net.core.somaxconn = 65535
+net.ipv4.tcp_max_syn_backlog = 8192
+net.ipv4.tcp_syncookies = 1
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+EOF
+
+sysctl --system >/dev/null 2>&1 || true
+
+# 2. Package repositories and fundamental tools
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq >/dev/null 2>&1 || true
+apt-get install -y -qq \
+    curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release \
+    fail2ban iptables netfilter-persistent python3 python3-pip unattended-upgrades \
+    >/dev/null 2>&1 || true
+
+# 3. Configure automated unattended security updates
+cat << 'EOF' > /etc/apt/apt.conf.d/20auto-upgrades
+APT::Periodic::Update-Package-Lists \"1\";
+APT::Periodic::Unattended-Upgrade \"1\";
+APT::Periodic::AutocleanInterval \"7\";
+EOF
+"
+    remote_sudo "$baseline_script" 120
+    log_success "System security baseline and kernel tuning applied on ${TARGET_HOST}."
+}
+
+# Update active configuration file with migrated SSH port
+update_config_ssh_port() {
+    local env="$1"
+    local new_port="$2"
+    local cfg_file="${ACTIVE_CONFIG_FILE}"
+
+    if [[ ! -f "$cfg_file" ]]; then
+        return 0
+    fi
+
+    local env_var=""
+    case "$env" in
+        dev) env_var="DEV_PORT" ;;
+        stage) env_var="STAGE_PORT" ;;
+        prod) env_var="PROD_PORT" ;;
+        *) return 0 ;;
+    esac
+
+    if grep -q "^${env_var}=" "$cfg_file"; then
+        sed -i.bak -e "s|^${env_var}=.*$|${env_var}=\"${new_port}\"|" "$cfg_file"
+        rm -f "${cfg_file}.bak"
+    else
+        echo "${env_var}=\"${new_port}\"" >> "$cfg_file"
+    fi
+    log_info "Updated ${env_var}=\"${new_port}\" in ${cfg_file}."
+}
+
+# Master execution entrypoint for hardening a target environment
+harden_target_host() {
+    local env="${1:-$TARGET_ENV}"
+    resolve_env "$env"
+
+    log_step "=========================================================="
+    log_step " Initiating Supabase Stack Hardening on [${env^^}] ${TARGET_HOST}"
+    log_step "=========================================================="
+
+    # Phase 1: Test Initial Connectivity
+    log_info "Phase 1: Testing initial connectivity to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT}..."
+    if ! remote_exec "uname -a" 10 >/dev/null 2>&1; then
+        # Try fallback to port 22222 if already migrated
+        if [[ "$TARGET_PORT" != "22222" ]]; then
+            log_info "Initial probe on port ${TARGET_PORT} failed. Checking if port 22222 is already active..."
+            local old_port="$TARGET_PORT"
+            TARGET_PORT="22222"
+            if remote_exec "uname -a" 10 >/dev/null 2>&1; then
+                log_info "Host is already responding on port 22222!"
+            else
+                TARGET_PORT="$old_port"
+                die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT}. Verify network and credentials."
+            fi
+        else
+            die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT}."
+        fi
+    fi
+    log_success "Connection confirmed."
+
+    # Phase 2: Security Baseline & Kernel Tuning
+    prepare_system_security_baseline
+
+    # Phase 3: Access User Management & 2-Users Invariant
+    local access_user
+    access_user="$(configure_target_access_user | tail -n1)"
+    if [[ -z "$access_user" ]]; then
+        access_user="$TARGET_USER"
+    fi
+
+    # Phase 4: SSH Daemon Hardening & Port Migration
+    configure_target_sshd "$access_user"
+    if verify_ssh_migrated_connection "$access_user"; then
+        TARGET_PORT="${TARGET_SSH_PORT:-22222}"
+        TARGET_USER="$access_user"
+        update_config_ssh_port "$env" "$TARGET_PORT"
+    fi
+
+    # Phase 5: Standalone Perimeter Firewall & DOCKER-USER Isolation
+    configure_target_firewall
+
+    # Phase 6: VictoriaMetrics TSDB & Node Exporter
+    configure_target_monitoring
+
+    # Phase 7: Autonomous Telegram Watchdog
+    configure_target_telegram_watchdog
+
+    # Phase 8: Safely close old SSH port 22 once new port 22222 is verified
+    if [[ "$TARGET_PORT" == "${TARGET_SSH_PORT:-22222}" ]]; then
+        close_old_ssh_port
+    fi
+
+    # Phase 9: Final Verification & Audit
+    log_step "Phase 9: Running final security audit on ${TARGET_HOST}..."
+    local audit_script="
+set -Eeuo pipefail
+echo '--- Active Listening External Ports ---'
+ss -tuln | grep -E ':(80|443|22222|22)\b' || true
+
+echo '--- Netfilter Policy ---'
+iptables -L INPUT -n | head -n 8
+
+echo '--- VictoriaMetrics Status ---'
+systemctl is-active victoria-metrics node_exporter supabase-exporter.timer supabase-watchdog || true
+"
+    remote_sudo "$audit_script" 30
+
+    log_success "=========================================================="
+    log_success " Server [${env^^}] ${TARGET_HOST} successfully hardened!"
+    log_success " Perimeter: 3 Ports (80, 443, ${TARGET_PORT})"
+    log_success " Direct Root Access: DISABLED"
+    log_success " Access User: ${TARGET_USER} (SSH Keys Only)"
+    log_success " Monitoring: VictoriaMetrics (127.0.0.1:8428)"
+    log_success " Watchdog: Active (Autonomous Telegram Alerts)"
+    log_success "=========================================================="
+}

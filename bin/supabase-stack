@@ -40,6 +40,18 @@ source "${PROJECT_ROOT}/lib/hosts.sh"
 source "${PROJECT_ROOT}/lib/cache_certs.sh"
 # shellcheck source=lib/cache_images.sh
 source "${PROJECT_ROOT}/lib/cache_images.sh"
+# shellcheck source=lib/users_sec.sh
+source "${PROJECT_ROOT}/lib/users_sec.sh"
+# shellcheck source=lib/sshd_sec.sh
+source "${PROJECT_ROOT}/lib/sshd_sec.sh"
+# shellcheck source=lib/firewall_sec.sh
+source "${PROJECT_ROOT}/lib/firewall_sec.sh"
+# shellcheck source=lib/monitoring_sec.sh
+source "${PROJECT_ROOT}/lib/monitoring_sec.sh"
+# shellcheck source=lib/telegram_sec.sh
+source "${PROJECT_ROOT}/lib/telegram_sec.sh"
+# shellcheck source=lib/harden.sh
+source "${PROJECT_ROOT}/lib/harden.sh"
 
 readonly VERSION="1.1.0"
 
@@ -62,8 +74,9 @@ Global Options:
   -v, --version                Show version information and exit
 
 Deployment & Lifecycle Commands:
+  harden                       Harden target host (standalone firewall, port 22222, access user, VM)
   setup [options]              Bootstrap target host, sync files, and start stack
-                               Flags: --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
+                               Flags: --harden, --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
                                       --update-images, --skip-image-cache, --force-renewal
   start | up                   Start the stack (docker compose up -d --wait)
   stop | down                  Stop the stack (docker compose down)
@@ -96,6 +109,8 @@ Configuration & Inspection:
 Verification & Helpers:
   check-connection             Test SSH connectivity to the target host
   verify                       Run end-to-end service health checks
+  security-check               Inspect security hardening and active ports
+  tg-bot <command>             Manage Telegram bot (start|stop|status|test)
   remove-superuser             Enforce non-superuser model & reassign DB objects
   hosts [options]              Display or apply domain hosts entry (--windows, --apply)
   export-dev-ca                Export Dev Root CA certificate for Windows 11 trust store
@@ -163,14 +178,22 @@ resolve_env "$TARGET_ENV"
 
 # Dispatch command
 case "$COMMAND" in
+    harden)
+        harden_target_host "$TARGET_ENV"
+        ;;
     setup|init)
         skip_deps=0
         with_aws=0
         custom_dir=""
         assume_yes=0
+        do_harden=0
 
         while [[ $# -gt 0 ]]; do
             case "$1" in
+                --harden)
+                    do_harden=1
+                    shift
+                    ;;
                 --skip-deps)
                     skip_deps=1
                     shift
@@ -207,6 +230,10 @@ case "$COMMAND" in
 
         if [[ -n "$custom_dir" ]]; then
             INSTALL_DIR="$custom_dir"
+        fi
+
+        if [[ "$do_harden" -eq 1 ]]; then
+            harden_target_host "$TARGET_ENV"
         fi
 
         prepare_target_host "$skip_deps" "$with_aws"
@@ -293,6 +320,32 @@ case "$COMMAND" in
         ;;
     verify)
         verify_stack_health
+        ;;
+    security-check)
+        log_step "Running security check on ${TARGET_HOST} (Environment: ${TARGET_ENV})"
+        check_script="
+set -Eeuo pipefail
+echo '=== 1. Active Listening Ports ==='
+ss -tuln | grep -E ':(80|443|22222|22)\b' || true
+
+echo ''
+echo '=== 2. Firewall Perimeter Policy ==='
+iptables -L INPUT -n --line-numbers 2>/dev/null | head -n 12 || true
+
+echo ''
+echo '=== 3. Interactive User Accounts ==='
+grep -E ':(1[0-9]{3}):' /etc/passwd || true
+
+echo ''
+echo '=== 4. VictoriaMetrics & Security Daemons ==='
+systemctl is-active victoria-metrics node_exporter supabase-exporter.timer supabase-watchdog || true
+"
+        remote_sudo "$check_script" 30
+        ;;
+    tg-bot)
+        subcmd="${1:-status}"
+        shift || true
+        manage_multihost_bot "$subcmd"
         ;;
     remove-superuser)
         enforce_remove_superuser

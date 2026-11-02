@@ -43,6 +43,13 @@ cache/**
 volumes/db/data/
 volumes/storage/
 
+# Python bytecode and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
 # IDE and OS metadata
 .DS_Store
 Thumbs.db

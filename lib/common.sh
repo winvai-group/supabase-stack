@@ -30,6 +30,10 @@ log_info() {
     printf "${COLOR_GREEN}[INFO]${COLOR_RESET} %s\n" "$*"
 }
 
+log_success() {
+    printf "${COLOR_GREEN}[SUCCESS]${COLOR_RESET} %s\n" "$*"
+}
+
 log_step() {
     printf "${COLOR_CYAN}===> %s${COLOR_RESET}\n" "$*"
 }

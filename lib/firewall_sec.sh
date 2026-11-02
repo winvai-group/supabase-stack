@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# lib/firewall_sec.sh - Standalone profile firewall & 3-port perimeter security
+# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Rule: Exactly 3 open ports: 80, 443, and SSH (22222).
+#       Docker bridge forwarding preserved (ip_forward=1, DOCKER-USER isolation).
+# ==============================================================================
+
+# Include guard
+if [[ -n "${_SUPA_FIREWALL_SEC_SH_LOADED:-}" ]]; then
+    return 0
+fi
+_SUPA_FIREWALL_SEC_SH_LOADED=1
+
+# shellcheck source=lib/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/config.sh
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+# shellcheck source=lib/ssh.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+
+configure_target_firewall() {
+    local target_ssh_port="${TARGET_SSH_PORT:-22222}"
+
+    log_step "Configuring Standalone 3-Port Perimeter Firewall on ${TARGET_HOST} (Ports: 80, 443, ${target_ssh_port})"
+
+    local fw_script="
+set -Eeuo pipefail
+
+SSH_PORT_NUM='${target_ssh_port}'
+
+# 1. Enable packet forwarding for Docker container networking
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+if [ -f /etc/sysctl.d/99-supabase-stack.conf ]; then
+    grep -q 'net.ipv4.ip_forward=1' /etc/sysctl.d/99-supabase-stack.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.d/99-supabase-stack.conf
+else
+    echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-supabase-stack.conf
+fi
+
+# 2. Install iptables-persistent non-interactively if missing
+if ! command -v netfilter-persistent >/dev/null 2>&1; then
+    if command -v debconf-set-selections >/dev/null 2>&1; then
+        echo iptables-persistent iptables-persistent/autosave_v4 boolean false | debconf-set-selections || true
+        echo iptables-persistent iptables-persistent/autosave_v6 boolean false | debconf-set-selections || true
+    fi
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq >/dev/null 2>&1 || true
+    apt-get install -y -qq iptables-persistent netfilter-persistent >/dev/null 2>&1 || true
+fi
+
+# 3. Setup host INPUT chain (Host 3-port perimeter)
+iptables -P INPUT ACCEPT
+iptables -F INPUT 2>/dev/null || true
+
+# 3.1 Allow loopback
+iptables -A INPUT -i lo -j ACCEPT
+
+# 3.2 Allow established & related
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# 3.3 Allow SSH port (and temporary transition fallback port 22)
+iptables -A INPUT -p tcp --dport "\$SSH_PORT_NUM" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+if [ "\$SSH_PORT_NUM" != "22" ]; then
+    iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null || true
+fi
+
+# 3.4 Allow Port 80 (TCP for HTTP / Certbot ACME)
+iptables -A INPUT -p tcp --dport 80 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+
+# 3.5 Allow Port 443 (TCP & UDP for HTTPS & HTTP/3 QUIC)
+iptables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+iptables -A INPUT -p udp --dport 443 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+
+# 3.6 Explicitly drop internal monitoring ports on external interfaces
+for p in 8428 9100; do
+    iptables -A INPUT ! -i lo -p tcp --dport \"\$p\" -j DROP 2>/dev/null || true
+done
+
+# 3.7 Enforce default DROP policy once rules are active
+iptables -P INPUT DROP
+
+# 4. Setup DOCKER-USER chain for container isolation without breaking internal services
+iptables -N DOCKER-USER 2>/dev/null || true
+iptables -F DOCKER-USER
+
+# 4.1 Ensure DOCKER-USER is called from FORWARD
+if ! iptables -C FORWARD -j DOCKER-USER 2>/dev/null; then
+    iptables -I FORWARD 1 -j DOCKER-USER
+fi
+
+# 4.2 Allow established/related container connections
+iptables -A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# 4.3 Allow all inter-container and internal network traffic
+iptables -A DOCKER-USER -s 127.0.0.1/32 -j ACCEPT
+iptables -A DOCKER-USER -s 172.16.0.0/12 -j ACCEPT
+iptables -A DOCKER-USER -s 10.0.0.0/8 -j ACCEPT
+iptables -A DOCKER-USER -s 192.168.0.0/16 -j ACCEPT
+
+# 4.4 Allow external inbound traffic to published web proxy ports 80 & 443
+iptables -A DOCKER-USER -p tcp --dport 80 -j ACCEPT
+iptables -A DOCKER-USER -p tcp --dport 443 -j ACCEPT
+iptables -A DOCKER-USER -p udp --dport 443 -j ACCEPT
+
+# 4.5 Drop all other external attempts to directly access published container ports (e.g. 5432, 6543)
+iptables -A DOCKER-USER -j DROP
+
+# 5. Setup Fail2ban protection for SSH port
+if ! command -v fail2ban-client >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get install -y -qq fail2ban >/dev/null 2>&1 || true
+fi
+
+if [ -d /etc/fail2ban ]; then
+    cat << EOF > /etc/fail2ban/jail.local
+[DEFAULT]
+bantime  = 3600
+findtime = 600
+maxretry = 5
+banaction = iptables-multiport
+ignoreip = 127.0.0.1/8 ::1 172.16.0.0/12 10.0.0.0/8 192.168.0.0/16
+
+[sshd]
+enabled  = true
+port     = \${SSH_PORT_NUM}
+mode     = aggressive
+backend  = systemd
+EOF
+    systemctl enable fail2ban >/dev/null 2>&1 || true
+    systemctl restart fail2ban >/dev/null 2>&1 || true
+fi
+
+# 6. Save netfilter rules safely
+mkdir -p /etc/iptables
+if command -v iptables-save >/dev/null 2>&1; then
+    iptables-save | grep -Ev \
+        -e '^:(DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)[[:space:]]' \
+        -e '^-A (DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)[[:space:]]' \
+        -e '-j (DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)([[:space:]]|$)' \
+        -e '(-i|-o)[[:space:]]+(docker0|br-[0-9a-fA-F]+|docker_gwbridge|veth[0-9a-fA-F]*)' \
+        > /etc/iptables/rules.v4 2>/dev/null || iptables-save > /etc/iptables/rules.v4
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl enable netfilter-persistent >/dev/null 2>&1 || true
+fi
+"
+    remote_sudo "$fw_script" 45
+    log_success "Standalone 3-port perimeter firewall and DOCKER-USER isolation active on ${TARGET_HOST}."
+}
+
+# Safely close old SSH port 22 after verified migration
+close_old_ssh_port() {
+    local target_ssh_port="${TARGET_SSH_PORT:-22222}"
+    if [[ "$target_ssh_port" != "22" ]]; then
+        local drop_cmd="
+if iptables -C INPUT -p tcp --dport 22 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null; then
+    iptables -D INPUT -p tcp --dport 22 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+fi
+if ! iptables -C INPUT -p tcp --dport 22 -j DROP 2>/dev/null; then
+    iptables -A INPUT -p tcp --dport 22 -j DROP
+fi
+if command -v iptables-save >/dev/null 2>&1; then
+    iptables-save | grep -Ev \
+        -e '^:(DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)[[:space:]]' \
+        -e '^-A (DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)[[:space:]]' \
+        -e '-j (DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)([[:space:]]|$)' \
+        -e '(-i|-o)[[:space:]]+(docker0|br-[0-9a-fA-F]+|docker_gwbridge|veth[0-9a-fA-F]*)' \
+        > /etc/iptables/rules.v4 2>/dev/null || true
+fi
+"
+        remote_sudo "$drop_cmd" 15
+        log_info "Old SSH port 22 safely closed in perimeter firewall."
+    fi
+}
