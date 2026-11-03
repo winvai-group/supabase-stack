@@ -14,10 +14,14 @@ Use this skill when provisioning new host machines, deploying updates, or restar
 
 ## Deployment Workflow
 
-### 1. Pre-Deployment Validation
-Run non-destructive checks to ensure target host reachability:
+### 1. Pre-Deployment Validation & Mirror Health Sweep
+Before initiating remote host bootstrapping or hardening, execute non-destructive connectivity checks and verify that all external package repositories and upstream mirrors are reachable:
 ```bash
-./bin/supabase-stack -e <dev|stage|prod> test-ssh
+# Verify external download mirrors, GPG keys, and APIs
+./bin/supabase-stack check-urls
+
+# Test SSH connectivity to target host
+./bin/supabase-stack -e <dev|stage|prod> check-connection
 ```
 
 ### 2. Bootstrap & Remote Synchronization

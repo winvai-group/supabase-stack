@@ -16,3 +16,7 @@ description: "Multi-distribution Linux support and package manager abstraction s
 3. **Package Manager Operations**:
    - Every package installation command must include non-interactive flags (e.g. `DEBIAN_FRONTEND=noninteractive apt-get install -y` or `dnf install -y`).
    - Network timeouts must be enforced on repository queries and metadata synchronization.
+
+4. **OS-Agnostic Documentation & Script Headers**:
+   - Script headers and guides MUST specify generic compatibility: `# Target: Linux (POSIX.1-2024 / Bash 5.1+)`.
+   - Documentation must describe capability requirements (Linux kernel, systemd, Docker Engine) rather than assuming specific vendor versions or release years.

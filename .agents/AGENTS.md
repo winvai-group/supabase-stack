@@ -26,14 +26,18 @@ When executing any task or generating code, all subagents and skills MUST strict
 2. **Upstream Vendor Source Immutability**:
    - `supabase-master/docker/*` is read-only.
    - Any proposed change modifying upstream files directly must be rejected.
-3. **Zero Hardcoded Environment Data**:
-   - Operational variables (IPs, domains, ports, usernames, credentials) must be parsed dynamically via `lib/config.sh` or environment variables.
-4. **Anti-Hang Invariant & Timeouts**:
+3. **Zero Hardcoded Environment Data & Constants Registry**:
+   - Operational variables (IPs, domains, ports, usernames, credentials) must be parsed dynamically via `lib/config.sh` or environment variables with fallback to named constants in `lib/constants.sh`.
+   - Never embed naked port numbers ("magic numbers") or hardcoded domains into scripts, tests, or documentation.
+   - Pinned OS versions (e.g. "Ubuntu 24.04") are prohibited in documentation and script headers.
+4. **Pre-Flight Upstream Mirror Verification**:
+   - Before running deployments or system modifications, verify external mirrors via `./bin/supabase-stack check-urls`.
+5. **Anti-Hang Invariant & Timeouts**:
    - Every network and shell subprocess must have explicit timeouts (5s SSH connect, 10s curl, 15s subprocess).
    - Fast-fail within 5–8 seconds to ensure synchronous responsiveness.
-5. **Millisecond-Precision Backups**:
+6. **Millisecond-Precision Backups**:
    - Create `<filename>.bak.YYYYMMDD_HHMMSS_mmm` prior to editing existing configurations.
-6. **Network Proxy Routing**:
+7. **Network Proxy Routing**:
    - Public IP traffic must pass through the configured jump host specified in `config/supabase-stack.conf` (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`) when direct egress is restricted.
 
 ---

@@ -13,14 +13,17 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 - **Under no circumstances should any file inside `supabase-master/` be edited, deleted, or patched directly.**
 - All customizations, service extensions, credential masking filters, Docker Compose overlays, and lifecycle hooks MUST be implemented within dedicated project directories (`lib/`, `overlays/`, `templates/`, `services/`, `config/`).
 
-### 1.2 Zero Hardcoded Environment Data
+### 1.2 Zero Hardcoded Environment Data & Constants Registry
 - Executable scripts (Bash, Python, PowerShell), daemons, background services, and test suites MUST NEVER contain hardcoded environment-specific data:
   - **No Hardcoded IPs**: Never hardcode public or private IP addresses of hosts, gateways, or interfaces.
-  - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic.
+  - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic or configuration defaults. In documentation (`README.md`, `README_RU.md`, `docs/`), domains must strictly be represented as `<DEV_DOMAIN>`, `<STAGE_DOMAIN>`, `<PROD_DOMAIN>`.
   - **No Hardcoded Usernames or Hostnames**: Never hardcode administrative or user accounts.
-  - **No Hardcoded Network Ports**: Never hardcode configurable network ports (such as SSH `22222`, service ports, etc.) in filter strings or socket checks.
+  - **No Hardcoded Network Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, custom SSH `22222`, HTTP `80`, HTTPS `443`, TSDB `8428`, Exporter `9100`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/constants.sh).
+  - **No Pinned OS Distribution Versions**: Do not pin specific Linux distribution versions (e.g. "Ubuntu 24.04", "Ubuntu 26.04") in documentation, test titles, or script headers. Describe generic requirements (modern Linux with systemd & Docker Engine).
   - **No Hardcoded Secrets or Credentials**: Passwords, API keys, JWT tokens, and bot credentials must never be inlined in scripts or committed to version control.
-- All variable parameters MUST be queried dynamically from `config/supabase-stack.conf` (instantiated from tracked `config/supabase-stack.conf.example`) or CLI arguments via `lib/config.sh`.
+- All variable parameters MUST be queried dynamically following the cascading precedence:
+  $$\text{CLI Flags} \succ \text{config/supabase-stack.conf} \succ \text{Environment Variables} \succ \text{Named Constants in lib/constants.sh}$$
+- Pre-flight mirror check (`./bin/supabase-stack check-urls`) must be executed to verify upstream download links before commencing deployments.
 
 ### 1.3 Anti-Hang Policy & Mandatory Explicit Timeouts
 - Every command involving network operations (SSH, SCP, curl, wget, ping, socket checks, apt, dnf) MUST have an explicit, aggressive timeout:
