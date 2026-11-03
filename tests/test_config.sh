@@ -34,7 +34,7 @@ fi
 # 3. Test resolving stage environment
 echo -n "Test 3: Resolve 'stage' profile... "
 resolve_env "stage"
-if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && -n "$TARGET_JUMP_HOST" ]]; then
+if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && "$TARGET_JUMP_HOST" == "$STAGE_JUMP_HOST" ]]; then
     echo "PASS"
 else
     echo "FAIL (Unexpected values: HOST=$TARGET_HOST, DOMAIN=$TARGET_DOMAIN, JUMP=$TARGET_JUMP_HOST)"
@@ -51,19 +51,23 @@ else
 fi
 
 # 5. Test resolving dev SMTP configuration
-echo -n "Test 5: Resolve dev SMTP configuration (port 465)... "
+echo -n "Test 5: Resolve dev SMTP configuration... "
 resolve_env "dev"
-if [[ "$TARGET_SMTP_PORT" == "465" && "$TARGET_SMTP_HOST" == "smtp.yandex.ru" ]]; then
+expected_dev_port="${DEV_SMTP_PORT:-$SMTP_PORT}"
+expected_dev_host="${DEV_SMTP_HOST:-$SMTP_HOST}"
+if [[ "$TARGET_SMTP_PORT" == "$expected_dev_port" && "$TARGET_SMTP_HOST" == "$expected_dev_host" ]]; then
     echo "PASS"
 else
     echo "FAIL (Unexpected SMTP: HOST=$TARGET_SMTP_HOST, PORT=$TARGET_SMTP_PORT)"
     exit 1
 fi
 
-# 6. Test resolving stage SMTP configuration (port 587)
-echo -n "Test 6: Resolve stage SMTP configuration (port 587)... "
+# 6. Test resolving stage SMTP configuration
+echo -n "Test 6: Resolve stage SMTP configuration... "
 resolve_env "stage"
-if [[ "$TARGET_SMTP_PORT" == "587" && "$TARGET_SMTP_HOST" == "smtp.gmail.com" ]]; then
+expected_stage_port="${STAGE_SMTP_PORT:-$SMTP_PORT}"
+expected_stage_host="${STAGE_SMTP_HOST:-$SMTP_HOST}"
+if [[ "$TARGET_SMTP_PORT" == "$expected_stage_port" && "$TARGET_SMTP_HOST" == "$expected_stage_host" ]]; then
     echo "PASS"
 else
     echo "FAIL (Unexpected SMTP: HOST=$TARGET_SMTP_HOST, PORT=$TARGET_SMTP_PORT)"

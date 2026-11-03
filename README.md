@@ -30,9 +30,9 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
 ### Supported Environments
 | Environment | Target Infrastructure | Domain | TLS / SSL Certificate | API Gateway |
 |:---|:---|:---|:---|:---|
-| **dev** | Local VMware (Ubuntu 26.04) | `dev.supabase.local` | Self-Signed / Local CA (OpenSSL SAN) | Envoy (8000) via Nginx (443) |
-| **stage** | Cloud VPS (Ubuntu 24.04) | `stage.winvai.ru` | Let's Encrypt (ACME HTTP-01) | Envoy (8000) via Nginx (443) |
-| **prod** | Production Cloud VPS | `prod.winvai.ru` | Let's Encrypt (ACME HTTP-01) | Envoy (8000) via Nginx (443) |
+| **dev** | Local VM / Workstation | `dev.supabase.local` | Self-Signed / Local CA (OpenSSL SAN) | Envoy (8000) via Nginx (443) |
+| **stage** | Cloud Staging VPS | Configured in `supabase-stack.conf` | Let's Encrypt (ACME HTTP-01) | Envoy (8000) via Nginx (443) |
+| **prod** | Production Cloud VPS | Configured in `supabase-stack.conf` | Let's Encrypt (ACME HTTP-01) | Envoy (8000) via Nginx (443) |
 
 ---
 
@@ -208,32 +208,32 @@ STACK_COMPOSE_OVERRIDES="logs:nginx"
 STACK_ENABLE_S3_PROTOCOL="true"
 STACK_REMOVE_SUPERUSER="true"
 
-# SMTP Settings (Google SMTP)
-SMTP_HOST="smtp.gmail.com"
+# SMTP Settings (Example)
+SMTP_HOST="smtp.example.com"
 SMTP_PORT="587"
-SMTP_USER="winvairu@gmail.com"
-SMTP_PASS="asjvvuudiyydinuz"
-SMTP_ADMIN_EMAIL="winvairu@gmail.com"
+SMTP_USER="smtp-user@example.com"
+SMTP_PASS="your_smtp_password"
+SMTP_ADMIN_EMAIL="admin@example.com"
 SMTP_SENDER_NAME="Supabase Stack"
 
-# Dev (Local VMware Machine)
-DEV_HOST="192.168.59.141"
+# Dev (Local Machine / VMware)
+DEV_HOST="<DEV_HOST_IP>"
 DEV_PORT="22"
-DEV_USER="local"
+DEV_USER="developer"
 DEV_AUTH_METHOD="password"
-DEV_PASS="Local.Com,"
+DEV_PASS="<DEV_PASSWORD>"
 DEV_DOMAIN="dev.supabase.local"
 DEV_SSL_MODE="self-signed"
 
-# Stage (Cloud VPS via Jump Host)
-STAGE_HOST="95.174.95.249"
+# Stage (Cloud VPS)
+STAGE_HOST="<STAGE_HOST_IP>"
 STAGE_PORT="22"
-STAGE_USER="stage-user"
-STAGE_AUTH_METHOD="key"
-STAGE_SSH_KEY="~/.ssh/id_ed25519"
-STAGE_JUMP_HOST="test-2404@192.168.59.134"
-STAGE_JUMP_PASS="Test.Com,"
-STAGE_DOMAIN="stage.winvai.ru"
+STAGE_USER="root"
+STAGE_AUTH_METHOD="password"
+STAGE_PASS="<STAGE_PASSWORD>"
+STAGE_SSH_KEY=""
+STAGE_JUMP_HOST=""
+STAGE_DOMAIN="stage.example.com"
 STAGE_SSL_MODE="letsencrypt"
 ```
 
@@ -335,7 +335,7 @@ Run PowerShell as **Administrator**:
 
 **Add / Update domain mapping (with automated pre-modification backup):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress 192.168.59.141 -HostNames dev.supabase.local, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames dev.supabase.local, dev.localhost
 ```
 
 **Cancel / Remove domain mapping (with pre-modification backup):**
@@ -350,7 +350,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Res
 
 *Quick One-Line Fallback:*
 ```powershell
-Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n192.168.59.141 dev.supabase.local dev.localhost"
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> dev.supabase.local dev.localhost"
 ```
 
 Verify connection:
@@ -366,7 +366,7 @@ Export the Dev Root CA from the dev machine:
 
 Install into the Windows 11 Trusted Root Certification Authorities store (PowerShell as Administrator):
 ```powershell
-Import-Certificate -FilePath "\\wsl.localhost\Ubuntu-26.04\home\antigravity\.gemini\antigravity\worktrees\supabase-stack\mask_secrets_supabase_flags\config\dev-root-ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
+Import-Certificate -FilePath ".\config\dev-root-ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
 ```
 
 ### 3. Open Studio in Browser
@@ -374,7 +374,7 @@ Navigate to:
 ```text
 https://dev.supabase.local/
 ```
-*(Or navigate to `https://192.168.59.141/` directly)*
+*(Or navigate to `https://<DEV_HOST_IP>/` directly)*
 
 When prompted by the HTTP Basic Auth dialog, enter the credentials retrieved in the next section.
 
@@ -397,11 +397,11 @@ Output:
                     Supabase Studio Access & Credentials
 ================================================================================
 Environment:    dev
-Target Host:    192.168.59.141 (Port: 443 / HTTPS)
+Target Host:    <DEV_HOST_IP> (Port: 443 / HTTPS)
 Studio URL:     https://dev.supabase.local/
-Direct IP URL:  https://192.168.59.141/ (Subject to SAN certificate)
+Direct IP URL:  https://<DEV_HOST_IP>/ (Subject to SAN certificate)
 Username:       supabase
-Password:       adbc1f4b227f69f824b87e261d35c061
+Password:       <GENERATED_STUDIO_PASSWORD>
 ================================================================================
 ```
 

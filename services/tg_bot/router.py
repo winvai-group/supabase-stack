@@ -23,7 +23,7 @@ async def cmd_start_or_help(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"🤖 *Supabase Stack Multi-Host Bot*\n"
         f"{DIVIDER}\n"
         f"🔒 *Access:* `Owner ID: {OWNER_ID}`\n"
-        f"🛡️ *Security Profile:* `standalone (3 ports: 80, 443, 22222)`\n"
+        f"🛡️ *Security Profile:* `standalone (3 perimeter ports)`\n"
         f"📊 *Metrics Engine:* `VictoriaMetrics`\n"
         f"{DIVIDER}\n"
         f"*Commands Directory:*\n"

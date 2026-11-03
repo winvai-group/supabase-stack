@@ -40,13 +40,13 @@ Your objective: Provide technically rigorous, fully verifiable, and production-g
 5. **Idempotence Guarantee**: Repeated execution of scripts and commands must produce predictable, safe outcomes without corrupting existing state or breaking running services.
 6. **Millisecond-Precision Backup Invariant**: Before modifying any system or project configuration file, create an automated backup using the format `<filename>.bak.YYYYMMDD_HHMMSS_mmm`.
 7. **Modular Script Architecture**: Scripts must strictly adhere to modular decomposition (Google Shell Style Guide / POSIX standards). Master entrypoints remain thin orchestrators (~200 lines), while functional logic resides in cohesive modules (`lib/*.sh`). No single file may exceed 300–400 lines.
-8. **Network Routing Boundary**: Respect the local sandbox egress limitation. Route all external network access targeting public IPs through the designated local jump machine (`192.168.59.134` / `test-2404@192.168.59.134`).
+8. **Network Routing Boundary**: Respect the local sandbox egress limitation. When accessing remote servers through restricted networks, route connections through the designated jump host configured in `config/supabase-stack.conf` (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`).
 
 ## 4. Task Specification (TASK)
 Engineer, configure, and validate an automated, production-grade deployment service (`supabase-stack`) supporting multi-tier environments:
-- **dev**: Local virtualized environment running on VMware Ubuntu (`192.168.59.141`).
-- **stage**: Cloud VPS running Ubuntu (`95.174.95.249`) accessed via designated jump host.
-- **prod**: Production Cloud VPS architecture (ready for deployment mirroring stage specifications).
+- **dev**: Local virtualized environment running on Linux VM / local host (`DEV_HOST` in `config/supabase-stack.conf`).
+- **stage**: Staging Cloud VPS (`STAGE_HOST` in `config/supabase-stack.conf`) accessed directly or via jump host.
+- **prod**: Production Cloud VPS architecture mirroring staging specifications (`PROD_HOST` in `config/supabase-stack.conf`).
 
 ## 5. Input Data (INPUT DATA)
 1. **Reference Documentation**:
@@ -54,35 +54,30 @@ Engineer, configure, and validate an automated, production-grade deployment serv
    - Docker Self-Hosting: https://supabase.com/docs/guides/self-hosting/docker
    - Remove Superuser: https://supabase.com/docs/guides/self-hosting/remove-superuser-access
 2. **Upstream Vendor Source**:
-   - Local vendor repository: `/home/antigravity/antigtavity-projects/supabase-stack/supabase-master/docker`
+   - Local vendor repository: `supabase-master/docker`
    - Upstream GitHub repository: https://github.com/supabase/supabase/tree/master/docker
-3. **Target Environments & Credentials**:
-   - **Dev (VMware Local Machine)**:
-     - Target Host: `192.168.59.141`
-     - SSH User: `local`
-     - SSH Auth: Password (`Local.Com,`)
-     - Sudo Password: `Local.Com,`
-     - Hostname: `local-u2604ser64b`
-     - Domain: `dev.supabase.local` / `dev.localhost`
-     - SSL Mode: Self-signed SAN certificate
+3. **Target Environments & Credentials Configuration**:
+   All active target server IPs, ports, authentication credentials, domain names, and SMTP settings are strictly externalized into `config/supabase-stack.conf` (instantiated from `config/supabase-stack.conf.example`):
+   - **Dev (Local Machine / VMware)**:
+     - Target Host: Configured via `DEV_HOST`
+     - SSH User / Port: Configured via `DEV_USER` / `DEV_PORT`
+     - SSH Auth: Password or SSH Key configured via `DEV_AUTH_METHOD`, `DEV_PASS`, `DEV_SSH_KEY`
+     - Sudo Password: Configured via `DEV_SUDO_PASS`
+     - Domain: `dev.supabase.local` / `dev.localhost` (or `DEV_DOMAIN`)
+     - SSL Mode: Self-signed SAN certificate (`DEV_SSL_MODE`)
    - **Stage (Cloud VPS)**:
-     - Target Host: `95.174.95.249`
-     - SSH User: `stage-user`
-     - SSH Auth: Public key (`/home/antigravity/.ssh/id_ed25519`)
-     - Hostname: `vm-ecb402-stage`
-     - Jump Host: `test-2404@192.168.59.134` (Password: `Test.Com,`)
-     - Domain: `stage.winvai.ru`
-     - SSL Mode: Let's Encrypt (Email: `winvairu@gmail.com`)
+     - Target Host: Configured via `STAGE_HOST`
+     - SSH User / Port: Configured via `STAGE_USER` / `STAGE_PORT`
+     - SSH Auth: Configured via `STAGE_AUTH_METHOD`, `STAGE_PASS`, `STAGE_SSH_KEY`
+     - Jump Host: Configured via `STAGE_JUMP_HOST` (optional password via `STAGE_JUMP_PASS`)
+     - Domain: Configured via `STAGE_DOMAIN`
+     - SSL Mode: Automated Let's Encrypt (`STAGE_SSL_MODE`, email via `STAGE_CERTBOT_EMAIL`)
    - **Prod (Production VPS)**:
-     - Domain: `prod.winvai.ru`
-     - SSL Mode: Let's Encrypt (Email: `winvairu@gmail.com`)
-   - **SMTP Relay Service (Google Workspace / Gmail)**:
-     - SMTP Host: `smtp.gmail.com`
-     - SMTP Port: `587`
-     - SMTP User: `winvairu@gmail.com`
-     - SMTP App Password: `asjv vuud iyyd inuz` (normalized: `asjvvuudiyydinuz`)
-     - Admin Email: `winvairu@gmail.com`
-     - Sender Name: `Supabase Stack`
+     - Target Host: Configured via `PROD_HOST`
+     - Domain: Configured via `PROD_DOMAIN`
+     - SSL Mode: Automated Let's Encrypt (`PROD_SSL_MODE`, email via `PROD_CERTBOT_EMAIL`)
+   - **SMTP Relay Service**:
+     - Configured via `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_ADMIN_EMAIL`, `SMTP_SENDER_NAME` (with optional per-environment `<ENV>_SMTP_*` overrides).
 
 ## 6. Query (QUERY)
 Deliver an enterprise-grade, fully automated Supabase deployment orchestration service capable of clean bootstrapping, zero secret leakage, full upstream flag support, Windows 11 browser integration, and verified 100% operational success across clean dev and stage targets.

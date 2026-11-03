@@ -51,7 +51,7 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 
 ### 1.7 Network Routing Boundary & Jump Host
 - Local sandbox and WSL environments lack direct outbound public TCP routing.
-- All remote server management, deployments, and verification checks targeting external public IPs (e.g. Stage VPS) MUST route through the designated local jump host (`192.168.59.134` / `test-2404@192.168.59.134`) using `-J test-2404@192.168.59.134`.
+- All remote server management, deployments, and verification checks targeting external public IPs (e.g. Stage VPS) MUST route through the designated jump host specified in `config/supabase-stack.conf` (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`) using `-J` when direct egress is restricted.
 
 ---
 
@@ -59,9 +59,9 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 
 | Environment Profile | Target System | Domain & SSL Policy | Key Responsibilities |
 | :--- | :--- | :--- | :--- |
-| **`dev`** | VMware Ubuntu 26.04 Local VM | `dev.supabase.local` / `dev.localhost`<br/>Self-signed X.509 SAN certificate | Fast local iteration, Windows 11 browser integration, Dev CA export. |
-| **`stage`** | Ubuntu 24.04 Cloud VPS | `stage.winvai.ru`<br/>Automated Let's Encrypt (`nginx-certbot`) | Pre-production testing, external reverse proxy, multi-host monitoring. |
-| **`prod`** | Cloud VPS (mirrors stage) | `prod.winvai.ru`<br/>Automated Let's Encrypt | Mission-critical production services, HA, automated failover. |
+| **`dev`** | VMware / Local Linux Machine | `dev.supabase.local` / `dev.localhost`<br/>Self-signed X.509 SAN certificate | Fast local iteration, Windows 11 browser integration, Dev CA export. |
+| **`stage`** | Cloud Staging VPS | `STAGE_DOMAIN`<br/>Automated Let's Encrypt (`nginx-certbot`) | Pre-production testing, external reverse proxy, multi-host monitoring. |
+| **`prod`** | Cloud Production VPS | `PROD_DOMAIN`<br/>Automated Let's Encrypt | Mission-critical production services, HA, automated failover. |
 
 ---
 

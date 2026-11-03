@@ -27,7 +27,7 @@ def format_fail2ban_status(env: str) -> str:
         f"⛔ *Fail2ban Intrusion Defense: [{env.upper()}]*\n"
         f"{DIVIDER}\n"
         f"🛡️ *Status:* `Active & Enforcing`\n"
-        f"🔌 *Jail:* `sshd (Port 22222)`\n"
+        f"🔌 *Jail:* `sshd`\n"
         f"🚫 *Currently Banned IPs:* `{banned_count}`\n"
         f"{DIVIDER}\n"
         f"🔒 _Aggressive filtering (maxretry=5, bantime=3600s)_"

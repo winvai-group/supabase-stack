@@ -139,7 +139,7 @@ test_telegram_alert() {
 ├ 🖥️ *Host:* \`${target_host}\`
 ├ 🌐 *Env:* \`${target_env^^}\`
 ├ 🕒 *Time:* \`${now_str}\`
-├ 🛡️ *Profile:* \`standalone (3 ports: 80, 443, 22222)\`
+├ 🛡️ *Profile:* \`standalone (3 ports: 80, 443, ${TARGET_SSH_PORT:-22222})\`
 ├ 📊 *TSDB:* \`VictoriaMetrics (127.0.0.1:8428)\`
 └ 👤 *Access:* \`SSH Keys Only (Root Disabled)\`
 ━━━━━━━━━━━━━━━━━━━━

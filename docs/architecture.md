@@ -19,11 +19,11 @@ flowchart TD
         AGENTS[".agents/ (Rules, Skills, Subagents)"]
     end
 
-    subgraph "Jump Machine (Proxy / Egress Boundary)"
-        JUMP["192.168.59.134<br/>(test-2404)"]
+    subgraph "Jump Machine (Optional Bastion / Egress Gateway)"
+        JUMP["STAGE_JUMP_HOST<br/>(Jump / Bastion Gateway)"]
     end
 
-    subgraph "Dev Target (VMware Ubuntu 26.04)"
+    subgraph "Dev Target (Local VM / Dedicated Host)"
         DEV_PROXY["Nginx Edge Proxy (SSL SAN: 443)"]
         DEV_KONG["Kong API Gateway (8000)"]
         DEV_STUDIO["Supabase Studio (3000)"]
@@ -32,7 +32,7 @@ flowchart TD
         DEV_OBS["Vector -> Logflare"]
     end
 
-    subgraph "Stage Target (VPS Ubuntu 24.04)"
+    subgraph "Stage Target (Cloud Staging VPS)"
         STAGE_PROXY["Nginx Edge Proxy (Let's Encrypt: 443)"]
         STAGE_KONG["Kong API Gateway"]
         STAGE_STUDIO["Supabase Studio"]
@@ -43,9 +43,10 @@ flowchart TD
         STAGE_MON["VictoriaMetrics + Watchdog TG Bot"]
     end
 
-    CLI -->|Direct Subnet| DEV_PROXY
-    CLI -->|ProxyJump via -J| JUMP
-    JUMP -->|Encrypted SSH:22222| STAGE_PROXY
+    CLI -->|Direct Subnet / Host| DEV_PROXY
+    CLI -.->|Optional Jump Proxy| JUMP
+    JUMP -.->|SSH| STAGE_PROXY
+    CLI -->|Direct SSH / Proxy| STAGE_PROXY
 ```
 
 ---
@@ -95,20 +96,20 @@ POSTGRES_PASSWORD=**************** [MASKED]
 ## 4. Multi-Tier Environments
 
 ### 4.1 Development (`dev`)
-- **Host**: VMware local virtual machine running Ubuntu 26.04 (`192.168.59.141`).
+- **Host**: Local virtual machine or workstation (`DEV_HOST` in `config/supabase-stack.conf`).
 - **Domain**: `dev.supabase.local` / `dev.localhost`.
 - **TLS Mode**: Custom X.509 Root CA and SAN leaf certificates covering target IP, hostname, and domains.
 - **Windows 11 Integration**: PowerShell hosts file updater (`Manage-HostsFile.ps1`) and Dev Root CA export (`export-dev-ca`).
 
 ### 4.2 Staging (`stage`)
-- **Host**: Cloud VPS running Ubuntu 24.04 (`95.174.95.249`).
-- **Routing**: Routed exclusively through local jump host `192.168.59.134` (`test-2404`).
-- **Domain**: `stage.winvai.ru`.
+- **Host**: Cloud staging VPS (`STAGE_HOST` in `config/supabase-stack.conf`).
+- **Routing**: Direct SSH or via jump host (`STAGE_JUMP_HOST` in `config/supabase-stack.conf`).
+- **Domain**: `STAGE_DOMAIN` in `config/supabase-stack.conf`.
 - **TLS Mode**: Automated Let's Encrypt certificates via `nginx-certbot`.
 - **Monitoring**: VictoriaMetrics collector and interactive Telegram watchdog bot.
 
 ### 4.3 Production (`prod`)
-- **Host**: Cloud VPS architecture mirroring staging specifications.
-- **Domain**: `prod.winvai.ru`.
-- **TLS Mode**: Automated Let's Encrypt.
-- **Email Relay**: Google Workspace SMTP relay (`smtp.gmail.com:587`).
+- **Host**: Cloud production VPS (`PROD_HOST` in `config/supabase-stack.conf`).
+- **Domain**: `PROD_DOMAIN` in `config/supabase-stack.conf`.
+- **TLS Mode**: Automated Let's Encrypt certificates.
+- **Email Relay**: Configured SMTP relay (`SMTP_*` in `config/supabase-stack.conf`).

@@ -40,13 +40,13 @@
 5. **Идемпотентность выполнения**: Повторные запуски любых скриптов и команд должны быть абсолютно безопасными, не ломать состояние и не нарушать работу уже развернутых служб.
 6. **Резервное копирование с точностью до миллисекунд**: Перед любым изменением конфигурационных файлов (как системных, так и проекта) создавать резервные копии формата `<имя_файла>.bak.YYYYMMDD_HHMMSS_mmm`.
 7. **Модульная архитектура скриптов**: Скрипты должны строго следовать принципу модульной декомпозиции (Google Shell Style Guide / стандарты POSIX). Основной входной скрипт остается тонким диспетчером (~200 строк), а логика группируется в специализированные модули (`lib/*.sh`). Ни один файл не должен превышать 300–400 строк.
-8. **Маршрутизация сетевых запросов**: Учитывать ограничения исходящей маршрутизации локальной песочницы/WSL. Доступ к внешним публичным IP-адресам осуществлять исключительно через назначенный jump-хост (`192.168.59.134` / `test-2404@192.168.59.134`).
+8. **Маршрутизация сетевых запросов**: Учитывать ограничения исходящей маршрутизации локальной песочницы/WSL. Доступ к удаленным публичным хостам при необходимости осуществлять через назначенный jump-хост, задаваемый в `config/supabase-stack.conf` (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`).
 
 ## 4. Задача (TASK)
 Спроектировать, настроить и верифицировать отказоустойчивый сервис развертывания («supabase-stack») уровня production, поддерживающий контуры:
-- **dev**: Локальная виртуальная машина на VMware Ubuntu (`192.168.59.141`).
-- **stage**: Облачный VPS на Ubuntu (`95.174.95.249`), доступный через локальный jump-хост.
-- **prod**: Архитектура промышленного облачного VPS (зеркальная реализация контура stage).
+- **dev**: Локальная виртуальная машина / хост разработки (`DEV_HOST` в `config/supabase-stack.conf`).
+- **stage**: Облачный VPS (`STAGE_HOST` в `config/supabase-stack.conf`), доступный напрямую или через jump-хост.
+- **prod**: Архитектура промышленного облачного VPS (`PROD_HOST` в `config/supabase-stack.conf`).
 
 ## 5. Входные данные (INPUT DATA)
 1. **Официальная документация**:
@@ -54,35 +54,30 @@
    - Docker Self-Hosting: https://supabase.com/docs/guides/self-hosting/docker
    - Remove Superuser: https://supabase.com/docs/guides/self-hosting/remove-superuser-access
 2. **Файлы вендора**:
-   - Локальный каталог вендора: `/home/antigravity/antigtavity-projects/supabase-stack/supabase-master/docker`
+   - Локальный каталог вендора: `supabase-master/docker`
    - Актуальный репозиторий GitHub: https://github.com/supabase/supabase/tree/master/docker
 3. **Целевые контуры и параметры доступа**:
-   - **Dev (локальная машина VMware)**:
-     - Хост: `192.168.59.141`
-     - SSH пользователь: `local`
-     - Метод аутентификации: Пароль (`Local.Com,`)
-     - Пароль sudo: `Local.Com,`
-     - Имя хоста: `local-u2604ser64b`
-     - Домен: `dev.supabase.local` / `dev.localhost`
-     - Режим SSL: Самоподписанный SAN-сертификат
+   Все реальные параметры целевых серверов (IP-адреса, порты, логины, пароли, ключи, домены и настройки SMTP) вынесены исключительно в файл `config/supabase-stack.conf` (создаваемый из `config/supabase-stack.conf.example`):
+   - **Dev (локальная машина / VMware)**:
+     - Хост: задается в `DEV_HOST`
+     - SSH пользователь / порт: `DEV_USER` / `DEV_PORT`
+     - Метод аутентификации: `DEV_AUTH_METHOD` (пароль `DEV_PASS` или SSH-ключ `DEV_SSH_KEY`)
+     - Пароль sudo: `DEV_SUDO_PASS`
+     - Домен: `dev.supabase.local` / `dev.localhost` (или `DEV_DOMAIN`)
+     - Режим SSL: Самоподписанный SAN-сертификат (`DEV_SSL_MODE`)
    - **Stage (облачный VPS)**:
-     - Хост: `95.174.95.249`
-     - SSH пользователь: `stage-user`
-     - Метод аутентификации: SSH-ключ (`/home/antigravity/.ssh/id_ed25519`)
-     - Имя хоста: `vm-ecb402-stage`
-     - Jump-хост: `test-2404@192.168.59.134` (Пароль: `Test.Com,`)
-     - Домен: `stage.winvai.ru`
-     - Режим SSL: Let's Encrypt (Email: `winvairu@gmail.com`)
+     - Хост: задается в `STAGE_HOST`
+     - SSH пользователь / порт: `STAGE_USER` / `STAGE_PORT`
+     - Метод аутентификации: `STAGE_AUTH_METHOD` (`STAGE_PASS` или `STAGE_SSH_KEY`)
+     - Jump-хост: при необходимости задается в `STAGE_JUMP_HOST` (пароль `STAGE_JUMP_PASS`)
+     - Домен: `STAGE_DOMAIN`
+     - Режим SSL: Let's Encrypt (`STAGE_SSL_MODE`, email `STAGE_CERTBOT_EMAIL`)
    - **Prod (промышленный VPS)**:
-     - Домен: `prod.winvai.ru`
-     - Режим SSL: Let's Encrypt (Email: `winvairu@gmail.com`)
-   - **SMTP-сервер (Google Workspace / Gmail)**:
-     - Хост SMTP: `smtp.gmail.com`
-     - Порт SMTP: `587`
-     - Пользователь: `winvairu@gmail.com`
-     - Пароль приложения: `asjv vuud iyyd inuz` (нормализованный: `asjvvuudiyydinuz`)
-     - Email администратора: `winvairu@gmail.com`
-     - Имя отправителя: `Supabase Stack`
+     - Хост: `PROD_HOST`
+     - Домен: `PROD_DOMAIN`
+     - Режим SSL: Let's Encrypt (`PROD_SSL_MODE`, email `PROD_CERTBOT_EMAIL`)
+   - **SMTP-сервер**:
+     - Задается переменными `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_ADMIN_EMAIL`, `SMTP_SENDER_NAME` (с опциональными переопределениями `<ENV>_SMTP_*`).
 
 ## 6. Запрос (QUERY)
 Предоставить готовый к промышленной эксплуатации сервис оркестрации развертывания Supabase Stack с чистой установкой, отсутствием утечек секретов в консоль, поддержкой всех флагов оригинальных скриптов, возможностью подключения к Studio из Windows 11 и подтвержденным 100% успехом развертывания на сброшенных машинах dev и stage.

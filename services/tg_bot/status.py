@@ -78,7 +78,7 @@ def format_single_host_detail(env: str) -> str:
             f"{DIVIDER}\n"
             f"❌ *Status:* `Unreachable / Offline`\n"
             f"🌐 *Domain:* `{domain}`\n"
-            f"🔌 *Port:* `{info.get('port', '22222')}`\n"
+            f"🔌 *Port:* `{info.get('port', '22')}`\n"
             f"{DIVIDER}"
         )
 
@@ -109,7 +109,7 @@ def format_single_host_detail(env: str) -> str:
         f"📊 *RAM:*  `{ram_bar}` `{ram_pct}%` (`{ram_used}G / {ram_total}G`)\n"
         f"💾 *Disk:* `{disk_bar}` `{disk_pct}%` (`{disk_used}G / {disk_total}G`)\n"
         f"{DIVIDER}\n"
-        f"🛡️ _Hardened Perimeter: 3 Ports (80, 443, 22222)_"
+        f"🛡️ _Hardened Perimeter: 3 Ports (80, 443, {info.get('port', '22')})_"
     )
 
 

@@ -11,7 +11,7 @@ The **Supabase Stack** self-hosting deployment service has been built, tested, e
 - Modular, single-responsibility libraries (< 300 lines each) in [`lib/`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib):
   - [`lib/common.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/common.sh): Strict error traps, colorized logging, millisecond-precision backups (`YYYYMMDD_HHMMSS_mmm`), explicit network timeouts.
   - [`lib/config.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/config.sh): Configuration loader and environment profile resolver (`dev`, `stage`, `prod`).
-  - [`lib/ssh.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh.sh): Non-blocking SSH/SCP abstraction with ephemeral `SSH_ASKPASS`, Base64-encoded sudo execution, and jump-host proxying (`-J test-2404@192.168.59.134`).
+  - [`lib/ssh.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh.sh): Non-blocking SSH/SCP abstraction with ephemeral `SSH_ASKPASS`, Base64-encoded sudo execution, and jump-host proxying (`-J <jump_host>`).
   - [`lib/docker.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/docker.sh): Docker Compose abstraction and container inspection.
   - [`lib/ssl.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssl.sh): OpenSSL self-signed certificate generation with Subject Alternative Names (SAN) for dev, and automated Let's Encrypt for stage/prod.
   - [`lib/templates.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/templates.sh): Responsive email templates deployment and GoTrue internal HTTP provider integration.
@@ -75,10 +75,10 @@ All SSL certificate tests passed successfully!
 
 === Running SSH Connectivity Tests ===
 Testing Dev environment connection...
-===> Testing connection to local@192.168.59.141 (Environment: dev)
+===> Testing connection to <dev-user>@<dev-host> (Environment: dev)
 [INFO] Connection successful!
-Testing Stage VPS environment connection via Jump Host...
-===> Testing connection to stage-user@95.174.95.249 (Environment: stage)
+Testing Stage VPS environment connection...
+===> Testing connection to <stage-user>@<stage-host> (Environment: stage)
 [INFO] Connection successful!
 All SSH connectivity tests passed successfully!
 
@@ -176,11 +176,11 @@ $ ./supabase-stack.sh -e dev --studio-credentials
                     Supabase Studio Access & Credentials
 ================================================================================
 Environment:    dev
-Target Host:    192.168.59.141 (Port: 443 / HTTPS)
+Target Host:    <DEV_HOST_IP> (Port: 443 / HTTPS)
 Studio URL:     https://dev.supabase.local/
-Direct IP URL:  https://192.168.59.141/ (Subject to SAN certificate)
+Direct IP URL:  https://<DEV_HOST_IP>/ (Subject to SAN certificate)
 Username:       supabase
-Password:       adbc1f4b227f69f824b87e261d35c061
+Password:       <STUDIO_PASSWORD>
 ================================================================================
 ```
 
@@ -192,10 +192,10 @@ $ ./supabase-stack.sh -e stage --studio-credentials
                     Supabase Studio Access & Credentials
 ================================================================================
 Environment:    stage
-Target Host:    95.174.95.249 (Port: 443 / HTTPS)
-Studio URL:     https://stage.winvai.ru/
+Target Host:    <STAGE_HOST_IP> (Port: 443 / HTTPS)
+Studio URL:     https://<STAGE_DOMAIN>/
 Username:       supabase
-Password:       8559fdc2d915f7db13302b7e9d1c589c
+Password:       <STUDIO_PASSWORD>
 ================================================================================
 ```
 
@@ -204,5 +204,5 @@ Password:       8559fdc2d915f7db13302b7e9d1c589c
 ## 3. Bilingual Documentation
 - Canonical English documentation: [`README.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README.md)
 - Complete Russian documentation with table of contents: [`README_RU.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README_RU.md)
-- Canonical English agent prompt: [`prompt.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/prompt.md)
-- Russian agent prompt: [`prompt_ru.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/prompt_ru.md)
+- Canonical English agent prompt: [`docs/prompt.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/prompt.md)
+- Russian agent prompt: [`docs/prompt_ru.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/prompt_ru.md)

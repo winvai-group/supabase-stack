@@ -326,7 +326,7 @@ case "$COMMAND" in
         check_script="
 set -Eeuo pipefail
 echo '=== 1. Active Listening Ports ==='
-ss -tuln | grep -E ':(80|443|22222|22)\b' || true
+ss -tuln | grep -E ':(80|443|'${TARGET_SSH_PORT:-22222}'|22)\b' || true
 
 echo ''
 echo '=== 2. Firewall Perimeter Policy ==='

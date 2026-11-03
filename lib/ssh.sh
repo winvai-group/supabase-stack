@@ -8,6 +8,17 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 
+# Check if askpass helper is required
+_needs_askpass() {
+    if [[ -n "${TARGET_PASS:-}" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+        return 0
+    fi
+    if [[ "${TARGET_AUTH_METHOD:-}" == "password" || "${TARGET_AUTH_METHOD:-}" == "both" || "${TARGET_AUTH_METHOD:-}" == "key+password" ]]; then
+        return 0
+    fi
+    return 1
+}
+
 # Build ephemeral askpass helper script
 _build_askpass_helper() {
     local helper_dir
@@ -75,7 +86,7 @@ remote_exec() {
     local timeout_secs="${2:-$DEFAULT_SSH_TIMEOUT}"
 
     local helper_path=""
-    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+    if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
 
@@ -101,7 +112,7 @@ remote_copy() {
     local timeout_secs="${3:-30}"
 
     local helper_path=""
-    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+    if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
 
@@ -145,7 +156,7 @@ remote_fetch() {
     local timeout_secs="${3:-60}"
 
     local helper_path=""
-    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+    if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
 
@@ -188,7 +199,7 @@ remote_stream_in() {
     local timeout_secs="${2:-300}"
 
     local helper_path=""
-    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+    if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
 
@@ -213,7 +224,7 @@ remote_stream_out() {
     local timeout_secs="${2:-300}"
 
     local helper_path=""
-    if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
+    if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
 
@@ -240,7 +251,9 @@ remote_sudo() {
     local b64_cmd
     b64_cmd=$(printf '%s' "$cmd" | base64 | tr -d '\r\n')
 
-    if [[ -n "${TARGET_SUDO_PASS:-}" ]]; then
+    if [[ "${TARGET_USER}" == "root" ]]; then
+        remote_exec "bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
+    elif [[ -n "${TARGET_SUDO_PASS:-}" ]]; then
         remote_exec "echo '${TARGET_SUDO_PASS}' | sudo -S bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
     else
         remote_exec "sudo bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"

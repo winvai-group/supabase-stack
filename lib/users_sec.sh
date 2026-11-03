@@ -53,7 +53,11 @@ configure_target_access_user() {
         log_info "Existing non-root user detected: '${access_user}'. Preserving existing user name as per policy."
     else
         # Only root exists; create dedicated access user
-        access_user="${TARGET_USER:-${TARGET_ENV}-user}"
+        if [[ "${TARGET_USER}" == "root" || -z "${TARGET_USER}" ]]; then
+            access_user="${TARGET_ENV}-user"
+        else
+            access_user="${TARGET_USER}"
+        fi
         log_info "Only root account detected on ${TARGET_HOST}. Creating new access user: '${access_user}'."
     fi
 

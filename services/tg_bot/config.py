@@ -64,12 +64,14 @@ except ValueError:
     logger.error("Invalid TELEGRAM_OWNER_ID: '%s'. Must be an integer.", OWNER_ID_RAW)
     OWNER_ID = 0
 
+DEFAULT_PORT = os.environ.get("SSH_PORT", CONFIG.get("SSH_PORT", "22")).strip()
+
 # Configured Environments Metadata
 ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     "dev": {
         "host": os.environ.get("DEV_HOST", CONFIG.get("DEV_HOST", "")).strip(),
-        "port": os.environ.get("DEV_PORT", CONFIG.get("DEV_PORT", "22222")).strip(),
-        "user": os.environ.get("DEV_USER", CONFIG.get("DEV_USER", "local")).strip(),
+        "port": os.environ.get("DEV_PORT", CONFIG.get("DEV_PORT", DEFAULT_PORT)).strip(),
+        "user": os.environ.get("DEV_USER", CONFIG.get("DEV_USER", "")).strip(),
         "domain": os.environ.get("DEV_DOMAIN", CONFIG.get("DEV_DOMAIN", "dev.supabase.local")).strip(),
         "auth_method": os.environ.get("DEV_AUTH_METHOD", CONFIG.get("DEV_AUTH_METHOD", "password")).strip(),
         "pass": os.environ.get("DEV_PASS", CONFIG.get("DEV_PASS", "")).strip(),
@@ -79,9 +81,9 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     },
     "stage": {
         "host": os.environ.get("STAGE_HOST", CONFIG.get("STAGE_HOST", "")).strip(),
-        "port": os.environ.get("STAGE_PORT", CONFIG.get("STAGE_PORT", "22222")).strip(),
-        "user": os.environ.get("STAGE_USER", CONFIG.get("STAGE_USER", "stage-user")).strip(),
-        "domain": os.environ.get("STAGE_DOMAIN", CONFIG.get("STAGE_DOMAIN", "stage.example.com")).strip(),
+        "port": os.environ.get("STAGE_PORT", CONFIG.get("STAGE_PORT", DEFAULT_PORT)).strip(),
+        "user": os.environ.get("STAGE_USER", CONFIG.get("STAGE_USER", "")).strip(),
+        "domain": os.environ.get("STAGE_DOMAIN", CONFIG.get("STAGE_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("STAGE_AUTH_METHOD", CONFIG.get("STAGE_AUTH_METHOD", "key")).strip(),
         "pass": os.environ.get("STAGE_PASS", CONFIG.get("STAGE_PASS", "")).strip(),
         "ssh_key": os.environ.get("STAGE_SSH_KEY", CONFIG.get("STAGE_SSH_KEY", "")).strip(),
@@ -90,9 +92,9 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     },
     "prod": {
         "host": os.environ.get("PROD_HOST", CONFIG.get("PROD_HOST", "")).strip(),
-        "port": os.environ.get("PROD_PORT", CONFIG.get("PROD_PORT", "22222")).strip(),
-        "user": os.environ.get("PROD_USER", CONFIG.get("PROD_USER", "prod-user")).strip(),
-        "domain": os.environ.get("PROD_DOMAIN", CONFIG.get("PROD_DOMAIN", "prod.example.com")).strip(),
+        "port": os.environ.get("PROD_PORT", CONFIG.get("PROD_PORT", DEFAULT_PORT)).strip(),
+        "user": os.environ.get("PROD_USER", CONFIG.get("PROD_USER", "")).strip(),
+        "domain": os.environ.get("PROD_DOMAIN", CONFIG.get("PROD_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("PROD_AUTH_METHOD", CONFIG.get("PROD_AUTH_METHOD", "key")).strip(),
         "pass": os.environ.get("PROD_PASS", CONFIG.get("PROD_PASS", "")).strip(),
         "ssh_key": os.environ.get("PROD_SSH_KEY", CONFIG.get("PROD_SSH_KEY", "")).strip(),

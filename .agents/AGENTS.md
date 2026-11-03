@@ -34,7 +34,7 @@ When executing any task or generating code, all subagents and skills MUST strict
 5. **Millisecond-Precision Backups**:
    - Create `<filename>.bak.YYYYMMDD_HHMMSS_mmm` prior to editing existing configurations.
 6. **Network Proxy Routing**:
-   - Public IP traffic must pass through the designated local jump host (`192.168.59.134` / `test-2404@192.168.59.134`).
+   - Public IP traffic must pass through the configured jump host specified in `config/supabase-stack.conf` (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`) when direct egress is restricted.
 
 ---
 

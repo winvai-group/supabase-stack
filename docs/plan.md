@@ -21,12 +21,12 @@ The service will:
 ## User Decisions & Confirmed Parameters
 
 > [!NOTE]
-> All key parameters have been confirmed by user:
+> All key parameters are centrally loaded from `config/supabase-stack.conf`:
 > 1. **Dev Domain**: `dev.supabase.local` (with hosts helper for client `/etc/hosts` mapping).
 > 2. **Installation Directory**: `/opt/supabase-project` on target systems (official recommended directory structure).
-> 3. **Jump Host for VPS Routing**: `test-2404@192.168.59.134` (Password authenticated safely via `SSH_ASKPASS` to proxy commands to Stage VPS `95.174.95.249`).
-> 4. **VMware Dev Host**: `local@192.168.59.141` (`Local.Com,`).
-> 5. **SMTP Credentials**: Google SMTP (`smtp.gmail.com:587`, `winvairu@gmail.com`).
+> 3. **Jump Host for VPS Routing**: Configured via `STAGE_JUMP_HOST` (with optional password via `SSH_ASKPASS` proxy).
+> 4. **VMware Dev Host**: Configured via `DEV_HOST`, `DEV_USER`, and `DEV_PASS`.
+> 5. **SMTP Credentials**: Configured via `SMTP_*` in `config/supabase-stack.conf`.
 
 ---
 
@@ -54,8 +54,8 @@ flowchart TD
     end
 
     subgraph "Target Environments"
-        DEV["Dev Environment (VMware 192.168.59.141)<br/>HTTPS + Self-Signed + Nginx + Logs + S3"]
-        STAGE["Stage Environment (VPS 95.174.95.249)<br/>HTTPS + Let's Encrypt + Nginx + Logs + S3"]
+        DEV["Dev Environment (DEV_HOST)<br/>HTTPS + Self-Signed + Nginx + Logs + S3"]
+        STAGE["Stage Environment (STAGE_HOST)<br/>HTTPS + Let's Encrypt + Nginx + Logs + S3"]
         PROD["Prod Environment (Cloud VPS)<br/>Identical to Stage"]
     end
 
@@ -143,7 +143,7 @@ flowchart TD
    ```
 
 ### Manual Verification
-- Access Supabase Studio over HTTPS in the browser (`https://dev.supabase.local` and `https://stage.winvai.ru`).
+- Access Supabase Studio over HTTPS in the browser (`https://dev.supabase.local` and `https://<STAGE_DOMAIN>`).
 - Confirm Studio operates without superuser access (create a test table and verify ownership is `postgres`).
 - Verify Logs Explorer displays live ingestion from Vector and Logflare.
 - Trigger a test auth signup and inspect the custom HTML email received via Google SMTP.

@@ -33,9 +33,9 @@ Supabase Stack предоставляет автоматизированный �
 ### Сводка по окружениям
 | Окружение | Хост / Инфраструктура | Домен | SSL / TLS сертификат | Шлюз API |
 |:---|:---|:---|:---|:---|
-| **dev** | VMware Local (Ubuntu 26.04) | `dev.supabase.local` | Самоподписанный SAN (OpenSSL Local CA) | Envoy (8000) через Nginx (443) |
-| **stage** | Облачный VPS (Ubuntu 24.04) | `stage.winvai.ru` | Let's Encrypt (автоматический ACME HTTP-01) | Envoy (8000) через Nginx (443) |
-| **prod** | Облачный VPS (Production) | `prod.winvai.ru` | Let's Encrypt (автоматический ACME HTTP-01) | Envoy (8000) через Nginx (443) |
+| **dev** | Локальная машина / VM | `dev.supabase.local` | Самоподписанный SAN (OpenSSL Local CA) | Envoy (8000) через Nginx (443) |
+| **stage** | Облачный VPS (Staging) | Задается в `supabase-stack.conf` | Let's Encrypt (автоматический ACME HTTP-01) | Envoy (8000) через Nginx (443) |
+| **prod** | Облачный VPS (Production) | Задается в `supabase-stack.conf` | Let's Encrypt (автоматический ACME HTTP-01) | Envoy (8000) через Nginx (443) |
 
 ---
 
@@ -207,32 +207,32 @@ STACK_COMPOSE_OVERRIDES="logs:nginx"
 STACK_ENABLE_S3_PROTOCOL="true"
 STACK_REMOVE_SUPERUSER="true"
 
-# Настройки SMTP (Google SMTP)
-SMTP_HOST="smtp.gmail.com"
+# Настройки SMTP (Пример)
+SMTP_HOST="smtp.example.com"
 SMTP_PORT="587"
-SMTP_USER="winvairu@gmail.com"
-SMTP_PASS="asjvvuudiyydinuz"
-SMTP_ADMIN_EMAIL="winvairu@gmail.com"
+SMTP_USER="smtp-user@example.com"
+SMTP_PASS="your_smtp_password"
+SMTP_ADMIN_EMAIL="admin@example.com"
 SMTP_SENDER_NAME="Supabase Stack"
 
-# Dev (локальная машина VMware)
-DEV_HOST="192.168.59.141"
+# Dev (локальная машина / VMware)
+DEV_HOST="<DEV_HOST_IP>"
 DEV_PORT="22"
-DEV_USER="local"
+DEV_USER="developer"
 DEV_AUTH_METHOD="password"
-DEV_PASS="Local.Com,"
+DEV_PASS="<DEV_PASSWORD>"
 DEV_DOMAIN="dev.supabase.local"
 DEV_SSL_MODE="self-signed"
 
-# Stage (облачный VPS через Jump-хост)
-STAGE_HOST="95.174.95.249"
+# Stage (облачный VPS)
+STAGE_HOST="<STAGE_HOST_IP>"
 STAGE_PORT="22"
-STAGE_USER="stage-user"
-STAGE_AUTH_METHOD="key"
-STAGE_SSH_KEY="~/.ssh/id_ed25519"
-STAGE_JUMP_HOST="test-2404@192.168.59.134"
-STAGE_JUMP_PASS="Test.Com,"
-STAGE_DOMAIN="stage.winvai.ru"
+STAGE_USER="root"
+STAGE_AUTH_METHOD="password"
+STAGE_PASS="<STAGE_PASSWORD>"
+STAGE_SSH_KEY=""
+STAGE_JUMP_HOST=""
+STAGE_DOMAIN="stage.example.com"
 STAGE_SSL_MODE="letsencrypt"
 ```
 
@@ -334,7 +334,7 @@ JWT_JWKS=**************** [MASKED]
 
 **Добавление / обновление сопоставления доменов (с автоматическим бэкапом):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress 192.168.59.141 -HostNames dev.supabase.local, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames dev.supabase.local, dev.localhost
 ```
 
 **Отмена / удаление сопоставления доменов (с автоматическим бэкапом):**
@@ -349,7 +349,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Res
 
 *Быстрый однострочный вариант (без сохранения бэкапа):*
 ```powershell
-Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n192.168.59.141 dev.supabase.local dev.localhost"
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> dev.supabase.local dev.localhost"
 ```
 
 Проверьте сетевую связность по HTTPS:
@@ -365,7 +365,7 @@ Test-NetConnection -ComputerName dev.supabase.local -Port 443
 
 Установите сертификат в доверенные корневые центры сертификации Windows 11 (PowerShell от Администратора):
 ```powershell
-Import-Certificate -FilePath "\\wsl.localhost\Ubuntu-26.04\home\antigravity\.gemini\antigravity\worktrees\supabase-stack\mask_secrets_supabase_flags\config\dev-root-ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
+Import-Certificate -FilePath ".\config\dev-root-ca.crt" -CertStoreLocation Cert:\LocalMachine\Root
 ```
 
 ### Шаг 3: Открытие Studio в браузере
@@ -373,7 +373,7 @@ Import-Certificate -FilePath "\\wsl.localhost\Ubuntu-26.04\home\antigravity\.gem
 ```text
 https://dev.supabase.local/
 ```
-*(Также доступно прямое открытие по IP-адресу: `https://192.168.59.141/`)*
+*(Также доступно прямое открытие по IP-адресу: `https://<DEV_HOST_IP>/`)*
 
 При появлении окна HTTP Basic Auth введите логин и пароль, полученные в следующем разделе.
 
@@ -396,11 +396,11 @@ https://dev.supabase.local/
                     Supabase Studio Access & Credentials
 ================================================================================
 Environment:    dev
-Target Host:    192.168.59.141 (Port: 443 / HTTPS)
+Target Host:    <DEV_HOST_IP> (Port: 443 / HTTPS)
 Studio URL:     https://dev.supabase.local/
-Direct IP URL:  https://192.168.59.141/ (Subject to SAN certificate)
+Direct IP URL:  https://<DEV_HOST_IP>/ (Subject to SAN certificate)
 Username:       supabase
-Password:       adbc1f4b227f69f824b87e261d35c061
+Password:       <GENERATED_STUDIO_PASSWORD>
 ================================================================================
 ```
 

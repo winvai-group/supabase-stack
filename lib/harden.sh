@@ -114,13 +114,14 @@ harden_target_host() {
     # Phase 1: Test Initial Connectivity
     log_info "Phase 1: Testing initial connectivity to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT}..."
     if ! remote_exec "uname -a" 10 >/dev/null 2>&1; then
-        # Try fallback to port 22222 if already migrated
-        if [[ "$TARGET_PORT" != "22222" ]]; then
-            log_info "Initial probe on port ${TARGET_PORT} failed. Checking if port 22222 is already active..."
+        # Try fallback to hardened port if already migrated
+        local hardened_port="${TARGET_SSH_PORT:-22222}"
+        if [[ "$TARGET_PORT" != "$hardened_port" ]]; then
+            log_info "Initial probe on port ${TARGET_PORT} failed. Checking if port ${hardened_port} is already active..."
             local old_port="$TARGET_PORT"
-            TARGET_PORT="22222"
+            TARGET_PORT="$hardened_port"
             if remote_exec "uname -a" 10 >/dev/null 2>&1; then
-                log_info "Host is already responding on port 22222!"
+                log_info "Host is already responding on port ${hardened_port}!"
             else
                 TARGET_PORT="$old_port"
                 die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT}. Verify network and credentials."
@@ -168,7 +169,7 @@ harden_target_host() {
     local audit_script="
 set -Eeuo pipefail
 echo '--- Active Listening External Ports ---'
-ss -tuln | grep -E ':(80|443|22222|22)\b' || true
+ss -tuln | grep -E ':(80|443|'${TARGET_SSH_PORT:-22222}'|22)\b' || true
 
 echo '--- Netfilter Policy ---'
 iptables -L INPUT -n | head -n 8

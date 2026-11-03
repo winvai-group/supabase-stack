@@ -16,9 +16,9 @@ def format_security_logs(env: str) -> str:
     return (
         f"📋 *Security Event Log: [{env.upper()}]*\n"
         f"{DIVIDER}\n"
-        f"• SSH daemon hardened on port `22222`.\n"
+        f"• SSH daemon hardened on configurable port.\n"
         f"• Direct root login disabled (`PermitRootLogin no`).\n"
-        f"• 3-Port perimeter enforced (80, 443, 22222).\n"
+        f"• 3-Port perimeter enforced (80, 443, SSH).\n"
         f"• VictoriaMetrics active on `127.0.0.1:8428`.\n"
         f"{DIVIDER}\n"
         f"🔒 _Audit verified._"
