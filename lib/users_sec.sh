@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # lib/users_sec.sh - Target user access management & root login restriction
-# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
 # Rule: Exactly 2 interactive accounts (root and access user).
 #       If non-root user exists, retain their name. If only root exists, create
 #       access user (${TARGET_USER:-${TARGET_ENV}-user}). Never delete existing users.

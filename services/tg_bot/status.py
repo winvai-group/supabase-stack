@@ -1,6 +1,6 @@
 """
 services/tg_bot/status.py - Status Dashboard & Telemetry Presenter
-Target: Ubuntu 22.04 - 26.04 LTS (supabase-stack)
+Target: Linux (POSIX.1-2024 / Python 3.10+)
 """
 
 import logging

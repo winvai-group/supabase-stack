@@ -11,6 +11,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 verify_stack_health() {
     log_step "Running health verification for environment '${TARGET_ENV}' on ${TARGET_HOST}"
 
+    local https_port="${DEFAULT_HTTPS_PORT:-443}"
+    local tpl_port="${DEFAULT_TEMPLATES_PORT:-8088}"
+    local vector_port="${DEFAULT_VECTOR_PORT:-9001}"
+
     local verify_script='
 set -Eeuo pipefail
 cd "'"${INSTALL_DIR}"'"
@@ -27,13 +31,16 @@ service_key=$(grep "^SERVICE_ROLE_KEY=" .env | cut -d= -f2-)
 dashboard_user=$(grep "^DASHBOARD_USERNAME=" .env | cut -d= -f2-)
 dashboard_pass=$(grep "^DASHBOARD_PASSWORD=" .env | cut -d= -f2-)
 domain="'"${TARGET_DOMAIN}"'"
+https_port="'"${https_port}"'"
+tpl_port="'"${tpl_port}"'"
+vector_port="'"${vector_port}"'"
 
 # 2.1 Studio via HTTPS
-studio_code=$(curl -k -s -o /dev/null -w "%{http_code}" -u "${dashboard_user}:${dashboard_pass}" --resolve "${domain}:443:127.0.0.1" "https://${domain}/" || echo "FAIL")
+studio_code=$(curl -k -s -o /dev/null -w "%{http_code}" -u "${dashboard_user}:${dashboard_pass}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/" || echo "FAIL")
 echo "Supabase Studio (Authenticated HTTPS): HTTP ${studio_code}"
 
 # 2.2 GoTrue Auth via HTTPS
-auth_body=$(curl -k -s -H "apikey: ${anon_key}" -H "Authorization: Bearer ${anon_key}" --resolve "${domain}:443:127.0.0.1" "https://${domain}/auth/v1/health" || echo "FAIL")
+auth_body=$(curl -k -s -H "apikey: ${anon_key}" -H "Authorization: Bearer ${anon_key}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/auth/v1/health" || echo "FAIL")
 if echo "$auth_body" | grep -q "GoTrue"; then
     echo "GoTrue Auth Service: OK (HTTP 200)"
 else
@@ -41,11 +48,11 @@ else
 fi
 
 # 2.3 PostgREST OpenAPI via HTTPS
-rest_code=$(curl -k -s -o /dev/null -w "%{http_code}" -H "apikey: ${service_key}" -H "Authorization: Bearer ${service_key}" --resolve "${domain}:443:127.0.0.1" "https://${domain}/rest/v1/" || echo "FAIL")
+rest_code=$(curl -k -s -o /dev/null -w "%{http_code}" -H "apikey: ${service_key}" -H "Authorization: Bearer ${service_key}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/rest/v1/" || echo "FAIL")
 echo "PostgREST API (OpenAPI Schema): HTTP ${rest_code}"
 
 # 2.4 S3 Protocol Endpoint
-s3_code=$(curl -k -s -o /dev/null -w "%{http_code}" --resolve "${domain}:443:127.0.0.1" "https://${domain}/storage/v1/s3" || echo "FAIL")
+s3_code=$(curl -k -s -o /dev/null -w "%{http_code}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/storage/v1/s3" || echo "FAIL")
 if [ "$s3_code" = "403" ] || [ "$s3_code" = "200" ]; then
     echo "Storage S3 Protocol Endpoint (/storage/v1/s3): OK (HTTP ${s3_code} SigV4 Gate)"
 else
@@ -60,14 +67,14 @@ logflare_res=$(docker compose exec -T analytics curl -s -o /dev/null -w "%{http_
 echo "Logflare Analytics (/health): HTTP ${logflare_res}"
 
 # 3.2 Vector Log Pipeline
-vector_res=$(docker compose exec -T vector wget -q -O /dev/null --spider http://127.0.0.1:9001/health && echo "200" || echo "FAIL")
+vector_res=$(docker compose exec -T vector wget -q -O /dev/null --spider "http://127.0.0.1:${vector_port}/health" && echo "200" || echo "FAIL")
 echo "Vector Collector (/health): HTTP ${vector_res}"
 
 echo ""
 echo "=== 4. Custom Email Templates Provider ==="
-tpl_check=$(docker compose exec -T analytics curl -s http://nginx:8088/email-templates/confirmation.html | grep -c "Supabase" || echo "0")
+tpl_check=$(docker compose exec -T analytics curl -s "http://nginx:${tpl_port}/email-templates/confirmation.html" | grep -c "Supabase" || echo "0")
 if [ "${tpl_check}" -gt 0 ]; then
-    echo "Custom Email Templates Provider: OK (Internal HTTP 8088 reachable)"
+    echo "Custom Email Templates Provider: OK (Internal HTTP ${tpl_port} reachable)"
 else
     echo "Custom Email Templates Provider: FAIL"
 fi
@@ -90,7 +97,7 @@ fi
 echo ""
 echo "=== 6. Supabase Studio MCP Server (/mcp) ==="
 mcp_payload="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0\"}}}"
-mcp_res=$(curl -k -s -X POST -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d "$mcp_payload" --resolve "${domain}:443:127.0.0.1" "https://${domain}/mcp" || echo "FAIL")
+mcp_res=$(curl -k -s -X POST -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d "$mcp_payload" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/mcp" || echo "FAIL")
 if echo "$mcp_res" | grep -q "supabase"; then
     echo "Studio MCP Server: OK (Initialized successfully over HTTPS)"
 else

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # lib/harden.sh - Master Hardening & Server Preparation Orchestrator
-# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
 # Rule: Standalone profile without harming Supabase stack services.
-#       Only 3 ports: 80, 443, 22222. VictoriaMetrics TSDB only.
+#       Configurable 3-port perimeter (HTTP, HTTPS, SSH). VictoriaMetrics TSDB only.
 # ==============================================================================
 
 # Include guard
@@ -115,7 +115,7 @@ harden_target_host() {
     log_info "Phase 1: Testing initial connectivity to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT}..."
     if ! remote_exec "uname -a" 10 >/dev/null 2>&1; then
         # Try fallback to hardened port if already migrated
-        local hardened_port="${TARGET_SSH_PORT:-22222}"
+        local hardened_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
         if [[ "$TARGET_PORT" != "$hardened_port" ]]; then
             log_info "Initial probe on port ${TARGET_PORT} failed. Checking if port ${hardened_port} is already active..."
             local old_port="$TARGET_PORT"
@@ -145,7 +145,7 @@ harden_target_host() {
     # Phase 4: SSH Daemon Hardening & Port Migration
     configure_target_sshd "$access_user"
     if verify_ssh_migrated_connection "$access_user"; then
-        TARGET_PORT="${TARGET_SSH_PORT:-22222}"
+        TARGET_PORT="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
         TARGET_USER="$access_user"
         update_config_ssh_port "$env" "$TARGET_PORT"
     fi
@@ -159,17 +159,19 @@ harden_target_host() {
     # Phase 7: Autonomous Telegram Watchdog
     configure_target_telegram_watchdog
 
-    # Phase 8: Safely close old SSH port 22 once new port 22222 is verified
-    if [[ "$TARGET_PORT" == "${TARGET_SSH_PORT:-22222}" ]]; then
+    # Phase 8: Safely close old SSH port 22 once new port is verified
+    local target_ssh_port_configured="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+    if [[ "$TARGET_PORT" == "$target_ssh_port_configured" ]]; then
         close_old_ssh_port
     fi
 
     # Phase 9: Final Verification & Audit
     log_step "Phase 9: Running final security audit on ${TARGET_HOST}..."
+    local audit_port_filter=":(80|443|${target_ssh_port_configured}|22)\b"
     local audit_script="
 set -Eeuo pipefail
 echo '--- Active Listening External Ports ---'
-ss -tuln | grep -E ':(80|443|'${TARGET_SSH_PORT:-22222}'|22)\b' || true
+ss -tuln | grep -E '${audit_port_filter}' || true
 
 echo '--- Netfilter Policy ---'
 iptables -L INPUT -n | head -n 8
@@ -181,7 +183,7 @@ systemctl is-active victoria-metrics node_exporter supabase-exporter.timer supab
 
     log_success "=========================================================="
     log_success " Server [${env^^}] ${TARGET_HOST} successfully hardened!"
-    log_success " Perimeter: 3 Ports (80, 443, ${TARGET_PORT})"
+    log_success " Perimeter: 3 Ports (${HTTP_PORT:-80}, ${HTTPS_PORT:-443}, ${TARGET_PORT})"
     log_success " Direct Root Access: DISABLED"
     log_success " Access User: ${TARGET_USER} (SSH Keys Only)"
     log_success " Monitoring: VictoriaMetrics (127.0.0.1:8428)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # lib/monitoring_sec.sh - VictoriaMetrics & Node Exporter Deployment
-# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
 # Rule: MONITORING_ENGINE="victoriametrics" only. No Grafana.
 # ==============================================================================
 
@@ -19,6 +19,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 configure_target_monitoring() {
+    local vm_port="${VM_PORT:-${DEFAULT_VM_PORT:-8428}}"
+    local exporter_port="${NODE_EXPORTER_PORT:-${DEFAULT_NODE_EXPORTER_PORT:-9100}}"
     log_step "Deploying VictoriaMetrics TSDB & Node Exporter on ${TARGET_HOST} (Retention: ${TARGET_VM_RETENTION:-1m})"
 
     local local_exporter_script="$(dirname "${BASH_SOURCE[0]}")/../services/supabase-exporter.sh"
@@ -38,7 +40,10 @@ configure_target_monitoring() {
     local mon_script="
 set -Eeuo pipefail
 
-# 1. Install Node Exporter (Isolated on 127.0.0.1:9100)
+EXPORTER_PORT_NUM='${exporter_port}'
+VM_PORT_NUM='${vm_port}'
+
+# 1. Install Node Exporter (Isolated on 127.0.0.1:EXPORTER_PORT_NUM)
 textfile_dir=\"/var/lib/node_exporter/textfile_collector\"
 mkdir -p \"\$textfile_dir\"
 chmod 0755 \"\$textfile_dir\"
@@ -61,7 +66,7 @@ fi
 systemctl stop prometheus-node-exporter >/dev/null 2>&1 || true
 systemctl disable prometheus-node-exporter >/dev/null 2>&1 || true
 
-# Install hardened systemd unit for node_exporter on 127.0.0.1:9100
+# Install hardened systemd unit for node_exporter on loopback
 cat << EOF > /etc/systemd/system/node_exporter.service
 [Unit]
 Description=Prometheus Node Exporter (Isolated Loopback)
@@ -70,7 +75,7 @@ After=network.target
 [Service]
 Type=simple
 User=root
-ExecStart=\${bin_node} --web.listen-address=127.0.0.1:9100 --collector.textfile.directory=\${textfile_dir}
+ExecStart=\${bin_node} --web.listen-address=127.0.0.1:\${EXPORTER_PORT_NUM} --collector.textfile.directory=\${textfile_dir}
 Restart=always
 RestartSec=5s
 LimitNOFILE=65535
@@ -83,7 +88,7 @@ systemctl daemon-reload
 systemctl enable --now node_exporter
 systemctl restart node_exporter
 
-# 2. Install VictoriaMetrics single-node TSDB (Isolated on 127.0.0.1:8428)
+# 2. Install VictoriaMetrics single-node TSDB (Isolated on loopback)
 data_dir=\"/var/lib/victoria-metrics\"
 config_dir=\"/etc/victoria-metrics\"
 mkdir -p \"\$data_dir\" \"\$config_dir\"
@@ -116,7 +121,7 @@ global:
 scrape_configs:
   - job_name: 'node'
     static_configs:
-      - targets: ['127.0.0.1:9100']
+      - targets: ['127.0.0.1:\${EXPORTER_PORT_NUM}']
         labels:
           instance: '${TARGET_HOST}'
           env: '${TARGET_ENV}'
@@ -132,7 +137,7 @@ After=network.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/local/bin/victoria-metrics -httpListenAddr=127.0.0.1:8428 -storageDataPath=\${data_dir} -retentionPeriod=${retention} -promscrape.config=\${config_dir}/scrape.yml
+ExecStart=/usr/local/bin/victoria-metrics -httpListenAddr=127.0.0.1:\${VM_PORT_NUM} -storageDataPath=\${data_dir} -retentionPeriod=${retention} -promscrape.config=\${config_dir}/scrape.yml
 Restart=always
 RestartSec=5s
 LimitNOFILE=65535

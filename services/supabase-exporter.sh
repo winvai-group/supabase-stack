@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # services/supabase-exporter.sh - Supabase Stack & Security Metric Exporter
-# Target: Ubuntu 22.04 LTS - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
 # Output: Prometheus Textfile Format (/var/lib/node_exporter/textfile_collector/supabase.prom)
 # ==============================================================================
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # lib/firewall_sec.sh - Standalone profile firewall & 3-port perimeter security
-# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
-# Rule: Exactly 3 open ports: 80, 443, and SSH (22222).
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
+# Rule: Exactly 3 open ports: HTTP, HTTPS, and SSH (configurable).
 #       Docker bridge forwarding preserved (ip_forward=1, DOCKER-USER isolation).
 # ==============================================================================
 
@@ -20,14 +20,24 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 configure_target_firewall() {
-    local target_ssh_port="${TARGET_SSH_PORT:-22222}"
+    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+    local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT:-80}}"
+    local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}"
+    local vm_port="${VM_PORT:-${DEFAULT_VM_PORT:-8428}}"
+    local exporter_port="${NODE_EXPORTER_PORT:-${DEFAULT_NODE_EXPORTER_PORT:-9100}}"
+    local std_ssh_port="${DEFAULT_SSH_PORT:-22}"
 
-    log_step "Configuring Standalone 3-Port Perimeter Firewall on ${TARGET_HOST} (Ports: 80, 443, ${target_ssh_port})"
+    log_step "Configuring Standalone 3-Port Perimeter Firewall on ${TARGET_HOST} (Ports: ${http_port}, ${https_port}, ${target_ssh_port})"
 
     local fw_script="
 set -Eeuo pipefail
 
 SSH_PORT_NUM='${target_ssh_port}'
+HTTP_PORT_NUM='${http_port}'
+HTTPS_PORT_NUM='${https_port}'
+VM_PORT_NUM='${vm_port}'
+EXPORTER_PORT_NUM='${exporter_port}'
+STD_SSH_PORT_NUM='${std_ssh_port}'
 
 # 1. Enable packet forwarding for Docker container networking
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
@@ -58,21 +68,21 @@ iptables -A INPUT -i lo -j ACCEPT
 # 3.2 Allow established & related
 iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
-# 3.3 Allow SSH port (and temporary transition fallback port 22)
-iptables -A INPUT -p tcp --dport "\$SSH_PORT_NUM" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
-if [ "\$SSH_PORT_NUM" != "22" ]; then
-    iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null || true
+# 3.3 Allow SSH port (and temporary transition fallback port)
+iptables -A INPUT -p tcp --dport \"\$SSH_PORT_NUM\" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+if [ \"\$SSH_PORT_NUM\" != \"\$STD_SSH_PORT_NUM\" ]; then
+    iptables -A INPUT -p tcp --dport \"\$STD_SSH_PORT_NUM\" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null || true
 fi
 
-# 3.4 Allow Port 80 (TCP for HTTP / Certbot ACME)
-iptables -A INPUT -p tcp --dport 80 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+# 3.4 Allow HTTP Port (TCP for HTTP / Certbot ACME)
+iptables -A INPUT -p tcp --dport \"\$HTTP_PORT_NUM\" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
 
-# 3.5 Allow Port 443 (TCP & UDP for HTTPS & HTTP/3 QUIC)
-iptables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
-iptables -A INPUT -p udp --dport 443 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+# 3.5 Allow HTTPS Port (TCP & UDP for HTTPS & HTTP/3 QUIC)
+iptables -A INPUT -p tcp --dport \"\$HTTPS_PORT_NUM\" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+iptables -A INPUT -p udp --dport \"\$HTTPS_PORT_NUM\" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
 
 # 3.6 Explicitly drop internal monitoring ports on external interfaces
-for p in 8428 9100; do
+for p in \"\$VM_PORT_NUM\" \"\$EXPORTER_PORT_NUM\"; do
     iptables -A INPUT ! -i lo -p tcp --dport \"\$p\" -j DROP 2>/dev/null || true
 done
 
@@ -97,10 +107,10 @@ iptables -A DOCKER-USER -s 172.16.0.0/12 -j ACCEPT
 iptables -A DOCKER-USER -s 10.0.0.0/8 -j ACCEPT
 iptables -A DOCKER-USER -s 192.168.0.0/16 -j ACCEPT
 
-# 4.4 Allow external inbound traffic to published web proxy ports 80 & 443
-iptables -A DOCKER-USER -p tcp --dport 80 -j ACCEPT
-iptables -A DOCKER-USER -p tcp --dport 443 -j ACCEPT
-iptables -A DOCKER-USER -p udp --dport 443 -j ACCEPT
+# 4.4 Allow external inbound traffic to published web proxy ports
+iptables -A DOCKER-USER -p tcp --dport \"\$HTTP_PORT_NUM\" -j ACCEPT
+iptables -A DOCKER-USER -p tcp --dport \"\$HTTPS_PORT_NUM\" -j ACCEPT
+iptables -A DOCKER-USER -p udp --dport \"\$HTTPS_PORT_NUM\" -j ACCEPT
 
 # 4.5 Drop all other external attempts to directly access published container ports (e.g. 5432, 6543)
 iptables -A DOCKER-USER -j DROP
@@ -149,16 +159,17 @@ fi
     log_success "Standalone 3-port perimeter firewall and DOCKER-USER isolation active on ${TARGET_HOST}."
 }
 
-# Safely close old SSH port 22 after verified migration
+# Safely close old SSH port after verified migration
 close_old_ssh_port() {
-    local target_ssh_port="${TARGET_SSH_PORT:-22222}"
-    if [[ "$target_ssh_port" != "22" ]]; then
+    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+    local std_ssh_port="${DEFAULT_SSH_PORT:-22}"
+    if [[ "$target_ssh_port" != "$std_ssh_port" ]]; then
         local drop_cmd="
-if iptables -C INPUT -p tcp --dport 22 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null; then
-    iptables -D INPUT -p tcp --dport 22 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
+if iptables -C INPUT -p tcp --dport ${std_ssh_port} -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null; then
+    iptables -D INPUT -p tcp --dport ${std_ssh_port} -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
 fi
-if ! iptables -C INPUT -p tcp --dport 22 -j DROP 2>/dev/null; then
-    iptables -A INPUT -p tcp --dport 22 -j DROP
+if ! iptables -C INPUT -p tcp --dport ${std_ssh_port} -j DROP 2>/dev/null; then
+    iptables -A INPUT -p tcp --dport ${std_ssh_port} -j DROP
 fi
 if command -v iptables-save >/dev/null 2>&1; then
     iptables-save | grep -Ev \

@@ -52,6 +52,8 @@ source "${PROJECT_ROOT}/lib/monitoring_sec.sh"
 source "${PROJECT_ROOT}/lib/telegram_sec.sh"
 # shellcheck source=lib/harden.sh
 source "${PROJECT_ROOT}/lib/harden.sh"
+# shellcheck source=lib/preflight.sh
+source "${PROJECT_ROOT}/lib/preflight.sh"
 
 readonly VERSION="1.1.0"
 
@@ -74,7 +76,7 @@ Global Options:
   -v, --version                Show version information and exit
 
 Deployment & Lifecycle Commands:
-  harden                       Harden target host (standalone firewall, port 22222, access user, VM)
+  harden                       Harden target host (standalone firewall, custom SSH port, access user, VM)
   setup [options]              Bootstrap target host, sync files, and start stack
                                Flags: --harden, --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
                                       --update-images, --skip-image-cache, --force-renewal
@@ -107,6 +109,7 @@ Configuration & Inspection:
   studio-credentials           Print Supabase Studio URL, username, and password
 
 Verification & Helpers:
+  check-urls                   Check accessibility of external upstream mirrors & APIs
   check-connection             Test SSH connectivity to the target host
   verify                       Run end-to-end service health checks
   security-check               Inspect security hardening and active ports
@@ -309,6 +312,9 @@ case "$COMMAND" in
         ;;
     export-dev-ca)
         export_dev_ca "$@"
+        ;;
+    check-urls)
+        preflight_check_urls "$@"
         ;;
     check-connection)
         log_step "Testing connection to ${TARGET_USER}@${TARGET_HOST} (Environment: ${TARGET_ENV})"

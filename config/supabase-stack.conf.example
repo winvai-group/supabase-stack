@@ -145,7 +145,14 @@ DEV_PASS="dev_password_placeholder" # Password for SSH login (used if AUTH_METHO
 DEV_SSH_KEY=""                      # Path to private key e.g. "~/.ssh/id_ed25519" (or empty)
 DEV_JUMP_HOST=""                    # Optional jump host: "user@host:port" (or empty for direct access)
 DEV_JUMP_PASS=""                    # Password for jump host (if required)
-DEV_DOMAIN="dev.supabase.local"     # Local domain name for dev Studio & API
+# Local domain name for dev Studio & API
+# Examples of popular local development domain naming conventions:
+#   - "dev.supabase.local"       (Standard mDNS / local resolution)
+#   - "supabase.internal"         (Internal team network / corporate LAN)
+#   - "dev.mycompany.lan"         (Enterprise local DNS)
+#   - "local.dev"                 (Short local development domain)
+#   - "dev.localhost"             (Direct browser localhost-compatible alias)
+DEV_DOMAIN="dev.supabase.local"
 DEV_SSL_MODE="self-signed"          # Options: "self-signed" (creates X.509 SAN certificate) | "letsencrypt"
 DEV_CERTBOT_EMAIL="admin@dev.local" # Contact email for certificate generation
 DEV_SUDO_PASS="dev_password_placeholder" # Password for 'sudo -S' (leave empty if USER is "root" or passwordless)

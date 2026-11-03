@@ -1,6 +1,6 @@
 # Walkthrough: Supabase Stack Self-Hosting Deployment Service
 
-The **Supabase Stack** self-hosting deployment service has been built, tested, enhanced, and validated across freshly reset environments. The service provides automated provisioning and lifecycle management across local development (VMware Ubuntu 26.04), cloud staging (VPS Ubuntu 24.04), and production cloud environments while keeping upstream vendor sources 100% immutable.
+The **Supabase Stack** self-hosting deployment service has been built, tested, enhanced, and validated across freshly reset environments. The service provides automated provisioning and lifecycle management across local development (virtualized or bare-metal Linux), cloud staging (VPS Linux), and production cloud environments while keeping upstream vendor sources 100% immutable.
 
 ---
 
@@ -177,7 +177,7 @@ $ ./supabase-stack.sh -e dev --studio-credentials
 ================================================================================
 Environment:    dev
 Target Host:    <DEV_HOST_IP> (Port: 443 / HTTPS)
-Studio URL:     https://dev.supabase.local/
+Studio URL:     https://<DEV_DOMAIN>/
 Direct IP URL:  https://<DEV_HOST_IP>/ (Subject to SAN certificate)
 Username:       supabase
 Password:       <STUDIO_PASSWORD>

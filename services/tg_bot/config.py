@@ -72,7 +72,7 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "host": os.environ.get("DEV_HOST", CONFIG.get("DEV_HOST", "")).strip(),
         "port": os.environ.get("DEV_PORT", CONFIG.get("DEV_PORT", DEFAULT_PORT)).strip(),
         "user": os.environ.get("DEV_USER", CONFIG.get("DEV_USER", "")).strip(),
-        "domain": os.environ.get("DEV_DOMAIN", CONFIG.get("DEV_DOMAIN", "dev.supabase.local")).strip(),
+        "domain": os.environ.get("DEV_DOMAIN", CONFIG.get("DEV_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("DEV_AUTH_METHOD", CONFIG.get("DEV_AUTH_METHOD", "password")).strip(),
         "pass": os.environ.get("DEV_PASS", CONFIG.get("DEV_PASS", "")).strip(),
         "ssh_key": os.environ.get("DEV_SSH_KEY", CONFIG.get("DEV_SSH_KEY", "")).strip(),

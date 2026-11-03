@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# lib/sshd_sec.sh - SSH daemon hardening & port migration (Port 22222)
-# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
-# Rule: Migrate SSH to port 22222, disable password auth, disable root login (PermitRootLogin no).
+# lib/sshd_sec.sh - SSH daemon hardening & port migration
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
+# Rule: Migrate SSH to target port, disable password auth, disable root login.
 # ==============================================================================
 
 # Include guard
@@ -19,7 +19,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 configure_target_sshd() {
-    local target_ssh_port="${TARGET_SSH_PORT:-22222}"
+    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
     local access_user="${1:-$TARGET_USER}"
 
     log_step "Hardening SSH daemon on ${TARGET_HOST} (Port: ${target_ssh_port}, User: ${access_user}, Root Login: disabled)"
@@ -92,7 +92,7 @@ fi
 if [ -f \"\$dropin_file\" ] && grep -q \"Port \${SSH_PORT_NUM}\" \"\$dropin_file\" && ss -tln | grep -qE \":\${SSH_PORT_NUM}\b\"; then
     echo \"SSH daemon is already active on port \${SSH_PORT_NUM}.\"
 else
-    # On systems with ssh.socket (Ubuntu 24.04+), configure socket activation override to target port
+    # On systems with ssh.socket (systemd socket activation), configure socket activation override to target port
     if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.socket'; then
         systemctl unmask ssh.socket 2>/dev/null || true
         mkdir -p /etc/systemd/system/ssh.socket.d
@@ -122,7 +122,7 @@ fi
 
 # Verify connectivity on target port
 verify_ssh_migrated_connection() {
-    local target_ssh_port="${TARGET_SSH_PORT:-22222}"
+    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
     local access_user="${1:-$TARGET_USER}"
 
     log_step "Verifying SSH connectivity on port ${target_ssh_port} for user ${access_user}@${TARGET_HOST}..."

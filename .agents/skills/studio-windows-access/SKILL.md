@@ -23,7 +23,7 @@ Use this skill when configuring a Windows 11 developer machine to access the loc
 
    Automate hosts configuration using the included PowerShell module in an elevated PowerShell session:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Action Add -IP "<DEV_HOST_IP>" -Hostname "dev.supabase.local"
+   powershell -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Action Add -IP "<DEV_HOST_IP>" -Hostname "<DEV_DOMAIN>"
    ```
 
 3. **Install Dev CA Certificate in Windows**:
@@ -39,6 +39,6 @@ Use this skill when configuring a Windows 11 developer machine to access the loc
 4. **Verify Browser Access**:
    Open a browser on Windows 11 and navigate to:
    ```text
-   https://dev.supabase.local/
+   https://<DEV_DOMAIN>/
    ```
    Verify that the connection shows a valid, trusted SSL padlock without security warnings.

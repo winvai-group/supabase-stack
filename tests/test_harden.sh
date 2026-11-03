@@ -42,8 +42,8 @@ else
     exit 1
 fi
 
-# 2. Test SSH Daemon Port 22222 Configuration
-echo -n "Test 2: SSH Port 22222 migration configuration... "
+# 2. Test SSH Daemon Custom Port Migration Configuration
+echo -n "Test 2: SSH custom port migration configuration... "
 if grep -qF 'Port \${SSH_PORT_NUM}' "${PROJECT_ROOT}/lib/sshd_sec.sh" && \
    grep -q "PasswordAuthentication no" "${PROJECT_ROOT}/lib/sshd_sec.sh" && \
    grep -q "PubkeyAuthentication yes" "${PROJECT_ROOT}/lib/sshd_sec.sh"; then
@@ -55,9 +55,9 @@ fi
 
 # 3. Test Standalone 3-Port Perimeter Firewall Rules
 echo -n "Test 3: Standalone 3-port perimeter & DOCKER-USER isolation... "
-if grep -q "iptables -A INPUT -p tcp --dport 80" "${PROJECT_ROOT}/lib/firewall_sec.sh" && \
-   grep -q "iptables -A INPUT -p tcp --dport 443" "${PROJECT_ROOT}/lib/firewall_sec.sh" && \
-   grep -q "iptables -A INPUT -p tcp --dport .*SSH_PORT_NUM" "${PROJECT_ROOT}/lib/firewall_sec.sh" && \
+if grep -q 'iptables -A INPUT -p tcp --dport .*HTTP_PORT_NUM' "${PROJECT_ROOT}/lib/firewall_sec.sh" && \
+   grep -q 'iptables -A INPUT -p tcp --dport .*HTTPS_PORT_NUM' "${PROJECT_ROOT}/lib/firewall_sec.sh" && \
+   grep -q 'iptables -A INPUT -p tcp --dport .*SSH_PORT_NUM' "${PROJECT_ROOT}/lib/firewall_sec.sh" && \
    grep -q "iptables -A DOCKER-USER -j DROP" "${PROJECT_ROOT}/lib/firewall_sec.sh" && \
    grep -q "net.ipv4.ip_forward=1" "${PROJECT_ROOT}/lib/firewall_sec.sh"; then
     echo "PASS"
@@ -68,8 +68,8 @@ fi
 
 # 4. Test VictoriaMetrics & Exporter Configuration
 echo -n "Test 4: VictoriaMetrics monitoring configuration... "
-if grep -q -- "-httpListenAddr=127.0.0.1:8428" "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
-   grep -q -- "--web.listen-address=127.0.0.1:9100" "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
+if grep -qF -- '-httpListenAddr=127.0.0.1:\${VM_PORT_NUM}' "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
+   grep -qF -- '--web.listen-address=127.0.0.1:\${EXPORTER_PORT_NUM}' "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
    grep -q "supabase-exporter.timer" "${PROJECT_ROOT}/lib/monitoring_sec.sh"; then
     echo "PASS"
 else

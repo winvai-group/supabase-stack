@@ -1,7 +1,7 @@
 # Implementation Plan: Supabase Stack Self-Hosting Deployment Service
 
 ## Goal Description
-Build a production-grade, modular deployment and management service for self-hosting Supabase across **Dev** (local VMware Ubuntu 26.04), **Stage** (VPS Ubuntu 24.04), and **Prod** (cloud VPS).
+Build a production-grade, modular deployment and management service for self-hosting Supabase across **Dev** (local virtualized Linux machine), **Stage** (VPS Linux), and **Prod** (cloud VPS).
 
 The service will:
 1. Preserve upstream files in `supabase-master/docker/*` completely untouched, wrapping their native scripts (`run.sh`, `setup.sh`, `reset.sh`, `update.sh`, `utils/*`).
@@ -22,7 +22,7 @@ The service will:
 
 > [!NOTE]
 > All key parameters are centrally loaded from `config/supabase-stack.conf`:
-> 1. **Dev Domain**: `dev.supabase.local` (with hosts helper for client `/etc/hosts` mapping).
+> 1. **Dev Domain**: Configured via `DEV_DOMAIN` in `config/supabase-stack.conf`.
 > 2. **Installation Directory**: `/opt/supabase-project` on target systems (official recommended directory structure).
 > 3. **Jump Host for VPS Routing**: Configured via `STAGE_JUMP_HOST` (with optional password via `SSH_ASKPASS` proxy).
 > 4. **VMware Dev Host**: Configured via `DEV_HOST`, `DEV_USER`, and `DEV_PASS`.
@@ -143,7 +143,7 @@ flowchart TD
    ```
 
 ### Manual Verification
-- Access Supabase Studio over HTTPS in the browser (`https://dev.supabase.local` and `https://<STAGE_DOMAIN>`).
+- Access Supabase Studio over HTTPS in the browser (`https://<DEV_DOMAIN>` and `https://<STAGE_DOMAIN>`).
 - Confirm Studio operates without superuser access (create a test table and verify ownership is `postgres`).
 - Verify Logs Explorer displays live ingestion from Vector and Logflare.
 - Trigger a test auth signup and inspect the custom HTML email received via Google SMTP.

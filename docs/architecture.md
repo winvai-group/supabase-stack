@@ -97,7 +97,7 @@ POSTGRES_PASSWORD=**************** [MASKED]
 
 ### 4.1 Development (`dev`)
 - **Host**: Local virtual machine or workstation (`DEV_HOST` in `config/supabase-stack.conf`).
-- **Domain**: `dev.supabase.local` / `dev.localhost`.
+- **Domain**: Configured via `DEV_DOMAIN` in `config/supabase-stack.conf` (e.g. `<DEV_DOMAIN>`) / `dev.localhost`.
 - **TLS Mode**: Custom X.509 Root CA and SAN leaf certificates covering target IP, hostname, and domains.
 - **Windows 11 Integration**: PowerShell hosts file updater (`Manage-HostsFile.ps1`) and Dev Root CA export (`export-dev-ca`).
 

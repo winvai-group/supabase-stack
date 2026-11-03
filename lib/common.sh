@@ -11,6 +11,12 @@ if [[ -n "${_SUPA_COMMON_SH_LOADED:-}" ]]; then
 fi
 _SUPA_COMMON_SH_LOADED=1
 
+COMMON_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${COMMON_LIB_DIR}/constants.sh" ]]; then
+    # shellcheck source=lib/constants.sh
+    source "${COMMON_LIB_DIR}/constants.sh"
+fi
+
 # ANSI color codes
 readonly COLOR_RESET="\033[0m"
 readonly COLOR_BOLD="\033[1m"

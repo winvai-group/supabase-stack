@@ -35,7 +35,7 @@ resolve_env() {
     case "$env" in
         dev)
             TARGET_HOST="${DEV_HOST:-}"
-            TARGET_PORT="${DEV_PORT:-22}"
+            TARGET_PORT="${DEV_PORT:-${DEFAULT_SSH_PORT:-22}}"
             TARGET_USER="${DEV_USER:-}"
             TARGET_AUTH_METHOD="${DEV_AUTH_METHOD:-password}"
             TARGET_PASS="${DEV_PASS:-}"
@@ -55,7 +55,7 @@ resolve_env() {
             ;;
         stage)
             TARGET_HOST="${STAGE_HOST:-}"
-            TARGET_PORT="${STAGE_PORT:-22}"
+            TARGET_PORT="${STAGE_PORT:-${DEFAULT_SSH_PORT:-22}}"
             TARGET_USER="${STAGE_USER:-}"
             TARGET_AUTH_METHOD="${STAGE_AUTH_METHOD:-key}"
             TARGET_PASS="${STAGE_PASS:-}"
@@ -75,7 +75,7 @@ resolve_env() {
             ;;
         prod)
             TARGET_HOST="${PROD_HOST:-}"
-            TARGET_PORT="${PROD_PORT:-22}"
+            TARGET_PORT="${PROD_PORT:-${DEFAULT_SSH_PORT:-22}}"
             TARGET_USER="${PROD_USER:-}"
             TARGET_AUTH_METHOD="${PROD_AUTH_METHOD:-key}"
             TARGET_PASS="${PROD_PASS:-}"
@@ -107,22 +107,22 @@ resolve_env() {
 
     # Global security & hardening parameters
     TARGET_SERVER_PROFILE="${SERVER_PROFILE:-standalone}"
-    TARGET_SSH_PORT="${SSH_PORT:-22222}"
+    TARGET_SSH_PORT="${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
     TARGET_SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
 
     # Global monitoring parameters
     TARGET_MONITORING_ENGINE="${MONITORING_ENGINE:-victoriametrics}"
     TARGET_VM_RETENTION="${VICTORIAMETRICS_RETENTION:-1m}"
-    TARGET_VM_URL="${VICTORIA_METRICS_URL:-http://127.0.0.1:8428}"
+    TARGET_VM_URL="${VICTORIA_METRICS_URL:-http://127.0.0.1:${DEFAULT_VM_PORT:-8428}}"
 
     # Global Telegram Watchdog & Bot parameters
     TARGET_TG_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
     TARGET_TG_OWNER_ID="${TELEGRAM_OWNER_ID:-}"
-    TARGET_ALERT_CPU="${ALERT_CPU_THRESHOLD:-90.0}"
-    TARGET_ALERT_RAM="${ALERT_RAM_THRESHOLD:-90.0}"
-    TARGET_ALERT_DISK="${ALERT_DISK_THRESHOLD:-85.0}"
-    TARGET_ALERT_INTERVAL="${ALERT_CHECK_INTERVAL:-30}"
-    TARGET_ALERT_COOLDOWN="${ALERT_COOLDOWN_SEC:-900}"
+    TARGET_ALERT_CPU="${ALERT_CPU_THRESHOLD:-${DEFAULT_ALERT_CPU_THRESHOLD:-90.0}}"
+    TARGET_ALERT_RAM="${ALERT_RAM_THRESHOLD:-${DEFAULT_ALERT_RAM_THRESHOLD:-90.0}}"
+    TARGET_ALERT_DISK="${ALERT_DISK_THRESHOLD:-${DEFAULT_ALERT_DISK_THRESHOLD:-85.0}}"
+    TARGET_ALERT_INTERVAL="${ALERT_CHECK_INTERVAL:-${DEFAULT_ALERT_INTERVAL_SEC:-30}}"
+    TARGET_ALERT_COOLDOWN="${ALERT_COOLDOWN_SEC:-${DEFAULT_ALERT_COOLDOWN_SEC:-900}}"
 
     # Validate essential host settings
     if [[ -z "$TARGET_HOST" ]]; then

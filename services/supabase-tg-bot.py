@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 services/supabase-tg-bot.py - Multi-Host Interactive Telegram Bot for Supabase Stack
-Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Python 3.10+)
+Target: Linux (POSIX.1-2024 / Python 3.10+)
 Library: python-telegram-bot (v21+)
 Security: Strict Owner-Only Access (TELEGRAM_OWNER_ID), drops unauthorized messages.
 """

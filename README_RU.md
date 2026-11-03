@@ -1,6 +1,6 @@
 # Supabase Stack - Сервис развёртывания и управления Self-Hosted Supabase
 
-Готовый к промышленной эксплуатации модульный сервис для развёртывания и полного жизненного цикла Supabase на собственных серверах: локально на VMware (Ubuntu 26.04), в облачном VPS (Ubuntu 24.04), а также на Production-окружении.
+Готовый к промышленной эксплуатации модульный сервис для развёртывания и полного жизненного цикла Supabase на собственных серверах: локально (виртуальная или выделенная машина Linux), в облачном VPS, а также на Production-окружении.
 
 ---
 
@@ -33,7 +33,7 @@ Supabase Stack предоставляет автоматизированный �
 ### Сводка по окружениям
 | Окружение | Хост / Инфраструктура | Домен | SSL / TLS сертификат | Шлюз API |
 |:---|:---|:---|:---|:---|
-| **dev** | Локальная машина / VM | `dev.supabase.local` | Самоподписанный SAN (OpenSSL Local CA) | Envoy (8000) через Nginx (443) |
+| **dev** | Локальная машина / VM | Задаётся в `supabase-stack.conf` (напр. `<DEV_DOMAIN>`) | Самоподписанный SAN (OpenSSL Local CA) | Envoy (8000) через Nginx (443) |
 | **stage** | Облачный VPS (Staging) | Задается в `supabase-stack.conf` | Let's Encrypt (автоматический ACME HTTP-01) | Envoy (8000) через Nginx (443) |
 | **prod** | Облачный VPS (Production) | Задается в `supabase-stack.conf` | Let's Encrypt (автоматический ACME HTTP-01) | Envoy (8000) через Nginx (443) |
 
@@ -181,8 +181,10 @@ supabase-stack/
 
 ## 4. Поддерживаемые операционные системы
 
-- **Debian / Ubuntu**: Debian 11+, Ubuntu 22.04 LTS, Ubuntu 24.04 LTS, Ubuntu 26.04.
-- **RHEL / Fedora**: RHEL 8+, CentOS Stream 9, Rocky Linux 9, AlmaLinux 9, Fedora 39+.
+Любые современные дистрибутивы Linux с поддержкой systemd и Docker Engine:
+- **Debian / Ubuntu и производные**: Debian 11+, выпуски Ubuntu LTS и др.
+- **RHEL / Fedora и производные**: RHEL 8+, CentOS Stream, Rocky Linux, AlmaLinux, Fedora и др.
+- **Другие дистрибутивы**: любые системы, совместимые с Docker Engine и systemd.
 
 ### Зависимости локальной машины
 - `bash` (v4.4+)
@@ -221,7 +223,7 @@ DEV_PORT="22"
 DEV_USER="developer"
 DEV_AUTH_METHOD="password"
 DEV_PASS="<DEV_PASSWORD>"
-DEV_DOMAIN="dev.supabase.local"
+DEV_DOMAIN="<DEV_DOMAIN>"
 DEV_SSL_MODE="self-signed"
 
 # Stage (облачный VPS)
@@ -334,12 +336,12 @@ JWT_JWKS=**************** [MASKED]
 
 **Добавление / обновление сопоставления доменов (с автоматическим бэкапом):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames dev.supabase.local, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames <DEV_DOMAIN>, dev.localhost
 ```
 
 **Отмена / удаление сопоставления доменов (с автоматическим бэкапом):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames dev.supabase.local, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, dev.localhost
 ```
 
 **Восстановление файла hosts из последней резервной копии:**
@@ -349,12 +351,12 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Res
 
 *Быстрый однострочный вариант (без сохранения бэкапа):*
 ```powershell
-Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> dev.supabase.local dev.localhost"
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> <DEV_DOMAIN> dev.localhost"
 ```
 
 Проверьте сетевую связность по HTTPS:
 ```powershell
-Test-NetConnection -ComputerName dev.supabase.local -Port 443
+Test-NetConnection -ComputerName <DEV_DOMAIN> -Port 443
 ```
 
 ### Шаг 2: Установка Dev Root CA (устраняет предупреждения браузера)
@@ -371,7 +373,7 @@ Import-Certificate -FilePath ".\config\dev-root-ca.crt" -CertStoreLocation Cert:
 ### Шаг 3: Открытие Studio в браузере
 Перейдите по адресу:
 ```text
-https://dev.supabase.local/
+https://<DEV_DOMAIN>/
 ```
 *(Также доступно прямое открытие по IP-адресу: `https://<DEV_HOST_IP>/`)*
 
@@ -397,7 +399,7 @@ https://dev.supabase.local/
 ================================================================================
 Environment:    dev
 Target Host:    <DEV_HOST_IP> (Port: 443 / HTTPS)
-Studio URL:     https://dev.supabase.local/
+Studio URL:     https://<DEV_DOMAIN>/
 Direct IP URL:  https://<DEV_HOST_IP>/ (Subject to SAN certificate)
 Username:       supabase
 Password:       <GENERATED_STUDIO_PASSWORD>
@@ -464,7 +466,7 @@ aws configure set aws_access_key_id "<S3_PROTOCOL_ACCESS_KEY_ID>"
 aws configure set aws_secret_access_key "<S3_PROTOCOL_ACCESS_KEY_SECRET>"
 aws configure set default.region "stub"
 
-aws --endpoint-url https://dev.supabase.local/storage/v1/s3 s3 ls
+aws --endpoint-url https://<DEV_DOMAIN>/storage/v1/s3 s3 ls
 ```
 
 ---

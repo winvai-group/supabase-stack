@@ -63,7 +63,7 @@
      - SSH пользователь / порт: `DEV_USER` / `DEV_PORT`
      - Метод аутентификации: `DEV_AUTH_METHOD` (пароль `DEV_PASS` или SSH-ключ `DEV_SSH_KEY`)
      - Пароль sudo: `DEV_SUDO_PASS`
-     - Домен: `dev.supabase.local` / `dev.localhost` (или `DEV_DOMAIN`)
+     - Домен: Задаётся через `DEV_DOMAIN` (напр. `<DEV_DOMAIN>`) / `dev.localhost`
      - Режим SSL: Самоподписанный SAN-сертификат (`DEV_SSL_MODE`)
    - **Stage (облачный VPS)**:
      - Хост: задается в `STAGE_HOST`

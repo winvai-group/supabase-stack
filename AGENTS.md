@@ -59,7 +59,7 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 
 | Environment Profile | Target System | Domain & SSL Policy | Key Responsibilities |
 | :--- | :--- | :--- | :--- |
-| **`dev`** | VMware / Local Linux Machine | `dev.supabase.local` / `dev.localhost`<br/>Self-signed X.509 SAN certificate | Fast local iteration, Windows 11 browser integration, Dev CA export. |
+| **`dev`** | VMware / Local Linux Machine | `DEV_DOMAIN` (from config) / `dev.localhost`<br/>Self-signed X.509 SAN certificate | Fast local iteration, Windows 11 browser integration, Dev CA export. |
 | **`stage`** | Cloud Staging VPS | `STAGE_DOMAIN`<br/>Automated Let's Encrypt (`nginx-certbot`) | Pre-production testing, external reverse proxy, multi-host monitoring. |
 | **`prod`** | Cloud Production VPS | `PROD_DOMAIN`<br/>Automated Let's Encrypt | Mission-critical production services, HA, automated failover. |
 

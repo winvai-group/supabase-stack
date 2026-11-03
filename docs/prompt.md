@@ -63,7 +63,7 @@ Engineer, configure, and validate an automated, production-grade deployment serv
      - SSH User / Port: Configured via `DEV_USER` / `DEV_PORT`
      - SSH Auth: Password or SSH Key configured via `DEV_AUTH_METHOD`, `DEV_PASS`, `DEV_SSH_KEY`
      - Sudo Password: Configured via `DEV_SUDO_PASS`
-     - Domain: `dev.supabase.local` / `dev.localhost` (or `DEV_DOMAIN`)
+     - Domain: Configured via `DEV_DOMAIN` (e.g. `<DEV_DOMAIN>`) / `dev.localhost`
      - SSL Mode: Self-signed SAN certificate (`DEV_SSL_MODE`)
    - **Stage (Cloud VPS)**:
      - Target Host: Configured via `STAGE_HOST`

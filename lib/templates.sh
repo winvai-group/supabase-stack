@@ -25,10 +25,11 @@ deploy_email_templates() {
     local tmp_conf
     tmp_conf=$(mktemp /tmp/supa_tpl_conf_XXXXXX)
 
-    cat <<'EOF' > "$tmp_conf"
+    local templates_port="${DEFAULT_TEMPLATES_PORT:-8088}"
+    cat <<EOF > "$tmp_conf"
 # Custom Email Templates Internal HTTP Provider
 server {
-    listen 8088;
+    listen ${templates_port};
     server_name localhost nginx;
 
     location /email-templates/ {
@@ -43,7 +44,7 @@ EOF
     rm -f "$tmp_conf"
 
     # Configure GoTrue template URLs in remote .env
-    local base_url="http://nginx:8088/email-templates"
+    local base_url="http://nginx:${templates_port}/email-templates"
     local env_file="${INSTALL_DIR}/.env"
 
     local update_script="

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # lib/telegram_sec.sh - Host Watchdog & Multi-Host Telegram Bot integration
-# Target: Ubuntu 22.04 - 26.04 LTS (POSIX.1-2024 / Bash 5.1+)
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
 # Rule: Zero hardcoded tokens or owner IDs; loaded from configuration.
 # ==============================================================================
 
