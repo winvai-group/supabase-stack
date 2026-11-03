@@ -31,7 +31,7 @@ fi
 
 echo -n "Test 2: Verify Subject Alternative Names (SAN)... "
 cert_text=$(openssl x509 -in "${tmp_ssl_dir}/cert.pem" -noout -text)
-if echo "$cert_text" | grep -q "DNS:${TARGET_DOMAIN}" && echo "$cert_text" | grep -q "DNS:dev.localhost"; then
+if echo "$cert_text" | grep -q "DNS:${TARGET_DOMAIN}" && echo "$cert_text" | grep -q "DNS:${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"; then
     echo "PASS"
 else
     echo "FAIL (SAN extensions missing or incorrect)"

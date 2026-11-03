@@ -78,7 +78,7 @@ flowchart TD
 
 ### Component 1: Unified Configuration & Git Hygiene
 - **`config/supabase-stack.conf.example`** [NEW]: Comprehensive, clean configuration template with placeholders and clear documentation for all parameters (target hosts, users, ports, domains, SSL modes, SMTP, secrets, feature flags).
-- **`config/supabase-stack.conf`** [NEW]: Active configuration populated with values from `prompt.md` (ignored by Git).
+- **`config/supabase-stack.conf`** [NEW]: Active configuration populated with target environment specifications (ignored by Git).
 - **`.gitignore`** [NEW / MODIFY]: Ensure `config/*.conf` (except `*.example`), `.env*` (except `*.example`), keys, certs, and backup files are strictly excluded from version control.
 - **`.gitattributes`** [NEW]: Normalizes line endings (`eol=lf`).
 

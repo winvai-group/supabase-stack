@@ -20,7 +20,7 @@
     Target IPv4 or IPv6 address to associate with the hostnames (required for -Add).
 
 .PARAMETER HostNames
-    One or more domain names/hostnames to map or remove (e.g. dev.supabase.local, dev.localhost).
+    One or more domain names/hostnames to map or remove (e.g. <DEV_DOMAIN>, <DEV_LOCALHOST>).
 
 .PARAMETER HostsPath
     Path to the hosts file. Defaults to $env:SystemRoot\System32\drivers\etc\hosts.
@@ -36,11 +36,11 @@
     Switch to skip automatic DNS resolver cache flushing (Clear-DnsClientCache / ipconfig /flushdns).
 
 .EXAMPLE
-    .\Manage-HostsFile.ps1 -Add -IpAddress 192.0.2.10 -HostNames dev.supabase.local, dev.localhost
+    .\Manage-HostsFile.ps1 -Add -IpAddress <IP_ADDRESS> -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
     Adds or updates mapping with automated pre-modification backup.
 
 .EXAMPLE
-    .\Manage-HostsFile.ps1 -Remove -HostNames dev.supabase.local, dev.localhost
+    .\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
     Removes mappings for specified hostnames after creating a backup.
 
 .EXAMPLE

@@ -25,6 +25,8 @@ bash "${SCRIPT_DIR}/test_harden.sh"
 echo ""
 bash "${SCRIPT_DIR}/test_agents.sh"
 echo ""
+bash "${SCRIPT_DIR}/test_preflight.sh"
+echo ""
 bash "${SCRIPT_DIR}/test_ssh.sh"
 
 echo ""

@@ -64,13 +64,27 @@ except ValueError:
     logger.error("Invalid TELEGRAM_OWNER_ID: '%s'. Must be an integer.", OWNER_ID_RAW)
     OWNER_ID = 0
 
-DEFAULT_PORT = os.environ.get("SSH_PORT", CONFIG.get("SSH_PORT", "22")).strip()
+DEFAULT_SSH_PORT = os.environ.get("DEFAULT_SSH_PORT", CONFIG.get("DEFAULT_SSH_PORT", "22")).strip()
+DEFAULT_HARDENED_PORT = os.environ.get("DEFAULT_HARDENED_SSH_PORT", CONFIG.get("DEFAULT_HARDENED_SSH_PORT", "22222")).strip()
+DEFAULT_HTTP_PORT = os.environ.get("DEFAULT_HTTP_PORT", CONFIG.get("HTTP_PORT", "80")).strip()
+DEFAULT_HTTPS_PORT = os.environ.get("DEFAULT_HTTPS_PORT", CONFIG.get("HTTPS_PORT", "443")).strip()
+DEFAULT_VM_PORT = os.environ.get("DEFAULT_VM_PORT", CONFIG.get("VM_PORT", "8428")).strip()
+DEFAULT_LOOPBACK_IP = os.environ.get("DEFAULT_LOOPBACK_IP", "127.0.0.1").strip()
+DEFAULT_PORT = os.environ.get("SSH_PORT", CONFIG.get("SSH_PORT", DEFAULT_SSH_PORT)).strip()
+DEFAULT_FAIL2BAN_MAXRETRY = os.environ.get("FAIL2BAN_MAXRETRY", CONFIG.get("FAIL2BAN_MAXRETRY", "5")).strip()
+DEFAULT_FAIL2BAN_BANTIME = os.environ.get("FAIL2BAN_BANTIME", CONFIG.get("FAIL2BAN_BANTIME", "3600")).strip()
+
+DEFAULT_CONNECT_TIMEOUT_SEC = 5
+DEFAULT_PROBE_TIMEOUT_SEC = 8
+DEFAULT_SUBPROCESS_TIMEOUT_SEC = 10
 
 # Configured Environments Metadata
 ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     "dev": {
         "host": os.environ.get("DEV_HOST", CONFIG.get("DEV_HOST", "")).strip(),
-        "port": os.environ.get("DEV_PORT", CONFIG.get("DEV_PORT", DEFAULT_PORT)).strip(),
+        "ssh_default_port": os.environ.get("DEV_SSH_DEFAULT_PORT", CONFIG.get("DEV_SSH_DEFAULT_PORT", DEFAULT_SSH_PORT)).strip(),
+        "ssh_custom_port": os.environ.get("DEV_SSH_CUSTOM_PORT", CONFIG.get("DEV_SSH_CUSTOM_PORT", DEFAULT_HARDENED_PORT)).strip(),
+        "port": os.environ.get("DEV_PORT", CONFIG.get("DEV_PORT", CONFIG.get("DEV_SSH_DEFAULT_PORT", DEFAULT_PORT))).strip(),
         "user": os.environ.get("DEV_USER", CONFIG.get("DEV_USER", "")).strip(),
         "domain": os.environ.get("DEV_DOMAIN", CONFIG.get("DEV_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("DEV_AUTH_METHOD", CONFIG.get("DEV_AUTH_METHOD", "password")).strip(),
@@ -81,7 +95,9 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     },
     "stage": {
         "host": os.environ.get("STAGE_HOST", CONFIG.get("STAGE_HOST", "")).strip(),
-        "port": os.environ.get("STAGE_PORT", CONFIG.get("STAGE_PORT", DEFAULT_PORT)).strip(),
+        "ssh_default_port": os.environ.get("STAGE_SSH_DEFAULT_PORT", CONFIG.get("STAGE_SSH_DEFAULT_PORT", DEFAULT_SSH_PORT)).strip(),
+        "ssh_custom_port": os.environ.get("STAGE_SSH_CUSTOM_PORT", CONFIG.get("STAGE_SSH_CUSTOM_PORT", DEFAULT_HARDENED_PORT)).strip(),
+        "port": os.environ.get("STAGE_PORT", CONFIG.get("STAGE_PORT", CONFIG.get("STAGE_SSH_DEFAULT_PORT", DEFAULT_PORT))).strip(),
         "user": os.environ.get("STAGE_USER", CONFIG.get("STAGE_USER", "")).strip(),
         "domain": os.environ.get("STAGE_DOMAIN", CONFIG.get("STAGE_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("STAGE_AUTH_METHOD", CONFIG.get("STAGE_AUTH_METHOD", "key")).strip(),
@@ -92,7 +108,9 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     },
     "prod": {
         "host": os.environ.get("PROD_HOST", CONFIG.get("PROD_HOST", "")).strip(),
-        "port": os.environ.get("PROD_PORT", CONFIG.get("PROD_PORT", DEFAULT_PORT)).strip(),
+        "ssh_default_port": os.environ.get("PROD_SSH_DEFAULT_PORT", CONFIG.get("PROD_SSH_DEFAULT_PORT", DEFAULT_SSH_PORT)).strip(),
+        "ssh_custom_port": os.environ.get("PROD_SSH_CUSTOM_PORT", CONFIG.get("PROD_SSH_CUSTOM_PORT", DEFAULT_HARDENED_PORT)).strip(),
+        "port": os.environ.get("PROD_PORT", CONFIG.get("PROD_PORT", CONFIG.get("PROD_SSH_DEFAULT_PORT", DEFAULT_PORT))).strip(),
         "user": os.environ.get("PROD_USER", CONFIG.get("PROD_USER", "")).strip(),
         "domain": os.environ.get("PROD_DOMAIN", CONFIG.get("PROD_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("PROD_AUTH_METHOD", CONFIG.get("PROD_AUTH_METHOD", "key")).strip(),

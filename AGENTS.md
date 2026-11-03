@@ -91,7 +91,7 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 ## 4. Documentation & Linguistic Standards
 
 - **English Mandatory**: All code, shell scripts, Python services, PowerShell modules, commit messages, and primary documentation (`README.md`, `docs/*`, `.agents/*`) MUST be written in professional English.
-- **Russian Exclusively Permitted**: Russian is permitted ONLY in `README_RU.md`, `docs/prompt_ru.md`, and chat explanations to the user.
+- **Russian Exclusively Permitted**: Russian is permitted ONLY in `README_RU.md` and chat explanations to the user.
 - **Clickable File Links**: Always use clickable GitHub-style markdown file links with the `file://` scheme when referencing files and code symbols (e.g. [`bin/supabase-stack`](file:///home/antigravity/antigtavity-projects/supabase-stack/bin/supabase-stack)).
 
 ---

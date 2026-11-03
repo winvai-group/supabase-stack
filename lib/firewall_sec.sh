@@ -14,18 +14,28 @@ _SUPA_FIREWALL_SEC_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 configure_target_firewall() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
-    local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT:-80}}"
-    local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}"
-    local vm_port="${VM_PORT:-${DEFAULT_VM_PORT:-8428}}"
-    local exporter_port="${NODE_EXPORTER_PORT:-${DEFAULT_NODE_EXPORTER_PORT:-9100}}"
-    local std_ssh_port="${DEFAULT_SSH_PORT:-22}"
+    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
+    local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
+    local vm_port="${VM_PORT:-${DEFAULT_VM_PORT}}"
+    local exporter_port="${NODE_EXPORTER_PORT:-${DEFAULT_NODE_EXPORTER_PORT}}"
+    local std_ssh_port="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
+    local fail2ban_bantime="${DEFAULT_FAIL2BAN_BANTIME:-3600}"
+    local fail2ban_findtime="${DEFAULT_FAIL2BAN_FINDTIME:-600}"
+    local fail2ban_maxretry="${DEFAULT_FAIL2BAN_MAXRETRY:-5}"
+
+    local loopback_cidr="${DEFAULT_LOOPBACK_IP}/32"
+    local priv_cidr_class_b="172.16.0.0/12"
+    local priv_cidr_class_a="10.0.0.0/8"
+    local priv_cidr_class_c="192.168.0.0/16"
 
     log_step "Configuring Standalone 3-Port Perimeter Firewall on ${TARGET_HOST} (Ports: ${http_port}, ${https_port}, ${target_ssh_port})"
 
@@ -38,6 +48,14 @@ HTTPS_PORT_NUM='${https_port}'
 VM_PORT_NUM='${vm_port}'
 EXPORTER_PORT_NUM='${exporter_port}'
 STD_SSH_PORT_NUM='${std_ssh_port}'
+F2B_BANTIME='${fail2ban_bantime}'
+F2B_FINDTIME='${fail2ban_findtime}'
+F2B_MAXRETRY='${fail2ban_maxretry}'
+
+LOOPBACK_NET='${loopback_cidr}'
+PRIV_NET_B='${priv_cidr_class_b}'
+PRIV_NET_A='${priv_cidr_class_a}'
+PRIV_NET_C='${priv_cidr_class_c}'
 
 # 1. Enable packet forwarding for Docker container networking
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
@@ -102,17 +120,17 @@ fi
 iptables -A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
 # 4.3 Allow all inter-container and internal network traffic
-iptables -A DOCKER-USER -s 127.0.0.1/32 -j ACCEPT
-iptables -A DOCKER-USER -s 172.16.0.0/12 -j ACCEPT
-iptables -A DOCKER-USER -s 10.0.0.0/8 -j ACCEPT
-iptables -A DOCKER-USER -s 192.168.0.0/16 -j ACCEPT
+iptables -A DOCKER-USER -s \"\$LOOPBACK_NET\" -j ACCEPT
+iptables -A DOCKER-USER -s \"\$PRIV_NET_B\" -j ACCEPT
+iptables -A DOCKER-USER -s \"\$PRIV_NET_A\" -j ACCEPT
+iptables -A DOCKER-USER -s \"\$PRIV_NET_C\" -j ACCEPT
 
 # 4.4 Allow external inbound traffic to published web proxy ports
 iptables -A DOCKER-USER -p tcp --dport \"\$HTTP_PORT_NUM\" -j ACCEPT
 iptables -A DOCKER-USER -p tcp --dport \"\$HTTPS_PORT_NUM\" -j ACCEPT
 iptables -A DOCKER-USER -p udp --dport \"\$HTTPS_PORT_NUM\" -j ACCEPT
 
-# 4.5 Drop all other external attempts to directly access published container ports (e.g. 5432, 6543)
+# 4.5 Drop all other external attempts to directly access published container ports
 iptables -A DOCKER-USER -j DROP
 
 # 5. Setup Fail2ban protection for SSH port
@@ -124,11 +142,11 @@ fi
 if [ -d /etc/fail2ban ]; then
     cat << EOF > /etc/fail2ban/jail.local
 [DEFAULT]
-bantime  = 3600
-findtime = 600
-maxretry = 5
+bantime  = \${F2B_BANTIME}
+findtime = \${F2B_FINDTIME}
+maxretry = \${F2B_MAXRETRY}
 banaction = iptables-multiport
-ignoreip = 127.0.0.1/8 ::1 172.16.0.0/12 10.0.0.0/8 192.168.0.0/16
+ignoreip = \${LOOPBACK_NET} ::1 \${PRIV_NET_B} \${PRIV_NET_A} \${PRIV_NET_C}
 
 [sshd]
 enabled  = true
@@ -155,14 +173,14 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl enable netfilter-persistent >/dev/null 2>&1 || true
 fi
 "
-    remote_sudo "$fw_script" 45
+    remote_sudo "$fw_script" "${DEFAULT_CERT_RESTORE_TIMEOUT_SEC:-45}"
     log_success "Standalone 3-port perimeter firewall and DOCKER-USER isolation active on ${TARGET_HOST}."
 }
 
 # Safely close old SSH port after verified migration
 close_old_ssh_port() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
-    local std_ssh_port="${DEFAULT_SSH_PORT:-22}"
+    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local std_ssh_port="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
     if [[ "$target_ssh_port" != "$std_ssh_port" ]]; then
         local drop_cmd="
 if iptables -C INPUT -p tcp --dport ${std_ssh_port} -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT 2>/dev/null; then
@@ -180,7 +198,7 @@ if command -v iptables-save >/dev/null 2>&1; then
         > /etc/iptables/rules.v4 2>/dev/null || true
 fi
 "
-        remote_sudo "$drop_cmd" 15
-        log_info "Old SSH port 22 safely closed in perimeter firewall."
+        remote_sudo "$drop_cmd" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
+        log_info "Old default SSH port ${std_ssh_port} safely closed in perimeter firewall."
     fi
 }

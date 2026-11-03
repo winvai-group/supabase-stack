@@ -25,6 +25,7 @@ logger = logging.getLogger("supabase-watchdog")
 # Load environment configuration
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 OWNER_ID = os.environ.get("TELEGRAM_OWNER_ID", "").strip()
+TELEGRAM_API_URL = os.environ.get("TELEGRAM_API_URL", "https://api.telegram.org").rstrip("/")
 ENV_NAME = os.environ.get("ENVIRONMENT_NAME", "unknown").upper()
 SERVER_NAME = os.environ.get("SERVER_NAME", os.uname().nodename).strip()
 CPU_THRESHOLD = float(os.environ.get("ALERT_CPU_THRESHOLD", "90.0"))
@@ -32,6 +33,9 @@ RAM_THRESHOLD = float(os.environ.get("ALERT_RAM_THRESHOLD", "90.0"))
 DISK_THRESHOLD = float(os.environ.get("ALERT_DISK_THRESHOLD", "85.0"))
 CHECK_INTERVAL = int(os.environ.get("ALERT_CHECK_INTERVAL", "30"))
 COOLDOWN_SEC = int(os.environ.get("ALERT_COOLDOWN_SEC", "900"))
+
+DEFAULT_HTTP_TIMEOUT_SEC = 10
+HTTP_STATUS_OK = 200
 
 LAST_ALERT_TIMES = {"cpu": 0.0, "ram": 0.0, "disk": 0.0, "container": 0.0, "f2b": 0.0}
 KNOWN_BANNED_IPS = set()
@@ -43,7 +47,7 @@ def send_telegram_alert(text: str) -> bool:
         logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_OWNER_ID not configured; alert suppressed.")
         return False
 
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    url = f"{TELEGRAM_API_URL}/bot{BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": OWNER_ID,
         "text": text,
@@ -59,8 +63,8 @@ def send_telegram_alert(text: str) -> bool:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            if resp.status == 200:
+        with urllib.request.urlopen(req, timeout=DEFAULT_HTTP_TIMEOUT_SEC) as resp:
+            if resp.status == HTTP_STATUS_OK:
                 logger.info("Telegram alert sent successfully.")
                 return True
     except Exception as e:

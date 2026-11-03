@@ -138,7 +138,9 @@ SMTP_SENDER_NAME="Supabase Stack"
 # --- [ Environment: dev (Local VMware / Dev Machine) ] ------------------------
 # Combination Example: Non-root user with password, direct connection, self-signed SAN SSL
 DEV_HOST="192.0.2.10"
-DEV_PORT="22"                       # Standard port 22, or custom port (e.g. 22222) if hardened
+DEV_SSH_DEFAULT_PORT="22"           # Default SSH port (initial access before hardening)
+DEV_SSH_CUSTOM_PORT="22222"         # Custom SSH port (target hardened port to migrate to)
+DEV_PORT="22"                       # Active SSH port for stack operations (updated automatically after hardening)
 DEV_USER="developer"                # Standard interactive user or "root"
 DEV_AUTH_METHOD="password"          # Options: "password" | "key" | "both"
 DEV_PASS="dev_password_placeholder" # Password for SSH login (used if AUTH_METHOD is "password" or "both")
@@ -168,7 +170,9 @@ DEV_SMTP_SENDER_NAME=""
 # --- [ Environment: stage (Cloud Staging VPS) ] -------------------------------
 # Combination Example: Direct root access with password, standard port 22, Let's Encrypt SSL
 STAGE_HOST="198.51.100.25"          # Staging server IP address or FQDN
-STAGE_PORT="22"                     # Port 22 for clean servers, or custom port (e.g. 22222) if hardened
+STAGE_SSH_DEFAULT_PORT="22"         # Default SSH port (initial access before hardening)
+STAGE_SSH_CUSTOM_PORT="22222"       # Custom SSH port (target hardened port to migrate to)
+STAGE_PORT="22"                     # Active SSH port for stack operations (updated automatically after hardening)
 STAGE_USER="root"                   # Root user or standard user (e.g. "ubuntu", "stage-user")
 STAGE_AUTH_METHOD="password"        # Options: "password" | "key" | "both"
 STAGE_PASS="stage_password_placeholder" # Password for root login (or empty if key-only)
@@ -191,7 +195,9 @@ STAGE_SMTP_SENDER_NAME=""
 # --- [ Environment: prod (Production Cloud VPS) ] -----------------------------
 # Combination Example: Hardened SSH port, key-based auth via Jump Host, passwordless sudo
 PROD_HOST="203.0.113.50"            # Production server IP address or FQDN
-PROD_PORT="22222"                   # Hardened SSH port (or 22 for fresh servers)
+PROD_SSH_DEFAULT_PORT="22"          # Default SSH port (initial access before hardening)
+PROD_SSH_CUSTOM_PORT="22222"        # Custom SSH port (target hardened port to migrate to)
+PROD_PORT="22222"                   # Active SSH port for stack operations (updated automatically after hardening)
 PROD_USER="deployer"                # Non-root dedicated deployment user
 PROD_AUTH_METHOD="key"              # Options: "key" | "password" | "both"
 PROD_PASS=""                        # Empty for key-based authentication

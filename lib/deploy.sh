@@ -11,6 +11,8 @@ _SUPA_DEPLOY_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
@@ -63,8 +65,18 @@ prepare_target_host() {
 
     log_step "Preparing target host ${TARGET_USER}@${TARGET_HOST} (skip_deps=${skip_deps}, with_aws=${with_aws})"
 
+    local url_apt_repo="${URL_DOCKER_APT_REPO:-https://download.docker.com/linux}"
+    local url_rpm_repo="${URL_DOCKER_RPM_REPO:-https://download.docker.com/linux/centos/docker-ce.repo}"
+    local url_aws_cli="${URL_AWS_CLI_V2:-https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip}"
+    local dir_mode_std="${DIR_MODE_STD:-0755}"
+
     local prep_script="
 set -Eeuo pipefail
+
+URL_APT_REPO='${url_apt_repo}'
+URL_RPM_REPO='${url_rpm_repo}'
+URL_AWS_CLI='${url_aws_cli}'
+DIR_MODE='${dir_mode_std}'
 
 # Prioritize IPv4 to avoid broken IPv6 routes during image pulls
 if [ -f /etc/gai.conf ]; then
@@ -115,11 +127,11 @@ if [ '${skip_deps}' != '1' ]; then
 
             if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
                 echo 'Installing Docker Engine and Compose plugin...'
-                install -m 0755 -d /etc/apt/keyrings
-                curl -fsSL \"https://download.docker.com/linux/\${OS_ID}/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+                install -m \"\$DIR_MODE\" -d /etc/apt/keyrings
+                curl -fsSL \"\${URL_APT_REPO}/\${OS_ID}/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
                 chmod a+r /etc/apt/keyrings/docker.gpg
                 codename=\"\${OS_CODENAME:-\$(lsb_release -cs 2>/dev/null || echo stable)}\"
-                echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/\${OS_ID} \${codename} stable\" > /etc/apt/sources.list.d/docker.list
+                echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/\${OS_ID} \${codename} stable\" > /etc/apt/sources.list.d/docker.list
                 apt-get update -y
                 apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
             fi
@@ -128,7 +140,7 @@ if [ '${skip_deps}' != '1' ]; then
             dnf install -q -y git openssl jq ca-certificates curl dnf-plugins-core
             if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
                 echo 'Installing Docker Engine and Compose plugin (RHEL/CentOS)...'
-                dnf config-manager --add-repo 'https://download.docker.com/linux/centos/docker-ce.repo' 2>/dev/null || true
+                dnf config-manager --add-repo \"\${URL_RPM_REPO}\" 2>/dev/null || true
                 dnf install -q -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
             fi
             ;;
@@ -143,7 +155,7 @@ fi
 if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
     echo 'Installing AWS CLI v2...'
     tmp_aws=\$(mktemp -d)
-    curl -fsSL 'https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip' -o \"\$tmp_aws/awscliv2.zip\"
+    curl -fsSL \"\${URL_AWS_CLI}\" -o \"\$tmp_aws/awscliv2.zip\"
     unzip -q \"\$tmp_aws/awscliv2.zip\" -d \"\$tmp_aws\"
     \"\$tmp_aws/aws/install\" || true
     rm -rf \"\$tmp_aws\"
@@ -153,7 +165,7 @@ fi
 systemctl enable --now docker
 usermod -aG docker '${TARGET_USER}' || true
 "
-    remote_sudo "$prep_script" 300
+    remote_sudo "$prep_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
     log_info "Target host prerequisites and Docker verified."
 }
 
@@ -166,14 +178,14 @@ sync_project_files() {
 
     # Transfer upstream files from local copy
     log_info "Transferring upstream Supabase docker files..."
-    remote_copy "${LOCAL_DOCKER_DIR}/." "${INSTALL_DIR}/" 120
+    remote_copy "${LOCAL_DOCKER_DIR}/." "${INSTALL_DIR}/" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
 
     # Transfer custom compose override
     log_info "Transferring custom compose overlays..."
-    remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" 60
+    remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
 
     # Ensure execution permissions on scripts
-    remote_exec "chmod +x '${INSTALL_DIR}'/*.sh '${INSTALL_DIR}'/utils/*.sh 2>/dev/null || true" 15
+    remote_exec "chmod +x '${INSTALL_DIR}'/*.sh '${INSTALL_DIR}'/utils/*.sh 2>/dev/null || true" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
 }
 
 # 3. Render target .env configuration with secret masking
@@ -263,7 +275,7 @@ if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-sec
         -e 's/^([A-Za-z0-9_]*(SECRET|KEY|PASSWORD|TOKEN|PASS|JWKS)[A-Za-z0-9_]*)=.+$/\1=**************** [MASKED]/'
 fi
 "
-    remote_exec "$env_config_script" 60
+    remote_exec "$env_config_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
 
     # Deploy templates and SSL
     deploy_email_templates
@@ -285,13 +297,13 @@ start_target_stack() {
             log_info "Loading container images from local cache to accelerate deployment..."
             load_image_cache || true
         else
-            remote_exec "cd '${INSTALL_DIR}' && docker compose pull" 1800
+            remote_exec "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
         fi
     else
-        remote_exec "cd '${INSTALL_DIR}' && docker compose pull" 1800
+        remote_exec "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
     fi
 
-    remote_exec "cd '${INSTALL_DIR}' && docker compose up -d --wait" 600
+    remote_exec "cd '${INSTALL_DIR}' && docker compose up -d --wait" "${DEFAULT_START_TIMEOUT_SEC:-600}"
 
     if [[ "$REMOVE_SUPERUSER" == "true" ]]; then
         enforce_remove_superuser
@@ -300,7 +312,7 @@ start_target_stack() {
     # Configure Studio MCP database credentials
     log_step "Configuring Studio MCP server database credentials"
     local mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
-    remote_exec "$mcp_role_cmd" 30
+    remote_exec "$mcp_role_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
     log_info "Studio MCP credentials configured."
 
     # Cache active certificates locally on stage/prod to prevent ACME rate limits

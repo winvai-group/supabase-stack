@@ -5,6 +5,8 @@
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
@@ -107,11 +109,11 @@ END $$;
 ${sql_script}
 SQL_EOF
 "
-    remote_exec "$exec_cmd" 30
+    remote_exec "$exec_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
 
     # Ensure supabase_read_only_user password matches POSTGRES_PASSWORD for Studio MCP
     local mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
-    remote_exec "$mcp_role_cmd" 30
+    remote_exec "$mcp_role_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
 
     log_info "Superuser permissions successfully removed from Studio; schema public reassigned to 'postgres'."
 }

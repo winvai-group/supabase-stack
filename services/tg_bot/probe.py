@@ -11,7 +11,14 @@ import time
 import shutil
 from typing import Any, Dict
 
-from tg_bot.config import ENVIRONMENTS, CONFIG
+from tg_bot.config import (
+    CONFIG,
+    DEFAULT_CONNECT_TIMEOUT_SEC,
+    DEFAULT_PORT,
+    DEFAULT_PROBE_TIMEOUT_SEC,
+    DEFAULT_SUBPROCESS_TIMEOUT_SEC,
+    ENVIRONMENTS,
+)
 
 logger = logging.getLogger("supabase-tg-bot")
 
@@ -99,8 +106,8 @@ def query_host_telemetry(env_name: str) -> Dict[str, Any]:
         return {"online": False, "reason": "Not configured"}
 
     host = env_info["host"]
-    port = env_info.get("port", CONFIG.get("SSH_PORT", "22"))
-    user = env_info.get("user", "root")
+    port = env_info.get("port", CONFIG.get("SSH_PORT", DEFAULT_PORT))
+    user = env_info.get("user") or "root"
     auth_method = env_info.get("auth_method", "key")
     password = env_info.get("pass", "")
     ssh_key = env_info.get("ssh_key", "")
@@ -110,7 +117,7 @@ def query_host_telemetry(env_name: str) -> Dict[str, Any]:
         "ssh",
         "-o", "StrictHostKeyChecking=no",
         "-o", "UserKnownHostsFile=/dev/null",
-        "-o", "ConnectTimeout=5",
+        "-o", f"ConnectTimeout={DEFAULT_CONNECT_TIMEOUT_SEC}",
         "-o", "LogLevel=ERROR",
         "-p", str(port),
     ]
@@ -122,7 +129,7 @@ def query_host_telemetry(env_name: str) -> Dict[str, Any]:
         ssh_cmd.extend(["-J", jump_host])
 
     target = f"{user}@{host}"
-    full_cmd = ["timeout", "8s"] + ssh_cmd + [target, PROBE_SCRIPT]
+    full_cmd = ["timeout", f"{DEFAULT_PROBE_TIMEOUT_SEC}s"] + ssh_cmd + [target, PROBE_SCRIPT]
     if password and shutil.which("sshpass"):
         full_cmd = ["sshpass", "-p", password] + full_cmd
 
@@ -131,7 +138,7 @@ def query_host_telemetry(env_name: str) -> Dict[str, Any]:
             full_cmd,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SEC,
         )
         if proc.returncode == 0 and proc.stdout.strip():
             # Extract last line as JSON

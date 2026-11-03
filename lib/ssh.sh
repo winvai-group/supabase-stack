@@ -60,13 +60,13 @@ _build_ssh_opts() {
         -o "StrictHostKeyChecking=no"
         -o "UserKnownHostsFile=/dev/null"
         -o "LogLevel=ERROR"
-        -o "ConnectTimeout=15"
-        -o "ServerAliveInterval=5"
-        -o "ServerAliveCountMax=3"
+        -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
+        -o "ServerAliveInterval=${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
+        -o "ServerAliveCountMax=${DEFAULT_SSHD_CLIENT_ALIVE_COUNT_MAX:-3}"
         -o "ControlMaster=auto"
         -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
-        -o "ControlPersist=60s"
-        -p "${TARGET_PORT:-22}"
+        -o "ControlPersist=${DEFAULT_HARDEN_TIMEOUT_SEC:-60}s"
+        -p "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
     )
 
     if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
@@ -109,7 +109,7 @@ remote_exec() {
 remote_copy() {
     local src="$1"
     local dest="$2"
-    local timeout_secs="${3:-30}"
+    local timeout_secs="${3:-${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}}"
 
     local helper_path=""
     if _needs_askpass; then
@@ -120,13 +120,13 @@ remote_copy() {
         -o "StrictHostKeyChecking=no"
         -o "UserKnownHostsFile=/dev/null"
         -o "LogLevel=ERROR"
-        -o "ConnectTimeout=15"
-        -o "ServerAliveInterval=5"
-        -o "ServerAliveCountMax=3"
+        -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
+        -o "ServerAliveInterval=${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
+        -o "ServerAliveCountMax=${DEFAULT_SSHD_CLIENT_ALIVE_COUNT_MAX:-3}"
         -o "ControlMaster=auto"
         -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
-        -o "ControlPersist=60s"
-        -P "${TARGET_PORT:-22}"
+        -o "ControlPersist=${DEFAULT_HARDEN_TIMEOUT_SEC:-60}s"
+        -P "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
     )
 
     if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
@@ -153,7 +153,7 @@ remote_copy() {
 remote_fetch() {
     local src="$1"
     local dest="$2"
-    local timeout_secs="${3:-60}"
+    local timeout_secs="${3:-${DEFAULT_HARDEN_TIMEOUT_SEC:-60}}"
 
     local helper_path=""
     if _needs_askpass; then
@@ -164,13 +164,13 @@ remote_fetch() {
         -o "StrictHostKeyChecking=no"
         -o "UserKnownHostsFile=/dev/null"
         -o "LogLevel=ERROR"
-        -o "ConnectTimeout=15"
-        -o "ServerAliveInterval=5"
-        -o "ServerAliveCountMax=3"
+        -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
+        -o "ServerAliveInterval=${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
+        -o "ServerAliveCountMax=${DEFAULT_SSHD_CLIENT_ALIVE_COUNT_MAX:-3}"
         -o "ControlMaster=auto"
         -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
-        -o "ControlPersist=60s"
-        -P "${TARGET_PORT:-22}"
+        -o "ControlPersist=${DEFAULT_HARDEN_TIMEOUT_SEC:-60}s"
+        -P "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
     )
 
     if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
@@ -196,7 +196,7 @@ remote_fetch() {
 # Stream stdin to remote command over SSH
 remote_stream_in() {
     local cmd="$1"
-    local timeout_secs="${2:-300}"
+    local timeout_secs="${2:-${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}}"
 
     local helper_path=""
     if _needs_askpass; then
@@ -221,7 +221,7 @@ remote_stream_in() {
 # Stream stdout from remote command over SSH
 remote_stream_out() {
     local cmd="$1"
-    local timeout_secs="${2:-300}"
+    local timeout_secs="${2:-${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}}"
 
     local helper_path=""
     if _needs_askpass; then

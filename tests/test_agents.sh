@@ -67,9 +67,9 @@ python3 -c "import json; json.load(open('${ROOT_DIR}/.agents/plugins/supabase-st
 echo "PASS"
 
 # 6. Verify docs structure
-echo -n "Test 6: Documentation catalog & moved prompts... "
-if [[ -f "${ROOT_DIR}/docs/prompt.md" && \
-      -f "${ROOT_DIR}/docs/prompt_ru.md" && \
+echo -n "Test 6: Documentation catalog & removed legacy prompts... "
+if [[ ! -f "${ROOT_DIR}/docs/prompt.md" && \
+      ! -f "${ROOT_DIR}/docs/prompt_ru.md" && \
       -f "${ROOT_DIR}/docs/architecture.md" && \
       -f "${ROOT_DIR}/docs/production-guide.md" && \
       -f "${ROOT_DIR}/docs/README.md" && \
@@ -77,7 +77,7 @@ if [[ -f "${ROOT_DIR}/docs/prompt.md" && \
       ! -f "${ROOT_DIR}/prompt_ru.md" ]]; then
     echo "PASS"
 else
-    echo "FAIL (Documentation files missing or root prompts not cleanly moved)"
+    echo "FAIL (Documentation files missing or deprecated prompt files still present)"
     exit 1
 fi
 

@@ -11,6 +11,8 @@ _SUPA_STUDIO_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
@@ -32,7 +34,7 @@ printf '%s|%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
 "
 
     local raw_output
-    if ! raw_output=$(remote_exec "$creds_script" 15); then
+    if ! raw_output=$(remote_exec "$creds_script" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"); then
         die "Failed to retrieve Studio credentials from ${TARGET_HOST}"
     fi
 
@@ -44,13 +46,16 @@ printf '%s|%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
         die "DASHBOARD_PASSWORD is empty in ${TARGET_HOST}:${INSTALL_DIR}/.env"
     fi
 
+    local localhost_alias="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
+    local https_port="${DEFAULT_HTTPS_PORT:-443}"
+
     cat <<EOF
 
 ================================================================================
                     Supabase Studio Access & Credentials
 ================================================================================
 Environment:    ${TARGET_ENV}
-Target Host:    ${TARGET_HOST} (Port: 443 / HTTPS)
+Target Host:    ${TARGET_HOST} (Port: ${https_port} / HTTPS)
 Studio URL:     https://${TARGET_DOMAIN}/
 EOF
 
@@ -68,9 +73,9 @@ Password:       ${pass}
 Connecting from Windows 11 Browser:
 1. Ensure host resolution in C:\\Windows\\System32\\drivers\\etc\\hosts:
    - Automated via PowerShell Script (Run as Administrator):
-     powershell.exe -ExecutionPolicy Bypass -File .\\scripts\\Manage-HostsFile.ps1 -Add -IpAddress ${TARGET_HOST} -HostNames ${TARGET_DOMAIN}, dev.localhost
+     powershell.exe -ExecutionPolicy Bypass -File .\\scripts\\Manage-HostsFile.ps1 -Add -IpAddress ${TARGET_HOST} -HostNames ${TARGET_DOMAIN}, ${localhost_alias}
    - Or quick fallback:
-     Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${TARGET_HOST} ${TARGET_DOMAIN} dev.localhost"
+     Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${TARGET_HOST} ${TARGET_DOMAIN} ${localhost_alias}"
 
 2. Navigate to: https://${TARGET_DOMAIN}/
 3. In the HTTP Basic Auth dialog, enter:
@@ -88,9 +93,9 @@ export_dev_ca() {
     local remote_ca="${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${TARGET_DOMAIN}/chain.pem"
     local local_dir
     local_dir="$(dirname "$target_file")"
-    ensure_dir "$local_dir" 0755
+    ensure_dir "$local_dir" "${DIR_MODE_STD:-0755}"
 
-    if remote_exec "[ -f '${remote_ca}' ]" 10; then
+    if remote_exec "[ -f '${remote_ca}' ]" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}"; then
         # Copy from remote host
         local helper_path=""
         if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
@@ -101,8 +106,8 @@ export_dev_ca() {
             -o "StrictHostKeyChecking=no"
             -o "UserKnownHostsFile=/dev/null"
             -o "LogLevel=ERROR"
-            -o "ConnectTimeout=15"
-            -P "${TARGET_PORT:-22}"
+            -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
+            -P "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
         )
         if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
             scp_opts+=(-i "${TARGET_SSH_KEY}")
@@ -113,9 +118,9 @@ export_dev_ca() {
 
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout 15s scp "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${remote_ca}" "$target_file" < /dev/null || true
+                timeout "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}s" scp "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${remote_ca}" "$target_file" < /dev/null || true
         else
-            timeout 15s scp -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${remote_ca}" "$target_file" < /dev/null || true
+            timeout "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}s" scp -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${remote_ca}" "$target_file" < /dev/null || true
         fi
         _cleanup_askpass_helper "$helper_path"
 

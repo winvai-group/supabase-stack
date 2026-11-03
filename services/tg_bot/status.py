@@ -10,7 +10,14 @@ from typing import Dict
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from tg_bot.config import ENVIRONMENTS, OWNER_ID, is_rate_limited
+from tg_bot.config import (
+    DEFAULT_HTTP_PORT,
+    DEFAULT_HTTPS_PORT,
+    DEFAULT_PORT,
+    ENVIRONMENTS,
+    OWNER_ID,
+    is_rate_limited,
+)
 from tg_bot.probe import query_host_telemetry
 from tg_bot.utils import DIVIDER, get_main_keyboard, make_progress_bar, safe_edit, safe_reply
 
@@ -78,7 +85,7 @@ def format_single_host_detail(env: str) -> str:
             f"{DIVIDER}\n"
             f"❌ *Status:* `Unreachable / Offline`\n"
             f"🌐 *Domain:* `{domain}`\n"
-            f"🔌 *Port:* `{info.get('port', '22')}`\n"
+            f"🔌 *Port:* `{info.get('port', DEFAULT_PORT)}`\n"
             f"{DIVIDER}"
         )
 
@@ -109,7 +116,7 @@ def format_single_host_detail(env: str) -> str:
         f"📊 *RAM:*  `{ram_bar}` `{ram_pct}%` (`{ram_used}G / {ram_total}G`)\n"
         f"💾 *Disk:* `{disk_bar}` `{disk_pct}%` (`{disk_used}G / {disk_total}G`)\n"
         f"{DIVIDER}\n"
-        f"🛡️ _Hardened Perimeter: 3 Ports (80, 443, {info.get('port', '22')})_"
+        f"🛡️ _Hardened Perimeter: 3 Ports ({DEFAULT_HTTP_PORT}, {DEFAULT_HTTPS_PORT}, {info.get('port', DEFAULT_PORT)})_"
     )
 
 

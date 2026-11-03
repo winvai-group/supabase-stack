@@ -14,6 +14,8 @@ _SUPA_HARDEN_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
@@ -71,7 +73,7 @@ APT::Periodic::Unattended-Upgrade \"1\";
 APT::Periodic::AutocleanInterval \"7\";
 EOF
 "
-    remote_sudo "$baseline_script" 120
+    remote_sudo "$baseline_script" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
     log_success "System security baseline and kernel tuning applied on ${TARGET_HOST}."
 }
 
@@ -113,24 +115,36 @@ harden_target_host() {
 
     # Phase 1: Test Initial Connectivity
     log_info "Phase 1: Testing initial connectivity to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT}..."
-    if ! remote_exec "uname -a" 10 >/dev/null 2>&1; then
-        # Try fallback to hardened port if already migrated
-        local hardened_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
-        if [[ "$TARGET_PORT" != "$hardened_port" ]]; then
-            log_info "Initial probe on port ${TARGET_PORT} failed. Checking if port ${hardened_port} is already active..."
+    if ! remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
+        local default_port="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
+        local custom_port="${TARGET_SSH_CUSTOM_PORT:-${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+
+        # Probe default port (first access to clean server)
+        if [[ "$TARGET_PORT" != "$default_port" ]]; then
+            log_info "Initial probe on port ${TARGET_PORT} failed. Checking default SSH port ${default_port}..."
             local old_port="$TARGET_PORT"
-            TARGET_PORT="$hardened_port"
-            if remote_exec "uname -a" 10 >/dev/null 2>&1; then
-                log_info "Host is already responding on port ${hardened_port}!"
+            TARGET_PORT="$default_port"
+            if remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
+                log_info "Host responded on default SSH port ${default_port}!"
             else
                 TARGET_PORT="$old_port"
-                die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT}. Verify network and credentials."
             fi
-        else
-            die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT}."
+        fi
+
+        # Probe custom port if already migrated
+        if [[ "$TARGET_PORT" != "$custom_port" ]] && ! remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
+            log_info "Probe on port ${TARGET_PORT} failed. Checking custom hardened port ${custom_port}..."
+            local old_port="$TARGET_PORT"
+            TARGET_PORT="$custom_port"
+            if remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
+                log_info "Host is already responding on custom hardened port ${custom_port}!"
+            else
+                TARGET_PORT="$old_port"
+                die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT} (checked ${default_port}, ${custom_port}). Verify network and credentials."
+            fi
         fi
     fi
-    log_success "Connection confirmed."
+    log_success "Connection confirmed on port ${TARGET_PORT}."
 
     # Phase 2: Security Baseline & Kernel Tuning
     prepare_system_security_baseline
@@ -145,7 +159,7 @@ harden_target_host() {
     # Phase 4: SSH Daemon Hardening & Port Migration
     configure_target_sshd "$access_user"
     if verify_ssh_migrated_connection "$access_user"; then
-        TARGET_PORT="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+        TARGET_PORT="${TARGET_SSH_CUSTOM_PORT:-${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
         TARGET_USER="$access_user"
         update_config_ssh_port "$env" "$TARGET_PORT"
     fi
@@ -159,15 +173,18 @@ harden_target_host() {
     # Phase 7: Autonomous Telegram Watchdog
     configure_target_telegram_watchdog
 
-    # Phase 8: Safely close old SSH port 22 once new port is verified
-    local target_ssh_port_configured="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+    # Phase 8: Safely close old SSH default port once custom port is verified
+    local target_ssh_port_configured="${TARGET_SSH_CUSTOM_PORT:-${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
     if [[ "$TARGET_PORT" == "$target_ssh_port_configured" ]]; then
         close_old_ssh_port
     fi
 
     # Phase 9: Final Verification & Audit
     log_step "Phase 9: Running final security audit on ${TARGET_HOST}..."
-    local audit_port_filter=":(80|443|${target_ssh_port_configured}|22)\b"
+    local default_ssh_port="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
+    local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
+    local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
+    local audit_port_filter=":(${http_port}|${https_port}|${target_ssh_port_configured}|${default_ssh_port})\b"
     local audit_script="
 set -Eeuo pipefail
 echo '--- Active Listening External Ports ---'
@@ -179,14 +196,14 @@ iptables -L INPUT -n | head -n 8
 echo '--- VictoriaMetrics Status ---'
 systemctl is-active victoria-metrics node_exporter supabase-exporter.timer supabase-watchdog || true
 "
-    remote_sudo "$audit_script" 30
+    remote_sudo "$audit_script" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
 
     log_success "=========================================================="
     log_success " Server [${env^^}] ${TARGET_HOST} successfully hardened!"
-    log_success " Perimeter: 3 Ports (${HTTP_PORT:-80}, ${HTTPS_PORT:-443}, ${TARGET_PORT})"
+    log_success " Perimeter: 3 Ports (${http_port}, ${https_port}, ${TARGET_PORT})"
     log_success " Direct Root Access: DISABLED"
     log_success " Access User: ${TARGET_USER} (SSH Keys Only)"
-    log_success " Monitoring: VictoriaMetrics (127.0.0.1:8428)"
+    log_success " Monitoring: VictoriaMetrics (${DEFAULT_LOOPBACK_IP}:${DEFAULT_VM_PORT})"
     log_success " Watchdog: Active (Autonomous Telegram Alerts)"
     log_success "=========================================================="
 }

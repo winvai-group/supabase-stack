@@ -74,4 +74,14 @@ else
     exit 1
 fi
 
+# 7. Test resolving default and custom SSH ports
+echo -n "Test 7: Resolve default and custom SSH ports... "
+resolve_env "dev"
+if [[ -n "${TARGET_SSH_DEFAULT_PORT:-}" && -n "${TARGET_SSH_CUSTOM_PORT:-}" ]]; then
+    echo "PASS (DEFAULT=$TARGET_SSH_DEFAULT_PORT, CUSTOM=$TARGET_SSH_CUSTOM_PORT)"
+else
+    echo "FAIL (TARGET_SSH_DEFAULT_PORT or TARGET_SSH_CUSTOM_PORT not resolved)"
+    exit 1
+fi
+
 echo "All configuration tests passed successfully!"

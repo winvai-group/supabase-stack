@@ -204,5 +204,3 @@ Password:       <STUDIO_PASSWORD>
 ## 3. Bilingual Documentation
 - Canonical English documentation: [`README.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README.md)
 - Complete Russian documentation with table of contents: [`README_RU.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README_RU.md)
-- Canonical English agent prompt: [`docs/prompt.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/prompt.md)
-- Russian agent prompt: [`docs/prompt_ru.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/prompt_ru.md)

@@ -10,6 +10,7 @@ set -Eeuo pipefail
 OUTPUT_DIR="/var/lib/node_exporter/textfile_collector"
 TEMP_FILE="${OUTPUT_DIR}/supabase.prom.$$.tmp"
 FINAL_FILE="${OUTPUT_DIR}/supabase.prom"
+DEFAULT_METRIC_FILE_MODE="0644"
 
 mkdir -p "$OUTPUT_DIR"
 
@@ -90,4 +91,4 @@ mkdir -p "$OUTPUT_DIR"
 } > "$TEMP_FILE"
 
 mv -f "$TEMP_FILE" "$FINAL_FILE"
-chmod 0644 "$FINAL_FILE" 2>/dev/null || true
+chmod "$DEFAULT_METRIC_FILE_MODE" "$FINAL_FILE" 2>/dev/null || true

@@ -5,6 +5,8 @@
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
@@ -72,6 +74,6 @@ GOTRUE_MAILER_SUBJECTS_INVITE=You have been invited
 GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE=Confirm your new email address
 ENV_APPEND
     "
-    remote_exec "$update_script" 15
+    remote_exec "$update_script" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
     log_info "Custom email templates deployed and GoTrue environment variables updated."
 }

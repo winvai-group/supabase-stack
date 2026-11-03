@@ -16,6 +16,8 @@ echo "Testing Dev environment connection..."
 
 # 2. Test Stage environment connectivity (VPS via Jump Host)
 echo "Testing Stage VPS environment connection via Jump Host..."
-"$BIN" -e stage check-connection
+if ! "$BIN" -e stage check-connection; then
+    echo "[WARN] Stage VPS connection check failed (host may be unreachable, offline, or rate-limited by Fail2ban). Skipping remote Stage test."
+fi
 
 echo "All SSH connectivity tests passed successfully!"

@@ -13,14 +13,22 @@ _SUPA_SSHD_SEC_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 configure_target_sshd() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
     local access_user="${1:-$TARGET_USER}"
+    local max_auth_tries="${DEFAULT_SSHD_MAX_AUTH_TRIES:-3}"
+    local login_grace_time="${DEFAULT_SSHD_LOGIN_GRACE_TIME:-30}"
+    local client_alive_interval="${DEFAULT_SSHD_CLIENT_ALIVE_INTERVAL:-300}"
+    local client_alive_count_max="${DEFAULT_SSHD_CLIENT_ALIVE_COUNT_MAX:-2}"
+    local file_mode_std="${FILE_MODE_STD:-0644}"
+    local socket_restart_delay="${DEFAULT_SOCKET_RESTART_DELAY_SEC:-1}"
 
     log_step "Hardening SSH daemon on ${TARGET_HOST} (Port: ${target_ssh_port}, User: ${access_user}, Root Login: disabled)"
 
@@ -33,7 +41,7 @@ else
 fi
 "
     local key_status
-    key_status="$(remote_sudo "$check_key_cmd" 15 || true)"
+    key_status="$(remote_sudo "$check_key_cmd" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true)"
     if echo "$key_status" | grep -q "LOCKOUT_PREVENTION_FAIL"; then
         die "Safety gate abort: User '${access_user}' does not have authorized SSH keys. Aborting to prevent lockout!"
     fi
@@ -42,13 +50,18 @@ fi
 set -Eeuo pipefail
 
 SSH_PORT_NUM='${target_ssh_port}'
+MAX_AUTH='${max_auth_tries}'
+LOGIN_GRACE='${login_grace_time}'
+ALIVE_INTERVAL='${client_alive_interval}'
+ALIVE_COUNT='${client_alive_count_max}'
+FILE_MODE='${file_mode_std}'
+DELAY_SEC='${socket_restart_delay}'
 
 # Ensure sshd drop-in directory exists
 mkdir -p /etc/ssh/sshd_config.d
 
 # Ensure /etc/ssh/sshd_config includes drop-ins
 if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/\*\.conf' /etc/ssh/sshd_config 2>/dev/null; then
-    # Prepend Include line to main config
     sed -i '1s|^|Include /etc/ssh/sshd_config.d/*.conf\n|' /etc/ssh/sshd_config
 fi
 
@@ -69,18 +82,18 @@ PermitRootLogin no
 PasswordAuthentication no
 PubkeyAuthentication yes
 KbdInteractiveAuthentication no
-MaxAuthTries 3
-LoginGraceTime 30
-ClientAliveInterval 300
-ClientAliveCountMax 2
+MaxAuthTries \${MAX_AUTH}
+LoginGraceTime \${LOGIN_GRACE}
+ClientAliveInterval \${ALIVE_INTERVAL}
+ClientAliveCountMax \${ALIVE_COUNT}
 X11Forwarding no
 EOF
-chmod 0644 \"\$tmp_dropin\"
+chmod \"\${FILE_MODE}\" \"\$tmp_dropin\"
 
 # Syntax check
 if sshd -t -f \"\$tmp_dropin\" >/dev/null 2>&1 || sshd -t >/dev/null 2>&1; then
     mv -f \"\$tmp_dropin\" \"\$dropin_file\"
-    chmod 0644 \"\$dropin_file\"
+    chmod \"\${FILE_MODE}\" \"\$dropin_file\"
     chown root:root \"\$dropin_file\"
 else
     rm -f \"\$tmp_dropin\"
@@ -99,7 +112,7 @@ else
         cat << EOF_SOCK > /etc/systemd/system/ssh.socket.d/listen.conf
 [Socket]
 ListenStream=
-ListenStream=${target_ssh_port}
+ListenStream=\${SSH_PORT_NUM}
 EOF_SOCK
         systemctl daemon-reload
         systemctl enable ssh.socket 2>/dev/null || true
@@ -108,22 +121,25 @@ EOF_SOCK
 
     systemctl daemon-reload
     if systemctl is-active --quiet ssh.service 2>/dev/null || systemctl is-enabled --quiet ssh.service 2>/dev/null; then
-        (sleep 1 && systemctl restart ssh.service) >/dev/null 2>&1 &
+        (sleep \"\$DELAY_SEC\" && systemctl restart ssh.service) >/dev/null 2>&1 &
     elif systemctl is-active --quiet sshd.service 2>/dev/null || systemctl is-enabled --quiet sshd.service 2>/dev/null; then
-        (sleep 1 && systemctl restart sshd.service) >/dev/null 2>&1 &
+        (sleep \"\$DELAY_SEC\" && systemctl restart sshd.service) >/dev/null 2>&1 &
     else
-        (sleep 1 && systemctl restart ssh) >/dev/null 2>&1 &
+        (sleep \"\$DELAY_SEC\" && systemctl restart ssh) >/dev/null 2>&1 &
     fi
 fi
 "
-    remote_sudo "$sshd_hardening_script" 30
+    remote_sudo "$sshd_hardening_script" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
     log_success "SSH daemon reconfigured on port ${target_ssh_port} with root login disabled."
 }
 
 # Verify connectivity on target port
 verify_ssh_migrated_connection() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
     local access_user="${1:-$TARGET_USER}"
+    local retries="${DEFAULT_RETRY_COUNT:-5}"
+    local retry_interval="${DEFAULT_RETRY_INTERVAL_SEC:-2}"
+    local probe_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
 
     log_step "Verifying SSH connectivity on port ${target_ssh_port} for user ${access_user}@${TARGET_HOST}..."
 
@@ -134,12 +150,12 @@ verify_ssh_migrated_connection() {
     TARGET_USER="$access_user"
 
     local probe_ok=0
-    for attempt in 1 2 3 4 5; do
-        if remote_exec "echo 'SSH_PORT_MIGRATION_SUCCESS'" 10 2>/dev/null | grep -q 'SSH_PORT_MIGRATION_SUCCESS'; then
+    for ((attempt=1; attempt<=retries; attempt++)); do
+        if remote_exec "echo 'SSH_PORT_MIGRATION_SUCCESS'" "$probe_timeout" 2>/dev/null | grep -q 'SSH_PORT_MIGRATION_SUCCESS'; then
             probe_ok=1
             break
         fi
-        sleep 2
+        sleep "$retry_interval"
     done
 
     # Restore originals

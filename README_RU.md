@@ -139,9 +139,7 @@ supabase-stack/
 │   ├── architecture.md           # Архитектура системы, топология и безопасность
 │   ├── production-guide.md       # Руководство по поддержанию уровня Production
 │   ├── plan.md                   # План реализации и декомпозиция этапов
-│   ├── walkthrough.md            # Отчет о тестировании и верификации
-│   ├── prompt.md                 # Каноническая спецификация промпта на английском
-│   └── prompt_ru.md              # Каноническая спецификация промпта на русском
+│   └── walkthrough.md            # Отчет о тестировании и верификации
 ├── overlays/
 │   └── docker-compose.custom.yml # Слой Compose для шаблонов писем и сертификатов Nginx
 ├── scripts/                      # Скрипты клиентской автоматизации и PowerShell
@@ -210,15 +208,17 @@ STACK_ENABLE_S3_PROTOCOL="true"
 STACK_REMOVE_SUPERUSER="true"
 
 # Настройки SMTP (Пример)
-SMTP_HOST="smtp.example.com"
+SMTP_HOST="<SMTP_HOST>"
 SMTP_PORT="587"
-SMTP_USER="smtp-user@example.com"
+SMTP_USER="<SMTP_USER>"
 SMTP_PASS="your_smtp_password"
-SMTP_ADMIN_EMAIL="admin@example.com"
+SMTP_ADMIN_EMAIL="<SMTP_ADMIN_EMAIL>"
 SMTP_SENDER_NAME="Supabase Stack"
 
 # Dev (локальная машина / VMware)
 DEV_HOST="<DEV_HOST_IP>"
+DEV_SSH_DEFAULT_PORT="22"
+DEV_SSH_CUSTOM_PORT="22222"
 DEV_PORT="22"
 DEV_USER="developer"
 DEV_AUTH_METHOD="password"
@@ -228,13 +228,15 @@ DEV_SSL_MODE="self-signed"
 
 # Stage (облачный VPS)
 STAGE_HOST="<STAGE_HOST_IP>"
+STAGE_SSH_DEFAULT_PORT="22"
+STAGE_SSH_CUSTOM_PORT="22222"
 STAGE_PORT="22"
 STAGE_USER="root"
 STAGE_AUTH_METHOD="password"
 STAGE_PASS="<STAGE_PASSWORD>"
 STAGE_SSH_KEY=""
 STAGE_JUMP_HOST=""
-STAGE_DOMAIN="stage.example.com"
+STAGE_DOMAIN="<STAGE_DOMAIN>"
 STAGE_SSL_MODE="letsencrypt"
 ```
 
@@ -336,12 +338,12 @@ JWT_JWKS=**************** [MASKED]
 
 **Добавление / обновление сопоставления доменов (с автоматическим бэкапом):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames <DEV_DOMAIN>, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
 ```
 
 **Отмена / удаление сопоставления доменов (с автоматическим бэкапом):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
 ```
 
 **Восстановление файла hosts из последней резервной копии:**
@@ -351,7 +353,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Res
 
 *Быстрый однострочный вариант (без сохранения бэкапа):*
 ```powershell
-Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> <DEV_DOMAIN> dev.localhost"
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> <DEV_DOMAIN> <DEV_LOCALHOST>"
 ```
 
 Проверьте сетевую связность по HTTPS:
@@ -547,5 +549,3 @@ Let's Encrypt имеет жёсткий лимит: не более 5 одина
 ## 17. Английская версия
 
 - Англоязычная документация: [README.md](README.md)
-- Канонический промпт агента (English): [prompt.md](prompt.md)
-- Промпт агента (Russian): [prompt_ru.md](prompt_ru.md)

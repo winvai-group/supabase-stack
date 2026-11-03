@@ -15,6 +15,8 @@ _SUPA_USERS_SEC_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
@@ -32,7 +34,7 @@ while IFS=: read -r username _ uid _ _ home shell; do
 done < /etc/passwd
 echo "${found_users}" | xargs
 '
-    remote_exec "$detect_cmd" 15
+    remote_exec "$detect_cmd" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
 }
 
 # Configure access user on target machine
@@ -145,7 +147,7 @@ else
     echo \"WARNING: No valid SSH public keys found to install for '\$TARGET_U'!\" >&2
 fi
 "
-    remote_sudo "$setup_user_script" 60
+    remote_sudo "$setup_user_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
     log_success "Access user '${access_user}' configured with sudo and SSH keys on ${TARGET_HOST}."
     echo "$access_user"
 }

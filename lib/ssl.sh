@@ -5,6 +5,8 @@
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 # shellcheck source=lib/cache_certs.sh
@@ -16,8 +18,15 @@ generate_dev_ssl() {
     local host_ip="$TARGET_HOST"
     local output_dir="$1"
 
+    local ca_days="${DEFAULT_DEV_CA_EXPIRY_DAYS:-3650}"
+    local cert_days="${DEFAULT_DEV_CERT_EXPIRY_DAYS:-365}"
+    local rsa_bits="${DEFAULT_RSA_KEY_SIZE:-2048}"
+    local loopback_ip="${DEFAULT_LOOPBACK_IP:-127.0.0.1}"
+    local dev_localhost="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
+    local dir_mode_sec="${DIR_MODE_SECURE:-0700}"
+
     log_step "Generating cryptographically secure self-signed SSL certificate for ${domain}"
-    ensure_dir "$output_dir" 0700
+    ensure_dir "$output_dir" "$dir_mode_sec"
 
     local ca_key="${output_dir}/local-ca.key"
     local ca_crt="${output_dir}/local-ca.crt"
@@ -29,15 +38,15 @@ generate_dev_ssl() {
     local dhparam="${output_dir}/dhparam.pem"
 
     # 1. Generate Root CA
-    openssl req -x509 -new -nodes -sha256 -days 3650 \
-        -newkey rsa:2048 \
+    openssl req -x509 -new -nodes -sha256 -days "$ca_days" \
+        -newkey "rsa:${rsa_bits}" \
         -keyout "$ca_key" \
         -out "$ca_crt" \
         -subj "/CN=Supabase-Dev-Local-Root-CA/O=Supabase-Stack" 2>/dev/null
 
     # 2. Generate Server Key & CSR
     openssl req -new -nodes -sha256 \
-        -newkey rsa:2048 \
+        -newkey "rsa:${rsa_bits}" \
         -keyout "$srv_key" \
         -out "$srv_csr" \
         -subj "/CN=${domain}/O=Supabase-Stack" 2>/dev/null
@@ -52,14 +61,14 @@ subjectAltName = @alt_names
 
 [alt_names]
 DNS.1 = ${domain}
-DNS.2 = dev.localhost
+DNS.2 = ${dev_localhost}
 DNS.3 = localhost
 IP.1 = ${host_ip}
-IP.2 = 127.0.0.1
+IP.2 = ${loopback_ip}
 EOF
 
     # 4. Sign Server Certificate with Root CA
-    openssl x509 -req -sha256 -days 365 \
+    openssl x509 -req -sha256 -days "$cert_days" \
         -in "$srv_csr" \
         -CA "$ca_crt" \
         -CAkey "$ca_key" \
@@ -72,7 +81,7 @@ EOF
     cp "$ca_crt" "$chain"
 
     # 6. Generate DH parameters
-    openssl dhparam -dsaparam -out "$dhparam" 2048 2>/dev/null
+    openssl dhparam -dsaparam -out "$dhparam" "$rsa_bits" 2>/dev/null
 
     rm -f "$srv_csr" "$ext_file" "${output_dir}/local-ca.srl"
     log_info "Generated self-signed certificates successfully in ${output_dir}"

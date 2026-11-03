@@ -10,6 +10,8 @@ _SUPA_CONFIG_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 
 CONFIG_FILE_DEFAULT="$(dirname "${BASH_SOURCE[0]}")/../config/supabase-stack.conf"
 ACTIVE_CONFIG_FILE="${ACTIVE_CONFIG_FILE:-$CONFIG_FILE_DEFAULT}"
@@ -19,7 +21,12 @@ load_config() {
     local cfg_path="${1:-$ACTIVE_CONFIG_FILE}"
 
     if [[ ! -f "$cfg_path" ]]; then
-        die "Configuration file not found: ${cfg_path}. Copy config/supabase-stack.conf.example to config/supabase-stack.conf and configure your hosts."
+        local example_cfg="$(dirname "${BASH_SOURCE[0]}")/../config/supabase-stack.conf.example"
+        if [[ -f "$example_cfg" ]]; then
+            cfg_path="$example_cfg"
+        else
+            die "Configuration file not found: ${cfg_path}. Copy config/supabase-stack.conf.example to config/supabase-stack.conf and configure your hosts."
+        fi
     fi
 
     # Read configuration file safely
@@ -35,7 +42,9 @@ resolve_env() {
     case "$env" in
         dev)
             TARGET_HOST="${DEV_HOST:-}"
-            TARGET_PORT="${DEV_PORT:-${DEFAULT_SSH_PORT:-22}}"
+            TARGET_SSH_DEFAULT_PORT="${DEV_SSH_DEFAULT_PORT:-${DEV_DEFAULT_SSH_PORT:-${DEFAULT_SSH_PORT}}}"
+            TARGET_SSH_CUSTOM_PORT="${DEV_SSH_CUSTOM_PORT:-${DEV_CUSTOM_SSH_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}}"
+            TARGET_PORT="${DEV_PORT:-${TARGET_SSH_DEFAULT_PORT}}"
             TARGET_USER="${DEV_USER:-}"
             TARGET_AUTH_METHOD="${DEV_AUTH_METHOD:-password}"
             TARGET_PASS="${DEV_PASS:-}"
@@ -55,7 +64,9 @@ resolve_env() {
             ;;
         stage)
             TARGET_HOST="${STAGE_HOST:-}"
-            TARGET_PORT="${STAGE_PORT:-${DEFAULT_SSH_PORT:-22}}"
+            TARGET_SSH_DEFAULT_PORT="${STAGE_SSH_DEFAULT_PORT:-${STAGE_DEFAULT_SSH_PORT:-${DEFAULT_SSH_PORT}}}"
+            TARGET_SSH_CUSTOM_PORT="${STAGE_SSH_CUSTOM_PORT:-${STAGE_CUSTOM_SSH_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}}"
+            TARGET_PORT="${STAGE_PORT:-${TARGET_SSH_DEFAULT_PORT}}"
             TARGET_USER="${STAGE_USER:-}"
             TARGET_AUTH_METHOD="${STAGE_AUTH_METHOD:-key}"
             TARGET_PASS="${STAGE_PASS:-}"
@@ -75,7 +86,9 @@ resolve_env() {
             ;;
         prod)
             TARGET_HOST="${PROD_HOST:-}"
-            TARGET_PORT="${PROD_PORT:-${DEFAULT_SSH_PORT:-22}}"
+            TARGET_SSH_DEFAULT_PORT="${PROD_SSH_DEFAULT_PORT:-${PROD_DEFAULT_SSH_PORT:-${DEFAULT_SSH_PORT}}}"
+            TARGET_SSH_CUSTOM_PORT="${PROD_SSH_CUSTOM_PORT:-${PROD_CUSTOM_SSH_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}}"
+            TARGET_PORT="${PROD_PORT:-${TARGET_SSH_DEFAULT_PORT}}"
             TARGET_USER="${PROD_USER:-}"
             TARGET_AUTH_METHOD="${PROD_AUTH_METHOD:-key}"
             TARGET_PASS="${PROD_PASS:-}"
@@ -107,22 +120,22 @@ resolve_env() {
 
     # Global security & hardening parameters
     TARGET_SERVER_PROFILE="${SERVER_PROFILE:-standalone}"
-    TARGET_SSH_PORT="${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}"
+    TARGET_SSH_PORT="${TARGET_SSH_CUSTOM_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
     TARGET_SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
 
     # Global monitoring parameters
     TARGET_MONITORING_ENGINE="${MONITORING_ENGINE:-victoriametrics}"
     TARGET_VM_RETENTION="${VICTORIAMETRICS_RETENTION:-1m}"
-    TARGET_VM_URL="${VICTORIA_METRICS_URL:-http://127.0.0.1:${DEFAULT_VM_PORT:-8428}}"
+    TARGET_VM_URL="${VICTORIA_METRICS_URL:-http://${DEFAULT_LOOPBACK_IP}:${DEFAULT_VM_PORT}}"
 
     # Global Telegram Watchdog & Bot parameters
     TARGET_TG_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
     TARGET_TG_OWNER_ID="${TELEGRAM_OWNER_ID:-}"
-    TARGET_ALERT_CPU="${ALERT_CPU_THRESHOLD:-${DEFAULT_ALERT_CPU_THRESHOLD:-90.0}}"
-    TARGET_ALERT_RAM="${ALERT_RAM_THRESHOLD:-${DEFAULT_ALERT_RAM_THRESHOLD:-90.0}}"
-    TARGET_ALERT_DISK="${ALERT_DISK_THRESHOLD:-${DEFAULT_ALERT_DISK_THRESHOLD:-85.0}}"
-    TARGET_ALERT_INTERVAL="${ALERT_CHECK_INTERVAL:-${DEFAULT_ALERT_INTERVAL_SEC:-30}}"
-    TARGET_ALERT_COOLDOWN="${ALERT_COOLDOWN_SEC:-${DEFAULT_ALERT_COOLDOWN_SEC:-900}}"
+    TARGET_ALERT_CPU="${ALERT_CPU_THRESHOLD:-${DEFAULT_ALERT_CPU_THRESHOLD}}"
+    TARGET_ALERT_RAM="${ALERT_RAM_THRESHOLD:-${DEFAULT_ALERT_RAM_THRESHOLD}}"
+    TARGET_ALERT_DISK="${ALERT_DISK_THRESHOLD:-${DEFAULT_ALERT_DISK_THRESHOLD}}"
+    TARGET_ALERT_INTERVAL="${ALERT_CHECK_INTERVAL:-${DEFAULT_ALERT_INTERVAL_SEC}}"
+    TARGET_ALERT_COOLDOWN="${ALERT_COOLDOWN_SEC:-${DEFAULT_ALERT_COOLDOWN_SEC}}"
 
     # Validate essential host settings
     if [[ -z "$TARGET_HOST" ]]; then

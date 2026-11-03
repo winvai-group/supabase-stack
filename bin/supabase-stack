@@ -179,6 +179,41 @@ shift
 load_config "$CUSTOM_CONFIG"
 resolve_env "$TARGET_ENV"
 
+cmd_check_connection() {
+    log_step "Testing connection to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT} (Environment: ${TARGET_ENV})"
+    if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-8}"; then
+        log_info "Connection successful!"
+        return 0
+    fi
+
+    local default_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
+    local custom_p="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    if [[ "$TARGET_PORT" != "$default_p" ]]; then
+        log_info "Connection to port ${TARGET_PORT} failed. Probing default SSH port ${default_p}..."
+        local saved_p="$TARGET_PORT"
+        TARGET_PORT="$default_p"
+        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-8}"; then
+            log_warn "Host is listening on default SSH port ${default_p}, but configured port is ${saved_p}."
+            log_info "Run './bin/supabase-stack -e ${TARGET_ENV} harden' to migrate to custom port, or update ${ACTIVE_CONFIG_FILE}."
+            TARGET_PORT="$saved_p"
+            return 0
+        fi
+        TARGET_PORT="$saved_p"
+    elif [[ "$TARGET_PORT" != "$custom_p" ]]; then
+        log_info "Connection to port ${TARGET_PORT} failed. Probing custom hardened SSH port ${custom_p}..."
+        local saved_p="$TARGET_PORT"
+        TARGET_PORT="$custom_p"
+        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-8}"; then
+            log_warn "Host is already hardened and listening on custom port ${custom_p}, but configured port is ${saved_p}."
+            log_info "Update ${ACTIVE_CONFIG_FILE} or use -p ${custom_p}."
+            TARGET_PORT="$saved_p"
+            return 0
+        fi
+        TARGET_PORT="$saved_p"
+    fi
+    die "Connection failed to ${TARGET_HOST}:${TARGET_PORT}"
+}
+
 # Dispatch command
 case "$COMMAND" in
     harden)
@@ -317,22 +352,21 @@ case "$COMMAND" in
         preflight_check_urls "$@"
         ;;
     check-connection)
-        log_step "Testing connection to ${TARGET_USER}@${TARGET_HOST} (Environment: ${TARGET_ENV})"
-        if remote_exec "uname -a" 8; then
-            log_info "Connection successful!"
-        else
-            die "Connection failed to ${TARGET_HOST}"
-        fi
+        cmd_check_connection
         ;;
     verify)
         verify_stack_health
         ;;
     security-check)
         log_step "Running security check on ${TARGET_HOST} (Environment: ${TARGET_ENV})"
+        default_ssh_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
+        custom_ssh_p="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+        http_p="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
+        https_p="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
         check_script="
 set -Eeuo pipefail
 echo '=== 1. Active Listening Ports ==='
-ss -tuln | grep -E ':(80|443|'${TARGET_SSH_PORT:-22222}'|22)\b' || true
+ss -tuln | grep -E ':('${http_p}'|'${https_p}'|'${custom_ssh_p}'|'${default_ssh_p}')\b' || true
 
 echo ''
 echo '=== 2. Firewall Perimeter Policy ==='
@@ -346,7 +380,7 @@ echo ''
 echo '=== 4. VictoriaMetrics & Security Daemons ==='
 systemctl is-active victoria-metrics node_exporter supabase-exporter.timer supabase-watchdog || true
 "
-        remote_sudo "$check_script" 30
+        remote_sudo "$check_script" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
         ;;
     tg-bot)
         subcmd="${1:-status}"

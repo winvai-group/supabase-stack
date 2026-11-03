@@ -13,6 +13,8 @@ _SUPA_TELEGRAM_SEC_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
@@ -115,7 +117,7 @@ systemctl daemon-reload
 systemctl enable --now supabase-watchdog
 systemctl restart supabase-watchdog
 "
-    remote_sudo "$tg_script" 60
+    remote_sudo "$tg_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
     log_success "Supabase Watchdog daemon active on ${TARGET_HOST}."
 }
 
@@ -124,6 +126,15 @@ test_telegram_alert() {
     local owner_id="${TARGET_TG_OWNER_ID:-${TELEGRAM_OWNER_ID:-}}"
     local target_host="${TARGET_HOST:-localhost}"
     local target_env="${TARGET_ENV:-dev}"
+
+    local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
+    local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
+    local ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local loopback_ip="${DEFAULT_LOOPBACK_IP:-127.0.0.1}"
+    local vm_port="${VM_PORT:-${DEFAULT_VM_PORT}}"
+    local tg_api_url="${URL_TELEGRAM_API:-https://api.telegram.org}"
+    local tg_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
+    local exec_timeout="${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
 
     if [[ -z "$token" || -z "$owner_id" ]]; then
         log_warn "Cannot send test alert: TELEGRAM_BOT_TOKEN or TELEGRAM_OWNER_ID is empty."
@@ -139,21 +150,21 @@ test_telegram_alert() {
 ├ 🖥️ *Host:* \`${target_host}\`
 ├ 🌐 *Env:* \`${target_env^^}\`
 ├ 🕒 *Time:* \`${now_str}\`
-├ 🛡️ *Profile:* \`standalone (3 ports: 80, 443, ${TARGET_SSH_PORT:-22222})\`
-├ 📊 *TSDB:* \`VictoriaMetrics (127.0.0.1:8428)\`
+├ 🛡️ *Profile:* \`standalone (3 ports: ${http_port}, ${https_port}, ${ssh_port})\`
+├ 📊 *TSDB:* \`VictoriaMetrics (${loopback_ip}:${vm_port})\`
 └ 👤 *Access:* \`SSH Keys Only (Root Disabled)\`
 ━━━━━━━━━━━━━━━━━━━━
 _Host watchdog & bot synchronization active._"
 
     # Send from target host to ensure valid egress routing
     local send_cmd="
-curl -s -m 10 -X POST 'https://api.telegram.org/bot${token}/sendMessage' \
+curl -s -m ${tg_timeout} -X POST '${tg_api_url}/bot${token}/sendMessage' \
     --data-urlencode 'chat_id=${owner_id}' \
     --data-urlencode 'text=${msg}' \
     --data-urlencode 'parse_mode=Markdown' 2>&1 || true
 "
     local resp
-    resp="$(remote_exec "$send_cmd" 15 || true)"
+    resp="$(remote_exec "$send_cmd" "$exec_timeout" || true)"
 
     if echo "$resp" | grep -q '"ok":true'; then
         log_success "Telegram test notification delivered successfully!"
@@ -172,6 +183,8 @@ curl -s -m 10 -X POST 'https://api.telegram.org/bot${token}/sendMessage' \
 manage_multihost_bot() {
     local action="${1:-status}"
     local runner="${TELEGRAM_BOT_RUNNER:-dev}"
+    local exec_timeout="${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
+    local probe_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
 
     if [[ "$runner" == "dev" ]]; then
         resolve_env "dev"
@@ -181,16 +194,16 @@ manage_multihost_bot() {
                 ;;
             start)
                 log_step "Starting multi-host interactive Telegram bot service on dev host (${TARGET_HOST})..."
-                remote_sudo "systemctl start supabase-tg-bot" 15
+                remote_sudo "systemctl start supabase-tg-bot" "$exec_timeout"
                 log_success "Telegram bot service started on ${TARGET_HOST}."
                 ;;
             stop)
                 log_step "Stopping Telegram bot service on dev host (${TARGET_HOST})..."
-                remote_sudo "systemctl stop supabase-tg-bot" 15
+                remote_sudo "systemctl stop supabase-tg-bot" "$exec_timeout"
                 log_success "Telegram bot service stopped on ${TARGET_HOST}."
                 ;;
             status)
-                if remote_exec "systemctl is-active --quiet supabase-tg-bot" 10 >/dev/null 2>&1; then
+                if remote_exec "systemctl is-active --quiet supabase-tg-bot" "$probe_timeout" >/dev/null 2>&1; then
                     log_success "Telegram bot is running on dev host (${TARGET_HOST}) as systemd service supabase-tg-bot."
                 else
                     log_info "Telegram bot service is inactive on dev host (${TARGET_HOST})."

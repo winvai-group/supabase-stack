@@ -136,9 +136,7 @@ supabase-stack/
 │   ├── architecture.md           # System architecture, topology, and security model
 │   ├── production-guide.md       # Operational runbook for production maintenance
 │   ├── plan.md                   # Implementation plan & phase decomposition
-│   ├── walkthrough.md            # Verification walkthrough & test reports
-│   ├── prompt.md                 # Canonical English agent instruction specification
-│   └── prompt_ru.md              # Russian agent instruction specification
+│   └── walkthrough.md            # Verification walkthrough & test reports
 ├── overlays/
 │   └── docker-compose.custom.yml # Compose layer for email templates & dev SSL
 ├── scripts/                      # Client automation scripts & PowerShell modules
@@ -168,9 +166,6 @@ supabase-stack/
 ├── supabase-master/              # Official upstream Supabase repository (read-only)
 │   └── docker/                   # Upstream compose files and utility scripts
 ├── supabase-stack.sh             # Convenience symlink to bin/supabase-stack
-├── .gitignore                    # Version control exclusions
-└── .gitattributes                # Enforce LF line endings
-├── prompt_ru.md                  # Russian agent instruction specification
 ├── .gitignore                    # Version control exclusions protecting secrets
 ├── .gitattributes                # Consistent LF line endings
 ├── README.md                     # Canonical English documentation
@@ -211,15 +206,17 @@ STACK_ENABLE_S3_PROTOCOL="true"
 STACK_REMOVE_SUPERUSER="true"
 
 # SMTP Settings (Example)
-SMTP_HOST="smtp.example.com"
+SMTP_HOST="<SMTP_HOST>"
 SMTP_PORT="587"
-SMTP_USER="smtp-user@example.com"
+SMTP_USER="<SMTP_USER>"
 SMTP_PASS="your_smtp_password"
-SMTP_ADMIN_EMAIL="admin@example.com"
+SMTP_ADMIN_EMAIL="<SMTP_ADMIN_EMAIL>"
 SMTP_SENDER_NAME="Supabase Stack"
 
 # Dev (Local Machine / VMware)
 DEV_HOST="<DEV_HOST_IP>"
+DEV_SSH_DEFAULT_PORT="22"
+DEV_SSH_CUSTOM_PORT="22222"
 DEV_PORT="22"
 DEV_USER="developer"
 DEV_AUTH_METHOD="password"
@@ -229,13 +226,15 @@ DEV_SSL_MODE="self-signed"
 
 # Stage (Cloud VPS)
 STAGE_HOST="<STAGE_HOST_IP>"
+STAGE_SSH_DEFAULT_PORT="22"
+STAGE_SSH_CUSTOM_PORT="22222"
 STAGE_PORT="22"
 STAGE_USER="root"
 STAGE_AUTH_METHOD="password"
 STAGE_PASS="<STAGE_PASSWORD>"
 STAGE_SSH_KEY=""
 STAGE_JUMP_HOST=""
-STAGE_DOMAIN="stage.example.com"
+STAGE_DOMAIN="<STAGE_DOMAIN>"
 STAGE_SSL_MODE="letsencrypt"
 ```
 
@@ -337,12 +336,12 @@ Run PowerShell as **Administrator**:
 
 **Add / Update domain mapping (with automated pre-modification backup):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames <DEV_DOMAIN>, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
 ```
 
 **Cancel / Remove domain mapping (with pre-modification backup):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, dev.localhost
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
 ```
 
 **Restore hosts file from latest backup:**
@@ -352,7 +351,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Res
 
 *Quick One-Line Fallback:*
 ```powershell
-Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> <DEV_DOMAIN> dev.localhost"
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> <DEV_DOMAIN> <DEV_LOCALHOST>"
 ```
 
 Verify connection:
@@ -543,5 +542,3 @@ Downloading the full 14-container stack (~3.5 GB) from public registries on ever
 ## Translations
 
 - Russian documentation: [README_RU.md](README_RU.md)
-- Agent Prompt (Canonical English): [prompt.md](prompt.md)
-- Agent Prompt (Russian): [prompt_ru.md](prompt_ru.md)

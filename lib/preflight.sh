@@ -18,14 +18,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # shellcheck source=lib/constants.sh
 source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 
-# Default Upstream & Vendor Mirror Catalog
-readonly URL_DOCKER_GPG_DEBIAN="https://download.docker.com/linux/debian/gpg"
-readonly URL_DOCKER_GPG_UBUNTU="https://download.docker.com/linux/ubuntu/gpg"
-readonly URL_DOCKER_RPM_REPO="https://download.docker.com/linux/centos/docker-ce.repo"
-readonly URL_AWS_CLI_V2="https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
-readonly URL_VM_RELEASE="https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.107.0/victoria-metrics-linux-amd64-v1.107.0.tar.gz"
-readonly URL_TELEGRAM_API="https://api.telegram.org"
-readonly URL_SUPABASE_UPSTREAM="https://github.com/supabase/supabase.git"
+# Note: Upstream & vendor mirror URLs (URL_DOCKER_GPG_*, URL_AWS_CLI_V2, URL_VM_RELEASE,
+# URL_TELEGRAM_API, URL_SUPABASE_UPSTREAM, etc.) are centralized in lib/constants.sh.
 
 # Validate a single URL via HTTP HEAD / GET
 # Arguments:
@@ -77,7 +71,7 @@ preflight_check_urls() {
     validate_external_url "$URL_AWS_CLI_V2" "AWS CLI v2 Bundle" || failures=$((failures + 1))
     validate_external_url "$URL_VM_RELEASE" "VictoriaMetrics Release" || failures=$((failures + 1))
     validate_external_url "$URL_TELEGRAM_API" "Telegram Bot API" || failures=$((failures + 1))
-    validate_external_url "https://github.com/supabase/supabase" "Supabase Upstream Repo" || failures=$((failures + 1))
+    validate_external_url "$URL_SUPABASE_WEB" "Supabase Upstream Repo" || failures=$((failures + 1))
 
     echo "================================================================================"
     if [[ $failures -eq 0 ]]; then

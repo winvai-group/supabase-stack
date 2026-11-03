@@ -68,8 +68,8 @@ fi
 
 # 4. Test VictoriaMetrics & Exporter Configuration
 echo -n "Test 4: VictoriaMetrics monitoring configuration... "
-if grep -qF -- '-httpListenAddr=127.0.0.1:\${VM_PORT_NUM}' "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
-   grep -qF -- '--web.listen-address=127.0.0.1:\${EXPORTER_PORT_NUM}' "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
+if grep -qF -- '-httpListenAddr=\${LOOPBACK}:\${VM_PORT_NUM}' "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
+   grep -qF -- '--web.listen-address=\${LOOPBACK}:\${EXPORTER_PORT_NUM}' "${PROJECT_ROOT}/lib/monitoring_sec.sh" && \
    grep -q "supabase-exporter.timer" "${PROJECT_ROOT}/lib/monitoring_sec.sh"; then
     echo "PASS"
 else

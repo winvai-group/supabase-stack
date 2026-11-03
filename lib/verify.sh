@@ -5,6 +5,8 @@
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
@@ -14,6 +16,11 @@ verify_stack_health() {
     local https_port="${DEFAULT_HTTPS_PORT:-443}"
     local tpl_port="${DEFAULT_TEMPLATES_PORT:-8088}"
     local vector_port="${DEFAULT_VECTOR_PORT:-9001}"
+    local analytics_port="${DEFAULT_ANALYTICS_PORT:-4000}"
+    local loopback_ip="${DEFAULT_LOOPBACK_IP:-127.0.0.1}"
+
+    local http_ok="${HTTP_STATUS_OK:-200}"
+    local http_forbidden="${HTTP_STATUS_FORBIDDEN:-403}"
 
     local verify_script='
 set -Eeuo pipefail
@@ -34,26 +41,30 @@ domain="'"${TARGET_DOMAIN}"'"
 https_port="'"${https_port}"'"
 tpl_port="'"${tpl_port}"'"
 vector_port="'"${vector_port}"'"
+analytics_port="'"${analytics_port}"'"
+loopback="'"${loopback_ip}"'"
+code_ok="'"${http_ok}"'"
+code_forbidden="'"${http_forbidden}"'"
 
 # 2.1 Studio via HTTPS
-studio_code=$(curl -k -s -o /dev/null -w "%{http_code}" -u "${dashboard_user}:${dashboard_pass}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/" || echo "FAIL")
+studio_code=$(curl -k -s -o /dev/null -w "%{http_code}" -u "${dashboard_user}:${dashboard_pass}" --resolve "${domain}:${https_port}:${loopback}" "https://${domain}/" || echo "FAIL")
 echo "Supabase Studio (Authenticated HTTPS): HTTP ${studio_code}"
 
 # 2.2 GoTrue Auth via HTTPS
-auth_body=$(curl -k -s -H "apikey: ${anon_key}" -H "Authorization: Bearer ${anon_key}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/auth/v1/health" || echo "FAIL")
+auth_body=$(curl -k -s -H "apikey: ${anon_key}" -H "Authorization: Bearer ${anon_key}" --resolve "${domain}:${https_port}:${loopback}" "https://${domain}/auth/v1/health" || echo "FAIL")
 if echo "$auth_body" | grep -q "GoTrue"; then
-    echo "GoTrue Auth Service: OK (HTTP 200)"
+    echo "GoTrue Auth Service: OK (HTTP ${code_ok})"
 else
     echo "GoTrue Auth Service: FAIL (${auth_body})"
 fi
 
 # 2.3 PostgREST OpenAPI via HTTPS
-rest_code=$(curl -k -s -o /dev/null -w "%{http_code}" -H "apikey: ${service_key}" -H "Authorization: Bearer ${service_key}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/rest/v1/" || echo "FAIL")
+rest_code=$(curl -k -s -o /dev/null -w "%{http_code}" -H "apikey: ${service_key}" -H "Authorization: Bearer ${service_key}" --resolve "${domain}:${https_port}:${loopback}" "https://${domain}/rest/v1/" || echo "FAIL")
 echo "PostgREST API (OpenAPI Schema): HTTP ${rest_code}"
 
 # 2.4 S3 Protocol Endpoint
-s3_code=$(curl -k -s -o /dev/null -w "%{http_code}" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/storage/v1/s3" || echo "FAIL")
-if [ "$s3_code" = "403" ] || [ "$s3_code" = "200" ]; then
+s3_code=$(curl -k -s -o /dev/null -w "%{http_code}" --resolve "${domain}:${https_port}:${loopback}" "https://${domain}/storage/v1/s3" || echo "FAIL")
+if [ "$s3_code" = "${code_forbidden}" ] || [ "$s3_code" = "${code_ok}" ]; then
     echo "Storage S3 Protocol Endpoint (/storage/v1/s3): OK (HTTP ${s3_code} SigV4 Gate)"
 else
     echo "Storage S3 Protocol Endpoint: FAIL (HTTP ${s3_code})"
@@ -63,11 +74,11 @@ echo ""
 echo "=== 3. Observability & Log Pipeline ==="
 
 # 3.1 Logflare Analytics
-logflare_res=$(docker compose exec -T analytics curl -s -o /dev/null -w "%{http_code}" http://localhost:4000/health || echo "FAIL")
+logflare_res=$(docker compose exec -T analytics curl -s -o /dev/null -w "%{http_code}" "http://localhost:${analytics_port}/health" || echo "FAIL")
 echo "Logflare Analytics (/health): HTTP ${logflare_res}"
 
 # 3.2 Vector Log Pipeline
-vector_res=$(docker compose exec -T vector wget -q -O /dev/null --spider "http://127.0.0.1:${vector_port}/health" && echo "200" || echo "FAIL")
+vector_res=$(docker compose exec -T vector wget -q -O /dev/null --spider "http://${loopback}:${vector_port}/health" && echo "${code_ok}" || echo "FAIL")
 echo "Vector Collector (/health): HTTP ${vector_res}"
 
 echo ""
@@ -97,12 +108,12 @@ fi
 echo ""
 echo "=== 6. Supabase Studio MCP Server (/mcp) ==="
 mcp_payload="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0\"}}}"
-mcp_res=$(curl -k -s -X POST -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d "$mcp_payload" --resolve "${domain}:${https_port}:127.0.0.1" "https://${domain}/mcp" || echo "FAIL")
+mcp_res=$(curl -k -s -X POST -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d "$mcp_payload" --resolve "${domain}:${https_port}:${loopback}" "https://${domain}/mcp" || echo "FAIL")
 if echo "$mcp_res" | grep -q "supabase"; then
     echo "Studio MCP Server: OK (Initialized successfully over HTTPS)"
 else
     echo "Studio MCP Server: FAIL"
 fi
 '
-    remote_exec "$verify_script" 60
+    remote_exec "$verify_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
 }

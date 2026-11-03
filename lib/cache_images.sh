@@ -11,6 +11,8 @@ _SUPA_CACHE_IMAGES_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
@@ -19,7 +21,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 get_image_cache_dir() {
     local base_dir
     base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/cache/images"
-    ensure_dir "$base_dir" 0755
+    ensure_dir "$base_dir" "${DIR_MODE_STD:-0755}"
     echo "$base_dir"
 }
 
@@ -32,7 +34,7 @@ sanitize_image_name() {
 get_stack_images() {
     local images=""
     if [[ -n "${TARGET_HOST:-}" ]]; then
-        images=$(remote_exec "cd '${INSTALL_DIR}' && docker compose config --images 2>/dev/null" 20 || true)
+        images=$(remote_exec "cd '${INSTALL_DIR}' && docker compose config --images 2>/dev/null" "${DEFAULT_COMMAND_TIMEOUT_SEC:-20}" || true)
     fi
 
     if [[ -z "$images" ]]; then
@@ -94,11 +96,12 @@ save_image_cache() {
         read -ra ssh_opts < <(_build_ssh_opts)
 
         local exit_code=0
+        local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}s"
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout 600s ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker save '${img}'" > "$tar_path" || exit_code=$?
+                timeout "$stream_timeout" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker save '${img}'" > "$tar_path" || exit_code=$?
         else
-            timeout 600s ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker save '${img}'" > "$tar_path" || exit_code=$?
+            timeout "$stream_timeout" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker save '${img}'" > "$tar_path" || exit_code=$?
         fi
         _cleanup_askpass_helper "$helper_path"
 
@@ -147,7 +150,7 @@ load_image_cache() {
 
     # Get list of existing images on target
     local existing_images
-    existing_images=$(remote_exec "docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null" 20 || true)
+    existing_images=$(remote_exec "docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null" "${DEFAULT_COMMAND_TIMEOUT_SEC:-20}" || true)
 
     local loaded=0
     local skipped=0
@@ -183,11 +186,12 @@ load_image_cache() {
         read -ra ssh_opts < <(_build_ssh_opts)
 
         local exit_code=0
+        local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}s"
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout 600s ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker load" < "$tar_file" || exit_code=$?
+                timeout "$stream_timeout" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker load" < "$tar_file" || exit_code=$?
         else
-            timeout 600s ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker load" < "$tar_file" || exit_code=$?
+            timeout "$stream_timeout" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker load" < "$tar_file" || exit_code=$?
         fi
         _cleanup_askpass_helper "$helper_path"
 
@@ -208,7 +212,7 @@ update_image_cache() {
 
     # Pull fresh images on target host
     log_info "Executing 'docker compose pull' on ${TARGET_HOST}..."
-    if ! remote_exec "cd '${INSTALL_DIR}' && docker compose pull" 1800; then
+    if ! remote_exec "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"; then
         log_error "Failed to pull latest container images on ${TARGET_HOST}."
         return 1
     fi

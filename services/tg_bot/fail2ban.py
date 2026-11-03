@@ -6,7 +6,12 @@ import logging
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from tg_bot.config import ENVIRONMENTS, is_rate_limited
+from tg_bot.config import (
+    DEFAULT_FAIL2BAN_BANTIME,
+    DEFAULT_FAIL2BAN_MAXRETRY,
+    ENVIRONMENTS,
+    is_rate_limited,
+)
 from tg_bot.probe import query_host_telemetry
 from tg_bot.utils import DIVIDER, get_main_keyboard, safe_edit, safe_reply
 
@@ -30,7 +35,7 @@ def format_fail2ban_status(env: str) -> str:
         f"🔌 *Jail:* `sshd`\n"
         f"🚫 *Currently Banned IPs:* `{banned_count}`\n"
         f"{DIVIDER}\n"
-        f"🔒 _Aggressive filtering (maxretry=5, bantime=3600s)_"
+        f"🔒 _Aggressive filtering (maxretry={DEFAULT_FAIL2BAN_MAXRETRY}, bantime={DEFAULT_FAIL2BAN_BANTIME}s)_"
     )
 
 

@@ -11,6 +11,8 @@ _SUPA_CACHE_CERTS_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/config.sh
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
@@ -20,7 +22,7 @@ get_cert_cache_dir() {
     local env_name="${1:-$TARGET_ENV}"
     local base_dir
     base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/cache/certs/${env_name}"
-    ensure_dir "$base_dir" 0700
+    ensure_dir "$base_dir" "${DIR_MODE_SECURE:-0700}"
     echo "$base_dir"
 }
 
@@ -42,16 +44,17 @@ is_cert_cache_valid() {
 
     # Extract certificate text from archive
     local cert_text
-    if ! cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null); then
-        return 1
-    fi
+    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || \
+                tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null || \
+                tar -xzf "$archive" -O --wildcards '*fullchain*.pem' 2>/dev/null || true)
 
     if [[ -z "$cert_text" ]]; then
         return 1
     fi
 
-    # Check if certificate is valid for at least 86400 seconds (1 day)
-    if echo "$cert_text" | openssl x509 -noout -checkend 86400 >/dev/null 2>&1; then
+    # Check if certificate is valid for at least required seconds (default: 1 day)
+    local check_sec="${DEFAULT_CERT_CHECKEND_SEC:-86400}"
+    if echo "$cert_text" | openssl x509 -noout -checkend "$check_sec" >/dev/null 2>&1; then
         return 0
     else
         return 1
@@ -73,26 +76,26 @@ fi
 
 tar -czf /tmp/supa_certs_backup.tar.gz -C \"\$vol_path\" .
 chown '${TARGET_USER}:${TARGET_USER}' /tmp/supa_certs_backup.tar.gz
-chmod 0600 /tmp/supa_certs_backup.tar.gz
+chmod ${FILE_MODE_SECURE:-0600} /tmp/supa_certs_backup.tar.gz
 "
 
-    if ! remote_sudo "$remote_script" 30; then
+    if ! remote_sudo "$remote_script" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"; then
         log_warn "Could not create certificate archive on target ${TARGET_HOST}."
         return 1
     fi
 
     local archive
     archive="$(get_cert_cache_archive "$env_name")"
-    ensure_dir "$(dirname "$archive")" 0700
+    ensure_dir "$(dirname "$archive")" "${DIR_MODE_SECURE:-0700}"
 
-    if ! remote_fetch "/tmp/supa_certs_backup.tar.gz" "$archive" 60; then
-        remote_sudo "rm -f /tmp/supa_certs_backup.tar.gz" 15 || true
+    if ! remote_fetch "/tmp/supa_certs_backup.tar.gz" "$archive" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"; then
+        remote_sudo "rm -f /tmp/supa_certs_backup.tar.gz" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
         log_warn "Failed to download certificate backup from ${TARGET_HOST}."
         return 1
     fi
 
-    remote_sudo "rm -f /tmp/supa_certs_backup.tar.gz" 15 || true
-    chmod 0600 "$archive"
+    remote_sudo "rm -f /tmp/supa_certs_backup.tar.gz" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
+    chmod "${FILE_MODE_SECURE:-0600}" "$archive"
 
     # Extract human-readable cert details
     local expiry
@@ -117,7 +120,7 @@ restore_certs() {
     log_step "Restoring cached SSL certificates for ${domain} on ${TARGET_HOST:-localhost}"
 
     # Copy archive to remote host
-    if ! remote_copy "$archive" "/tmp/supa_certs_restore.tar.gz" 60; then
+    if ! remote_copy "$archive" "/tmp/supa_certs_restore.tar.gz" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"; then
         log_warn "Failed to upload certificate archive to ${TARGET_HOST}."
         return 1
     fi
@@ -136,8 +139,8 @@ if docker compose ps -q nginx 2>/dev/null | grep -q .; then
 fi
 "
 
-    if ! remote_sudo "$remote_restore_script" 45; then
-        remote_sudo "rm -f /tmp/supa_certs_restore.tar.gz" 15 || true
+    if ! remote_sudo "$remote_restore_script" "${DEFAULT_CERT_RESTORE_TIMEOUT_SEC:-45}"; then
+        remote_sudo "rm -f /tmp/supa_certs_restore.tar.gz" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
         log_warn "Failed to extract certificates into docker volume on ${TARGET_HOST}."
         return 1
     fi
@@ -167,7 +170,9 @@ show_cert_cache_status() {
     local size
     size=$(ls -lh "$archive" | awk '{print $5}')
     local cert_text
-    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || true)
+    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || \
+                tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null || \
+                tar -xzf "$archive" -O --wildcards '*fullchain*.pem' 2>/dev/null || true)
 
     if [[ -z "$cert_text" ]]; then
         echo "Status:       INVALID (Archive does not contain expected certificate)"

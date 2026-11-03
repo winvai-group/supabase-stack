@@ -11,6 +11,8 @@ _SUPA_UPSTREAM_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+# shellcheck source=lib/constants.sh
+source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 # shellcheck source=lib/mask.sh
@@ -32,13 +34,13 @@ upstream_run() {
     local timeout_secs="$DEFAULT_SSH_TIMEOUT"
     case "$cmd" in
         pull)
-            timeout_secs=1800
+            timeout_secs="${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
             ;;
         start|up|restart|recreate)
-            timeout_secs=600
+            timeout_secs="${DEFAULT_START_TIMEOUT_SEC:-600}"
             ;;
         logs)
-            timeout_secs=60
+            timeout_secs="${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
             ;;
     esac
 
@@ -55,7 +57,7 @@ upstream_update() {
         full_cmd+=" $(printf '%q ' "${args[@]}")"
     fi
 
-    remote_exec "$full_cmd" 300
+    remote_exec "$full_cmd" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
 }
 
 # Run upstream reset.sh supporting -y
@@ -68,7 +70,7 @@ upstream_reset() {
         full_cmd+=" $(printf '%q ' "${args[@]}")"
     fi
 
-    remote_exec "$full_cmd" 120
+    remote_exec "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
 }
 
 # Run upstream utils/generate-keys.sh supporting --update-env with secret masking
@@ -91,7 +93,7 @@ upstream_generate_keys() {
         full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
     fi
 
-    remote_exec_masked "$full_cmd" 60 "$unmask"
+    remote_exec_masked "$full_cmd" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}" "$unmask"
 }
 
 # Run upstream utils/add-new-auth-keys.sh supporting --update-env with secret masking
@@ -114,7 +116,7 @@ upstream_add_auth_keys() {
         full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
     fi
 
-    remote_exec_masked "$full_cmd" 120 "$unmask"
+    remote_exec_masked "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}" "$unmask"
 }
 
 # Run upstream utils/rotate-new-api-keys.sh supporting --update-env with secret masking
@@ -137,7 +139,7 @@ upstream_rotate_api_keys() {
         full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
     fi
 
-    remote_exec_masked "$full_cmd" 120 "$unmask"
+    remote_exec_masked "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}" "$unmask"
 }
 
 # Run upstream utils/upgrade-pg17.sh supporting --yes
@@ -150,19 +152,19 @@ upstream_upgrade_pg17() {
         full_cmd+=" $(printf '%q ' "${args[@]}")"
     fi
 
-    remote_sudo "$full_cmd" 600
+    remote_sudo "$full_cmd" "${DEFAULT_START_TIMEOUT_SEC:-600}"
 }
 
 # Run upstream utils/db-passwd.sh
 upstream_db_passwd() {
     log_step "Executing upstream utils/db-passwd.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-    remote_exec "cd '${INSTALL_DIR}' && sh utils/db-passwd.sh" 60
+    remote_exec "cd '${INSTALL_DIR}' && sh utils/db-passwd.sh" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
 }
 
 # Run upstream utils/reassign-owner.sh
 upstream_reassign_owner() {
     log_step "Executing upstream utils/reassign-owner.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-    remote_exec "cd '${INSTALL_DIR}' && sh utils/reassign-owner.sh" 60
+    remote_exec "cd '${INSTALL_DIR}' && sh utils/reassign-owner.sh" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
 }
 
 # Run upstream setup.sh supporting -p, --skip-deps, --with-aws, --ref, --head, -y
@@ -175,5 +177,5 @@ upstream_setup() {
         full_cmd+=" $(printf '%q ' "${args[@]}")"
     fi
 
-    remote_exec "$full_cmd" 300
+    remote_exec "$full_cmd" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
 }
