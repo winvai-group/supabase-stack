@@ -73,7 +73,7 @@ APT::Periodic::Unattended-Upgrade \"1\";
 APT::Periodic::AutocleanInterval \"7\";
 EOF
 "
-    remote_sudo "$baseline_script" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
+    remote_sudo "$baseline_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
     log_success "System security baseline and kernel tuning applied on ${TARGET_HOST}."
 }
 
@@ -102,6 +102,39 @@ update_config_ssh_port() {
         echo "${env_var}=\"${new_port}\"" >> "$cfg_file"
     fi
     log_info "Updated ${env_var}=\"${new_port}\" in ${cfg_file}."
+
+    if [[ "$env" == "dev" && -n "${DEV_HOST:-}" ]]; then
+        sed -i.bak -E "s|(@${DEV_HOST}):[0-9]+|\1:${new_port}|g" "$cfg_file"
+        rm -f "${cfg_file}.bak"
+        log_info "Updated jump host references targeting ${DEV_HOST} to port ${new_port} in ${cfg_file}."
+    fi
+}
+
+# Update active configuration file with migrated access user
+update_config_access_user() {
+    local env="$1"
+    local new_user="$2"
+    local cfg_file="${ACTIVE_CONFIG_FILE}"
+
+    if [[ ! -f "$cfg_file" || -z "$new_user" ]]; then
+        return 0
+    fi
+
+    local env_var=""
+    case "$env" in
+        dev) env_var="DEV_USER" ;;
+        stage) env_var="STAGE_USER" ;;
+        prod) env_var="PROD_USER" ;;
+        *) return 0 ;;
+    esac
+
+    if grep -q "^${env_var}=" "$cfg_file"; then
+        sed -i.bak -e "s|^${env_var}=.*$|${env_var}=\"${new_user}\"|" "$cfg_file"
+        rm -f "${cfg_file}.bak"
+    else
+        echo "${env_var}=\"${new_user}\"" >> "$cfg_file"
+    fi
+    log_info "Updated ${env_var}=\"${new_user}\" in ${cfg_file}."
 }
 
 # Master execution entrypoint for hardening a target environment
@@ -162,6 +195,7 @@ harden_target_host() {
         TARGET_PORT="${TARGET_SSH_CUSTOM_PORT:-${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
         TARGET_USER="$access_user"
         update_config_ssh_port "$env" "$TARGET_PORT"
+        update_config_access_user "$env" "$access_user"
     fi
 
     # Phase 5: Standalone Perimeter Firewall & DOCKER-USER Isolation

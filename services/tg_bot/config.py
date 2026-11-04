@@ -38,12 +38,13 @@ def load_unified_config() -> None:
                         if m:
                             k = m.group(1)
                             raw = m.group(2).strip()
+                            raw = re.sub(r"\s+#.*$", "", raw).strip()
                             if (raw.startswith('"') and raw.endswith('"')) or (
                                 raw.startswith("'") and raw.endswith("'")
                             ):
                                 val = raw[1:-1]
                             else:
-                                val = re.sub(r"\s+#.*$", "", raw).strip()
+                                val = raw
                             CONFIG[k] = val
                             if k not in os.environ:
                                 os.environ[k] = val
@@ -75,8 +76,8 @@ DEFAULT_FAIL2BAN_MAXRETRY = os.environ.get("FAIL2BAN_MAXRETRY", CONFIG.get("FAIL
 DEFAULT_FAIL2BAN_BANTIME = os.environ.get("FAIL2BAN_BANTIME", CONFIG.get("FAIL2BAN_BANTIME", "3600")).strip()
 
 DEFAULT_CONNECT_TIMEOUT_SEC = 5
-DEFAULT_PROBE_TIMEOUT_SEC = 8
-DEFAULT_SUBPROCESS_TIMEOUT_SEC = 10
+DEFAULT_PROBE_TIMEOUT_SEC = 12
+DEFAULT_SUBPROCESS_TIMEOUT_SEC = 15
 
 # Configured Environments Metadata
 ENVIRONMENTS: Dict[str, Dict[str, Any]] = {

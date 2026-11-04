@@ -1,26 +1,37 @@
 """
 services/tg_bot/containers.py - Supabase Container Health Inspector
+Target: Linux (POSIX.1-2024 / Python 3.10+)
+Rule: Fully asynchronous non-blocking; handles partial host availability.
 """
 
 import logging
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from tg_bot.cache import get_or_fetch_telemetry
 from tg_bot.config import ENVIRONMENTS, is_rate_limited
-from tg_bot.probe import query_host_telemetry
 from tg_bot.utils import DIVIDER, get_main_keyboard, safe_edit, safe_reply
 
 logger = logging.getLogger("supabase-tg-bot")
 
 
-def format_containers_status(env: str) -> str:
-    """Format container status cards for the given environment."""
+async def format_containers_status(env: str) -> str:
+    """Format container status cards for the given environment asynchronously."""
     info = ENVIRONMENTS.get(env, {})
     domain = info.get("domain", env)
 
-    data = query_host_telemetry(env)
+    data = await get_or_fetch_telemetry(env)
     if not data.get("online"):
-        return f"❌ Host `{domain}` is unreachable. Cannot inspect containers."
+        reason = data.get("reason", "Host unreachable")
+        return (
+            f"🐳 *Supabase Containers: [{env.upper()}]*\n"
+            f"{DIVIDER}\n"
+            f"❌ *Host Unreachable:* `{domain}`\n"
+            f"⚠️ *Diagnostic:* `{reason}`\n"
+            f"{DIVIDER}\n"
+            f"ℹ️ _Cannot inspect containers while host is offline._\n"
+            f"Tap [🔄 Refresh Status] once host comes online."
+        )
 
     c_list = data.get("containers", [])
     if not c_list:
@@ -51,11 +62,11 @@ async def cmd_containers(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     """Handle /containers command."""
     if is_rate_limited():
         return
-    text = format_containers_status("dev")
+    text = await format_containers_status("dev")
     await safe_reply(update, text, get_main_keyboard("dev"))
 
 
 async def handle_containers_callback(query, env: str) -> None:
     """Handle containers button callback."""
-    text = format_containers_status(env)
+    text = await format_containers_status(env)
     await safe_edit(query, text, get_main_keyboard(env))

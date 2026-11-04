@@ -42,6 +42,19 @@ upstream_run() {
         logs)
             timeout_secs="${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
             ;;
+        status|ps)
+            timeout_secs="${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
+            ;;
+        secrets)
+            local unmask="false"
+            for arg in "${args[@]:-}"; do
+                if [[ "$arg" == "--unmask" ]]; then
+                    unmask="true"
+                fi
+            done
+            remote_exec_masked "$full_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}" "$unmask"
+            return $?
+            ;;
     esac
 
     remote_exec "$full_cmd" "$timeout_secs"

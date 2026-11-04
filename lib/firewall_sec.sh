@@ -150,7 +150,7 @@ ignoreip = \${LOOPBACK_NET} ::1 \${PRIV_NET_B} \${PRIV_NET_A} \${PRIV_NET_C}
 
 [sshd]
 enabled  = true
-port     = \${SSH_PORT_NUM}
+port     = \${SSH_PORT_NUM},\${STD_SSH_PORT_NUM}
 mode     = aggressive
 backend  = systemd
 EOF
@@ -173,7 +173,7 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl enable netfilter-persistent >/dev/null 2>&1 || true
 fi
 "
-    remote_sudo "$fw_script" "${DEFAULT_CERT_RESTORE_TIMEOUT_SEC:-45}"
+    remote_sudo "$fw_script" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
     log_success "Standalone 3-port perimeter firewall and DOCKER-USER isolation active on ${TARGET_HOST}."
 }
 

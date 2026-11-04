@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "telegram-bot-studio",
+  "displayName": "Telegram Bot Studio",
+  "version": "1.0.0",
+  "description": "Production toolkit, MCP server, skills, agents, rules, and security hooks for building and operating Telegram Bots.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Scaffold a production Telegram bot with webhook security and inline menus",
+    "Inspect my Telegram bot webhook status and verify command scopes",
+    "Audit this codebase for Telegram Bot API security, rate limits, and token leaks"
+  ],
+  "author": {
+    "name": "Telegram Bot Studio Contributors",
+    "url": "https://core.telegram.org/bots/api"
+  },
+  "homepage": "https://core.telegram.org/bots",
+  "repository": "https://github.com/telegram-bot-studio/telegram-bot-studio",
+  "license": "Apache-2.0",
+  "keywords": [
+    "telegram",
+    "bot-api",
+    "webhooks",
+    "mini-apps",
+    "keyboards",
+    "payments",
+    "mcp"
+  ]
+}

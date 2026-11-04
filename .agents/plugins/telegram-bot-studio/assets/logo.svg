@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="tgGrad" x1="64" y1="64" x2="448" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2AABEE"/>
+      <stop offset="100%" stop-color="#229ED9"/>
+    </linearGradient>
+    <filter id="shadow" x="40" y="40" width="432" height="432" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  <rect x="52" y="52" width="408" height="408" rx="96" fill="url(#tgGrad)" filter="url(#shadow)" stroke="#FFFFFF" stroke-width="8" stroke-opacity="0.25"/>
+  <path d="M138.5 248.2L356.4 164.1C366.5 160.4 375.3 166.6 372.1 181.7L335.0 356.5C332.3 368.9 324.9 371.9 314.6 366.1L258.0 324.4L230.7 350.7C227.7 353.7 225.1 356.3 219.2 356.3L223.3 298.7L328.2 203.9C332.8 199.8 327.2 197.6 321.1 201.6L191.5 283.2L135.6 265.7C123.5 261.9 123.2 253.6 138.5 248.2Z" fill="#FFFFFF"/>
+  <circle cx="380" cy="380" r="54" fill="#0F172A" stroke="#FFFFFF" stroke-width="8"/>
+  <path d="M362 366L376 380L362 394M382 394H398" stroke="#38BDF8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

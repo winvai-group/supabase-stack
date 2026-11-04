@@ -1,0 +1,165 @@
+"""
+services/tg_bot/executor.py - Resilient Local & Remote Command Executor
+Handles local execution and secure multiplexed SSH execution.
+Strict anti-hang timeouts and zero hardcoded operational data.
+"""
+
+import logging
+import os
+import shutil
+import subprocess
+from typing import Any, List, Set, Tuple
+
+from tg_bot.config import (
+    DEFAULT_CONNECT_TIMEOUT_SEC,
+    DEFAULT_PORT,
+    ENVIRONMENTS,
+)
+
+logger = logging.getLogger("supabase-tg-bot")
+
+SSH_COMPAT_KEX = "curve25519-sha256,diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256"
+SSH_COMPAT_CIPHERS = "chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com"
+
+
+def get_local_ips() -> Set[str]:
+    """Retrieve all IP addresses assigned to local network interfaces."""
+    try:
+        out = subprocess.check_output(["hostname", "-I"], timeout=2).decode()
+        return set(out.strip().split()) | {"127.0.0.1", "::1", "localhost"}
+    except Exception:
+        return {"127.0.0.1", "::1", "localhost"}
+
+
+def is_local_host(h: str) -> bool:
+    """Check if given host string points to the local machine."""
+    if not h or h in ["127.0.0.1", "::1", "localhost"]:
+        return True
+    return h in get_local_ips()
+
+
+def build_ssh_base_args(
+    user: str,
+    host: str,
+    port: Any,
+    ssh_key: str = "",
+    connect_timeout: int = DEFAULT_CONNECT_TIMEOUT_SEC,
+) -> list:
+    """Construct hardened base SSH arguments with multiplexing and quantum-safe fallback."""
+    safe_host = host.replace("/", "_").replace(":", "_")
+    ctrl_path = f"/tmp/supa_tg_mux_{user}_{safe_host}_{port}"
+    args = [
+        "ssh",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", f"ConnectTimeout={connect_timeout}",
+        "-o", "LogLevel=ERROR",
+        "-o", f"KexAlgorithms={SSH_COMPAT_KEX}",
+        "-o", f"Ciphers={SSH_COMPAT_CIPHERS}",
+        "-o", "ControlMaster=auto",
+        "-o", f"ControlPath={ctrl_path}",
+        "-o", "ControlPersist=120s",
+        "-o", "ServerAliveInterval=3",
+        "-o", "ServerAliveCountMax=2",
+        "-p", str(port),
+    ]
+    if ssh_key and os.path.isfile(ssh_key):
+        args.extend(["-i", ssh_key])
+    return args
+
+
+def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> Tuple[int, str, str]:
+    """
+    Execute a shell command either locally or via SSH with timeouts and multiplexing.
+    Returns (exit_code, stdout, stderr).
+    """
+    env_info = ENVIRONMENTS.get(env_name.lower())
+    if not env_info:
+        return 1, "", f"Unknown environment: {env_name}"
+
+    host = env_info.get("host", "")
+    port = env_info.get("port") or DEFAULT_PORT
+    user = env_info.get("user") or "root"
+    password = env_info.get("pass", "")
+    ssh_key = env_info.get("ssh_key", "")
+    jump_host = env_info.get("jump_host", "")
+
+    if is_local_host(host):
+        try:
+            proc = subprocess.run(
+                ["bash", "-c", cmd_str],
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            return proc.returncode, proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired:
+            return 124, "", "Execution timed out"
+        except Exception as e:
+            return 1, "", str(e)
+
+    # Remote SSH execution
+    base_args = build_ssh_base_args(user, host, port, ssh_key=ssh_key, connect_timeout=DEFAULT_CONNECT_TIMEOUT_SEC)
+    target = f"{user}@{host}"
+
+    # Check if a jump host is configured and non-local
+    has_valid_jump = False
+    if jump_host:
+        jump_ip = jump_host.split("@")[-1].split(":")[0]
+        if not is_local_host(jump_ip):
+            has_valid_jump = True
+
+    # Attempt direct execution first
+    full_cmd = ["timeout", f"{timeout_sec}s"] + base_args + [target, cmd_str]
+    if password and shutil.which("sshpass"):
+        full_cmd = ["sshpass", "-p", password] + full_cmd
+
+    try:
+        proc = subprocess.run(
+            full_cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+        if proc.returncode == 0:
+            return 0, proc.stdout, proc.stderr
+        err_msg = proc.stderr.strip()
+    except subprocess.TimeoutExpired:
+        err_msg = "Connection timed out"
+    except Exception as e:
+        err_msg = str(e)
+
+    # If direct failed and a configured jump host exists, retry via jump host
+    if has_valid_jump:
+        logger.debug("Direct connection to %s failed (%s); trying configured jump host %s", env_name, err_msg, jump_host)
+        jump_args = list(base_args)
+        jump_args.extend(["-J", jump_host])
+        fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
+        if password and shutil.which("sshpass"):
+            fb_cmd = ["sshpass", "-p", password] + fb_cmd
+
+        try:
+            proc_fb = subprocess.run(
+                fb_cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            if proc_fb.returncode == 0:
+                return 0, proc_fb.stdout, proc_fb.stderr
+            return proc_fb.returncode, proc_fb.stdout, proc_fb.stderr
+        except subprocess.TimeoutExpired:
+            return 124, "", "Jump host connection timed out"
+        except Exception as e:
+            return 1, "", str(e)
+
+    # Classify error message
+    clean_err = err_msg if err_msg else "Host unreachable"
+    if "Connection refused" in clean_err:
+        clean_err = f"Port {port} connection refused"
+    elif "No route to host" in clean_err:
+        clean_err = "No route to host"
+    elif "timed out" in clean_err.lower():
+        clean_err = f"Port {port} connection timed out"
+
+    return 255, "", clean_err

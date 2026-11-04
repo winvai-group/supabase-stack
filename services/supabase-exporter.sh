@@ -7,6 +7,10 @@
 
 set -Eeuo pipefail
 
+# Singleton execution protection
+exec 200>/tmp/supabase-exporter.lock
+flock -n 200 || exit 0
+
 OUTPUT_DIR="/var/lib/node_exporter/textfile_collector"
 TEMP_FILE="${OUTPUT_DIR}/supabase.prom.$$.tmp"
 FINAL_FILE="${OUTPUT_DIR}/supabase.prom"

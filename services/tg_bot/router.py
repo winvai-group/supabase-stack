@@ -10,7 +10,14 @@ from tg_bot.config import OWNER_ID
 from tg_bot.containers import cmd_containers, handle_containers_callback
 from tg_bot.fail2ban import cmd_fail2ban, handle_fail2ban_callback
 from tg_bot.logs import cmd_logs, handle_logs_callback
-from tg_bot.reboot import handle_reboot_confirm_callback, handle_reboot_execute_callback
+from tg_bot.reboot import (
+    cmd_reboot,
+    cmd_restart,
+    handle_reboot_confirm_callback,
+    handle_reboot_execute_callback,
+    handle_restart_confirm_callback,
+    handle_restart_execute_callback,
+)
 from tg_bot.status import cmd_status, format_multi_host_dashboard, handle_env_switch_callback, handle_status_callback
 from tg_bot.utils import DIVIDER, get_main_keyboard, safe_reply
 
@@ -29,6 +36,8 @@ async def cmd_start_or_help(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"*Commands Directory:*\n"
         f"• `/status`     — 🖥️ Cluster health overview\n"
         f"• `/containers` — 🐳 Supabase Docker services\n"
+        f"• `/restart`    — 🔄 Restart Supabase stack\n"
+        f"• `/reboot`     — 🔌 Safe reboot host OS\n"
         f"• `/fail2ban`   — ⛔ Intrusion defense status\n"
         f"• `/logs`       — 📋 SSH security events\n"
         f"• `/help`       — ℹ️ Display this directory\n"
@@ -75,6 +84,12 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     elif data.startswith("reboot_exec_"):
         env = data.split("_")[2]
         await handle_reboot_execute_callback(query, env)
+    elif data.startswith("restart_confirm_"):
+        env = data.split("_")[2]
+        await handle_restart_confirm_callback(query, env)
+    elif data.startswith("restart_exec_"):
+        env = data.split("_")[2]
+        await handle_restart_execute_callback(query, env)
 
 
 async def unauthorized_message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

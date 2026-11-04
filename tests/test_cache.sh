@@ -38,7 +38,7 @@ stage_cert_archive="${stage_cert_dir}/letsencrypt-certs.tar.gz"
 if [[ ! -f "$stage_cert_archive" ]] || ! is_cert_cache_valid "stage"; then
     mkdir -p "$stage_cert_dir"
     tar_tmp="$(mktemp -d)"
-    openssl req -x509 -newkey rsa:2048 -nodes -keyout "${tar_tmp}/privkey.pem" -out "${tar_tmp}/fullchain.pem" -days 30 -subj "/CN=test.example.com" 2>/dev/null
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "${tar_tmp}/privkey.pem" -out "${tar_tmp}/fullchain.pem" -days 30 -subj "/CN=${STAGE_DOMAIN:-stage.example.com}" 2>/dev/null
     cp "${tar_tmp}/fullchain.pem" "${tar_tmp}/cert.pem"
     tar -czf "$stage_cert_archive" -C "$tar_tmp" privkey.pem fullchain.pem cert.pem
     rm -rf "$tar_tmp"
