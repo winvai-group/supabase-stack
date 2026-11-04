@@ -5,20 +5,10 @@ Fetches real-time metrics with strict anti-hang timeouts.
 
 import json
 import logging
-import os
-import subprocess
-import time
-import shutil
 from typing import Any, Dict
 
-from tg_bot.config import (
-    CONFIG,
-    DEFAULT_CONNECT_TIMEOUT_SEC,
-    DEFAULT_PORT,
-    DEFAULT_PROBE_TIMEOUT_SEC,
-    DEFAULT_SUBPROCESS_TIMEOUT_SEC,
-    ENVIRONMENTS,
-)
+from tg_bot.config import DEFAULT_PROBE_TIMEOUT_SEC, ENVIRONMENTS
+from tg_bot.executor import execute_env_command
 
 logger = logging.getLogger("supabase-tg-bot")
 
@@ -105,49 +95,20 @@ def query_host_telemetry(env_name: str) -> Dict[str, Any]:
     if not env_info or not env_info.get("host"):
         return {"online": False, "reason": "Not configured"}
 
-    host = env_info["host"]
-    port = env_info.get("port", CONFIG.get("SSH_PORT", DEFAULT_PORT))
-    user = env_info.get("user") or "root"
-    auth_method = env_info.get("auth_method", "key")
-    password = env_info.get("pass", "")
-    ssh_key = env_info.get("ssh_key", "")
-    jump_host = env_info.get("jump_host", "")
-
-    ssh_cmd = [
-        "ssh",
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=/dev/null",
-        "-o", f"ConnectTimeout={DEFAULT_CONNECT_TIMEOUT_SEC}",
-        "-o", "LogLevel=ERROR",
-        "-p", str(port),
-    ]
-
-    if ssh_key and os.path.isfile(ssh_key):
-        ssh_cmd.extend(["-i", ssh_key])
-
-    if jump_host:
-        ssh_cmd.extend(["-J", jump_host])
-
-    target = f"{user}@{host}"
-    full_cmd = ["timeout", f"{DEFAULT_PROBE_TIMEOUT_SEC}s"] + ssh_cmd + [target, PROBE_SCRIPT]
-    if password and shutil.which("sshpass"):
-        full_cmd = ["sshpass", "-p", password] + full_cmd
-
-    try:
-        proc = subprocess.run(
-            full_cmd,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SEC,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            # Extract last line as JSON
-            lines = [l for l in proc.stdout.strip().split("\n") if l.startswith("{")]
-            if lines:
+    code, stdout, stderr = execute_env_command(
+        env_name,
+        PROBE_SCRIPT,
+        timeout_sec=DEFAULT_PROBE_TIMEOUT_SEC,
+    )
+    if code == 0 and stdout.strip():
+        lines = [l for l in stdout.strip().split("\n") if l.startswith("{")]
+        if lines:
+            try:
                 data = json.loads(lines[-1])
                 data["online"] = True
                 return data
-    except Exception as e:
-        logger.debug("Probe failed for %s: %s", env_name, e)
+            except Exception as e:
+                logger.debug("JSON decode failed for %s probe: %s", env_name, e)
 
-    return {"online": False, "reason": "Unreachable"}
+    reason = stderr.strip() if stderr.strip() else ("Timed out" if code == 124 else "Unreachable")
+    return {"online": False, "reason": reason}

@@ -10,10 +10,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 
 # Check if askpass helper is required
 _needs_askpass() {
-    if [[ -n "${TARGET_PASS:-}" || -n "${TARGET_JUMP_PASS:-}" ]]; then
-        return 0
+    if [[ "${TARGET_AUTH_METHOD:-}" == "key" ]]; then
+        return 1
     fi
     if [[ "${TARGET_AUTH_METHOD:-}" == "password" || "${TARGET_AUTH_METHOD:-}" == "both" || "${TARGET_AUTH_METHOD:-}" == "key+password" ]]; then
+        return 0
+    fi
+    if [[ -n "${TARGET_PASS:-}" ]]; then
         return 0
     fi
     return 1
@@ -60,12 +63,12 @@ _build_ssh_opts() {
         -o "StrictHostKeyChecking=no"
         -o "UserKnownHostsFile=/dev/null"
         -o "LogLevel=ERROR"
-        -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
-        -o "ServerAliveInterval=${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
+        -o "ConnectTimeout=${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
+        -o "ServerAliveInterval=${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
         -o "ServerAliveCountMax=${DEFAULT_SSHD_CLIENT_ALIVE_COUNT_MAX:-3}"
-        -o "ControlMaster=auto"
-        -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
-        -o "ControlPersist=${DEFAULT_HARDEN_TIMEOUT_SEC:-60}s"
+        -o "KexAlgorithms=curve25519-sha256,diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256"
+        -o "Ciphers=chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com"
+        -o "ControlMaster=no"
         -p "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
     )
 
@@ -111,6 +114,13 @@ remote_copy() {
     local dest="$2"
     local timeout_secs="${3:-${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}}"
 
+    # Fast and reliable streaming for single files
+    if [[ -f "$src" ]]; then
+        if cat "$src" | remote_stream_in "cat > '${dest}'" "$timeout_secs"; then
+            return 0
+        fi
+    fi
+
     local helper_path=""
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
@@ -120,12 +130,12 @@ remote_copy() {
         -o "StrictHostKeyChecking=no"
         -o "UserKnownHostsFile=/dev/null"
         -o "LogLevel=ERROR"
-        -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
-        -o "ServerAliveInterval=${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
+        -o "ConnectTimeout=${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
+        -o "ServerAliveInterval=${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
         -o "ServerAliveCountMax=${DEFAULT_SSHD_CLIENT_ALIVE_COUNT_MAX:-3}"
-        -o "ControlMaster=auto"
-        -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
-        -o "ControlPersist=${DEFAULT_HARDEN_TIMEOUT_SEC:-60}s"
+        -o "KexAlgorithms=curve25519-sha256,diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256"
+        -o "Ciphers=chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com"
+        -o "ControlMaster=no"
         -P "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
     )
 
@@ -155,6 +165,13 @@ remote_fetch() {
     local dest="$2"
     local timeout_secs="${3:-${DEFAULT_HARDEN_TIMEOUT_SEC:-60}}"
 
+    # Fast and reliable streaming for single files
+    if remote_stream_out "cat '${src}' 2>/dev/null" "$timeout_secs" > "$dest"; then
+        if [[ -s "$dest" ]]; then
+            return 0
+        fi
+    fi
+
     local helper_path=""
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
@@ -164,12 +181,12 @@ remote_fetch() {
         -o "StrictHostKeyChecking=no"
         -o "UserKnownHostsFile=/dev/null"
         -o "LogLevel=ERROR"
-        -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
-        -o "ServerAliveInterval=${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
+        -o "ConnectTimeout=${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
+        -o "ServerAliveInterval=${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
         -o "ServerAliveCountMax=${DEFAULT_SSHD_CLIENT_ALIVE_COUNT_MAX:-3}"
-        -o "ControlMaster=auto"
-        -o "ControlPath=/tmp/supa_ssh_%h_%p_%r"
-        -o "ControlPersist=${DEFAULT_HARDEN_TIMEOUT_SEC:-60}s"
+        -o "KexAlgorithms=curve25519-sha256,diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256"
+        -o "Ciphers=chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com"
+        -o "ControlMaster=no"
         -P "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
     )
 

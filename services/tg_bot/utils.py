@@ -47,6 +47,7 @@ def get_main_keyboard(active_env: str = "dev") -> InlineKeyboardMarkup:
             InlineKeyboardButton("📋 Security Logs", callback_data=f"logs_{active_env}"),
         ],
         [
+            InlineKeyboardButton("🔄 Restart Stack", callback_data=f"restart_confirm_{active_env}"),
             InlineKeyboardButton("🔌 Safe Reboot", callback_data=f"reboot_confirm_{active_env}"),
         ],
     ]
@@ -54,10 +55,26 @@ def get_main_keyboard(active_env: str = "dev") -> InlineKeyboardMarkup:
 
 
 def get_reboot_confirm_keyboard(env: str) -> InlineKeyboardMarkup:
-    """Confirmation keyboard for host reboot."""
+    """Confirmation keyboard for host reboot or stack restart options."""
     keyboard = [
         [
-            InlineKeyboardButton(f"🔴 Yes, Reboot {env.upper()}", callback_data=f"reboot_exec_{env}"),
+            InlineKeyboardButton("🔄 Restart Supabase Stack", callback_data=f"restart_exec_{env}"),
+        ],
+        [
+            InlineKeyboardButton(f"🔴 Safe Reboot Host OS", callback_data=f"reboot_exec_{env}"),
+        ],
+        [
+            InlineKeyboardButton("❌ Cancel", callback_data=f"status_{env}"),
+        ],
+    ]
+    return InlineKeyboardMarkup(keyboard)
+
+
+def get_restart_confirm_keyboard(env: str) -> InlineKeyboardMarkup:
+    """Confirmation keyboard specifically for Supabase stack restart."""
+    keyboard = [
+        [
+            InlineKeyboardButton(f"🟢 Yes, Restart Stack ({env.upper()})", callback_data=f"restart_exec_{env}"),
             InlineKeyboardButton("❌ Cancel", callback_data=f"status_{env}"),
         ]
     ]

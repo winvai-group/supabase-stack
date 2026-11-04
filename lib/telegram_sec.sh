@@ -179,6 +179,87 @@ curl -s -m ${tg_timeout} -X POST '${tg_api_url}/bot${token}/sendMessage' \
     fi
 }
 
+# Deploy multi-host interactive Telegram bot onto dev host
+deploy_multihost_bot() {
+    local runner="${TELEGRAM_BOT_RUNNER:-dev}"
+    local token="${TELEGRAM_BOT_TOKEN:-}"
+    local owner_id="${TELEGRAM_OWNER_ID:-}"
+    local project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+    if [[ -z "$token" || -z "$owner_id" ]]; then
+        log_warn "TELEGRAM_BOT_TOKEN or TELEGRAM_OWNER_ID is empty. Cannot deploy Telegram bot."
+        return 1
+    fi
+
+    if [[ "$runner" == "dev" ]]; then
+        resolve_env "dev"
+        log_step "Deploying multi-host Telegram bot onto dev host (${TARGET_HOST})..."
+
+        # 1. Transfer code package (services/supabase-tg-bot.py, services/tg_bot/, config/supabase-stack.conf)
+        local tmp_pkg
+        tmp_pkg=$(mktemp)
+        tar -czf "$tmp_pkg" -C "${project_root}" services/supabase-tg-bot.py services/tg_bot config/supabase-stack.conf
+        remote_sudo "mkdir -p /opt/supabase-tg-bot /etc/supabase-stack && chown -R ${TARGET_USER}:${TARGET_USER} /opt/supabase-tg-bot" 30
+        cat "$tmp_pkg" | remote_stream_in "tar -xzf - -C /opt/supabase-tg-bot" 60
+        rm -f "$tmp_pkg"
+
+        # Copy config to /etc/supabase-stack/
+        remote_sudo "cp -f /opt/supabase-tg-bot/config/supabase-stack.conf /etc/supabase-stack/supabase-stack.conf && chmod 0600 /etc/supabase-stack/supabase-stack.conf" 15
+
+        # Also copy SSH keys for access to stage and prod if available
+        remote_sudo "mkdir -p /home/${TARGET_USER}/.ssh && chmod 700 /home/${TARGET_USER}/.ssh" 15
+        if [[ -f "/home/antigravity/.ssh/id_ed25519" ]]; then
+            cat "/home/antigravity/.ssh/id_ed25519" | remote_stream_in "cat > /home/${TARGET_USER}/.ssh/id_ed25519 && chmod 600 /home/${TARGET_USER}/.ssh/id_ed25519 && chown ${TARGET_USER}:${TARGET_USER} /home/${TARGET_USER}/.ssh/id_ed25519" 30
+        fi
+
+        # 2. Setup Python environment and install python-telegram-bot
+        local setup_script="
+set -Eeuo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq >/dev/null 2>&1 || true
+apt-get install -y -qq python3 python3-pip python3-venv >/dev/null 2>&1 || true
+
+if [ ! -d /opt/supabase-tg-bot/venv ]; then
+    python3 -m venv /opt/supabase-tg-bot/venv
+fi
+
+/opt/supabase-tg-bot/venv/bin/pip install --upgrade pip >/dev/null 2>&1 || true
+/opt/supabase-tg-bot/venv/bin/pip install --timeout 30 'python-telegram-bot>=21.0' 'httpx>=0.27.0' >/dev/null 2>&1 || \
+    pip install --break-system-packages --timeout 30 'python-telegram-bot>=21.0' 'httpx>=0.27.0' >/dev/null 2>&1 || true
+
+chown -R ${TARGET_USER}:${TARGET_USER} /opt/supabase-tg-bot
+
+# Systemd unit
+cat << 'EOF' > /etc/systemd/system/supabase-tg-bot.service
+[Unit]
+Description=Supabase Stack Interactive Multi-Host Telegram Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=${TARGET_USER}
+Group=${TARGET_USER}
+WorkingDirectory=/opt/supabase-tg-bot
+Environment=HOME=/home/${TARGET_USER}
+Environment=PYTHONPATH=/opt/supabase-tg-bot/services
+ExecStart=/opt/supabase-tg-bot/venv/bin/python3 /opt/supabase-tg-bot/services/supabase-tg-bot.py
+Restart=always
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable supabase-tg-bot
+systemctl restart supabase-tg-bot
+"
+        remote_sudo "$setup_script" 180
+        log_success "Multi-host Telegram bot deployed and started on dev host (${TARGET_HOST})."
+    fi
+}
+
 # Manage multi-host interactive Telegram bot daemon
 manage_multihost_bot() {
     local action="${1:-status}"
@@ -189,18 +270,34 @@ manage_multihost_bot() {
     if [[ "$runner" == "dev" ]]; then
         resolve_env "dev"
         case "$action" in
+            deploy)
+                deploy_multihost_bot
+                ;;
             test)
                 test_telegram_alert
                 ;;
             start)
                 log_step "Starting multi-host interactive Telegram bot service on dev host (${TARGET_HOST})..."
-                remote_sudo "systemctl start supabase-tg-bot" "$exec_timeout"
+                if ! remote_exec "systemctl list-unit-files 2>/dev/null | grep -q '^supabase-tg-bot\.service'" "$probe_timeout" >/dev/null 2>&1; then
+                    deploy_multihost_bot
+                else
+                    remote_sudo "systemctl start supabase-tg-bot" "$exec_timeout"
+                fi
                 log_success "Telegram bot service started on ${TARGET_HOST}."
                 ;;
             stop)
                 log_step "Stopping Telegram bot service on dev host (${TARGET_HOST})..."
                 remote_sudo "systemctl stop supabase-tg-bot" "$exec_timeout"
                 log_success "Telegram bot service stopped on ${TARGET_HOST}."
+                ;;
+            restart)
+                log_step "Restarting multi-host interactive Telegram bot service on dev host (${TARGET_HOST})..."
+                if ! remote_exec "systemctl list-unit-files 2>/dev/null | grep -q '^supabase-tg-bot\.service'" "$probe_timeout" >/dev/null 2>&1; then
+                    deploy_multihost_bot
+                else
+                    remote_sudo "systemctl restart supabase-tg-bot" "$exec_timeout"
+                fi
+                log_success "Telegram bot service restarted on ${TARGET_HOST}."
                 ;;
             status)
                 if remote_exec "systemctl is-active --quiet supabase-tg-bot" "$probe_timeout" >/dev/null 2>&1; then
@@ -210,7 +307,7 @@ manage_multihost_bot() {
                 fi
                 ;;
             *)
-                die "Unknown tg-bot subcommand: '${action}'. Allowed: start, stop, status, test"
+                die "Unknown tg-bot subcommand: '${action}'. Allowed: start, stop, restart, status, deploy, test"
                 ;;
         esac
     else
@@ -236,7 +333,7 @@ manage_multihost_bot() {
                 fi
                 ;;
             *)
-                die "Unknown tg-bot subcommand: '${action}'. Allowed: start, stop, status, test"
+                die "Unknown tg-bot subcommand: '${action}'. Allowed: start, stop, restart, status, test"
                 ;;
         esac
     fi

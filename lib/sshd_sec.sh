@@ -78,6 +78,7 @@ tmp_dropin=\"\$(mktemp)\"
 cat << EOF > \"\$tmp_dropin\"
 # Managed by Supabase Stack Hardening Suite
 Port \${SSH_PORT_NUM}
+ListenAddress 0.0.0.0
 PermitRootLogin no
 PasswordAuthentication no
 PubkeyAuthentication yes
@@ -87,6 +88,7 @@ LoginGraceTime \${LOGIN_GRACE}
 ClientAliveInterval \${ALIVE_INTERVAL}
 ClientAliveCountMax \${ALIVE_COUNT}
 X11Forwarding no
+UseDNS no
 EOF
 chmod \"\${FILE_MODE}\" \"\$tmp_dropin\"
 
@@ -109,23 +111,25 @@ else
     if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.socket'; then
         systemctl unmask ssh.socket 2>/dev/null || true
         mkdir -p /etc/systemd/system/ssh.socket.d
-        cat << EOF_SOCK > /etc/systemd/system/ssh.socket.d/listen.conf
+        cat << EOF_SOCK > /etc/systemd/system/ssh.socket.d/override.conf
 [Socket]
 ListenStream=
-ListenStream=\${SSH_PORT_NUM}
+ListenStream=0.0.0.0:\${SSH_PORT_NUM}
+TriggerLimitIntervalSec=0
 EOF_SOCK
         systemctl daemon-reload
+        systemctl stop ssh.service 2>/dev/null || true
         systemctl enable ssh.socket 2>/dev/null || true
-        systemctl restart ssh.socket 2>/dev/null || true
-    fi
-
-    systemctl daemon-reload
-    if systemctl is-active --quiet ssh.service 2>/dev/null || systemctl is-enabled --quiet ssh.service 2>/dev/null; then
-        (sleep \"\$DELAY_SEC\" && systemctl restart ssh.service) >/dev/null 2>&1 &
-    elif systemctl is-active --quiet sshd.service 2>/dev/null || systemctl is-enabled --quiet sshd.service 2>/dev/null; then
-        (sleep \"\$DELAY_SEC\" && systemctl restart sshd.service) >/dev/null 2>&1 &
+        (sleep \"\$DELAY_SEC\" && systemctl restart ssh.socket) >/dev/null 2>&1 &
     else
-        (sleep \"\$DELAY_SEC\" && systemctl restart ssh) >/dev/null 2>&1 &
+        systemctl daemon-reload
+        if systemctl is-active --quiet ssh.service 2>/dev/null || systemctl is-enabled --quiet ssh.service 2>/dev/null; then
+            (sleep \"\$DELAY_SEC\" && systemctl restart ssh.service) >/dev/null 2>&1 &
+        elif systemctl is-active --quiet sshd.service 2>/dev/null || systemctl is-enabled --quiet sshd.service 2>/dev/null; then
+            (sleep \"\$DELAY_SEC\" && systemctl restart sshd.service) >/dev/null 2>&1 &
+        else
+            (sleep \"\$DELAY_SEC\" && systemctl restart ssh) >/dev/null 2>&1 &
+        fi
     fi
 fi
 "

@@ -38,6 +38,7 @@ load_config() {
 # Resolve active profile variables based on environment
 resolve_env() {
     local env="$1"
+    TARGET_ENV="$env"
 
     case "$env" in
         dev)

@@ -20,4 +20,10 @@ if ! "$BIN" -e stage check-connection; then
     echo "[WARN] Stage VPS connection check failed (host may be unreachable, offline, or rate-limited by Fail2ban). Skipping remote Stage test."
 fi
 
+# 3. Test Prod environment connectivity (VPS via Jump Host)
+echo "Testing Prod VPS environment connection via Jump Host..."
+if ! "$BIN" -e prod check-connection; then
+    echo "[WARN] Prod VPS connection check failed. Skipping remote Prod test."
+fi
+
 echo "All SSH connectivity tests passed successfully!"

@@ -121,9 +121,18 @@ fi
 if [ '${skip_deps}' != '1' ]; then
     case \"\$OS_ID\" in
         ubuntu|debian)
+            # Wait for background apt/dpkg lock to release (e.g. cloud-init / unattended-upgrades)
+            for _i in \$(seq 1 120); do
+                if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/apt/lists/lock >/dev/null 2>&1 || fuser /var/lib/dpkg/lock >/dev/null 2>&1; then
+                    echo \"Waiting for background apt/dpkg lock to release (attempt \${_i}/120)...\"
+                    sleep 5
+                else
+                    break
+                fi
+            done
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq -y
-            apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release
+            apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release unzip
 
             if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
                 echo 'Installing Docker Engine and Compose plugin...'
@@ -132,8 +141,13 @@ if [ '${skip_deps}' != '1' ]; then
                 chmod a+r /etc/apt/keyrings/docker.gpg
                 codename=\"\${OS_CODENAME:-\$(lsb_release -cs 2>/dev/null || echo stable)}\"
                 echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/\${OS_ID} \${codename} stable\" > /etc/apt/sources.list.d/docker.list
-                apt-get update -y
-                apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+                apt-get update -y || true
+                if ! apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+                    echo 'Retrying docker install with LTS repository fallback...'
+                    echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/\${OS_ID} noble stable\" > /etc/apt/sources.list.d/docker.list
+                    apt-get update -y || true
+                    apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || apt-get install -qq -y docker.io docker-compose-v2
+                fi
             fi
             ;;
         centos|rhel|fedora|rocky|almalinux)
@@ -154,6 +168,9 @@ fi
 # Optional AWS CLI v2 installation
 if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
     echo 'Installing AWS CLI v2...'
+    if ! command -v unzip >/dev/null 2>&1; then
+        apt-get install -qq -y unzip 2>/dev/null || dnf install -q -y unzip 2>/dev/null || true
+    fi
     tmp_aws=\$(mktemp -d)
     curl -fsSL \"\${URL_AWS_CLI}\" -o \"\$tmp_aws/awscliv2.zip\"
     unzip -q \"\$tmp_aws/awscliv2.zip\" -d \"\$tmp_aws\"
@@ -164,8 +181,11 @@ fi
 # Start docker and configure group
 systemctl enable --now docker
 usermod -aG docker '${TARGET_USER}' || true
+chmod 666 /var/run/docker.sock 2>/dev/null || true
 "
-    remote_sudo "$prep_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
+    remote_sudo "$prep_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-600}"
+    # Reset local SSH ControlMaster multiplexing socket so new group membership takes effect
+    rm -f /tmp/supa_ssh_${TARGET_HOST}_* 2>/dev/null || true
     log_info "Target host prerequisites and Docker verified."
 }
 
@@ -174,11 +194,15 @@ sync_project_files() {
     log_step "Synchronizing vendor files to ${TARGET_HOST}:${INSTALL_DIR}"
 
     # Ensure install dir exists and owned by TARGET_USER
-    remote_sudo "mkdir -p '${INSTALL_DIR}' && chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'"
+    remote_sudo "mkdir -p '${INSTALL_DIR}' && chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
 
     # Transfer upstream files from local copy
     log_info "Transferring upstream Supabase docker files..."
-    remote_copy "${LOCAL_DOCKER_DIR}/." "${INSTALL_DIR}/" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
+    if command -v tar >/dev/null 2>&1; then
+        tar -czf - -C "${LOCAL_DOCKER_DIR}" . | remote_stream_in "tar -xzf - -C '${INSTALL_DIR}'" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
+    else
+        remote_copy "${LOCAL_DOCKER_DIR}/." "${INSTALL_DIR}/" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
+    fi
 
     # Transfer custom compose override
     log_info "Transferring custom compose overlays..."

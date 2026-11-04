@@ -4,8 +4,10 @@ services/supabase-tg-bot.py - Multi-Host Interactive Telegram Bot for Supabase S
 Target: Linux (POSIX.1-2024 / Python 3.10+)
 Library: python-telegram-bot (v21+)
 Security: Strict Owner-Only Access (TELEGRAM_OWNER_ID), drops unauthorized messages.
+Architecture: Non-blocking asynchronous event loop with parallel background cache worker.
 """
 
+import asyncio
 import logging
 import os
 import sys
@@ -22,14 +24,17 @@ from telegram.ext import (
     ApplicationBuilder,
     CallbackQueryHandler,
     CommandHandler,
+    ContextTypes,
     MessageHandler,
     filters,
 )
 
+from tg_bot.cache import telemetry_background_worker
 from tg_bot.config import BOT_TOKEN, OWNER_ID
 from tg_bot.containers import cmd_containers
 from tg_bot.fail2ban import cmd_fail2ban
 from tg_bot.logs import cmd_logs
+from tg_bot.reboot import cmd_reboot, cmd_restart
 from tg_bot.router import callback_router, cmd_start_or_help, unauthorized_message_handler
 from tg_bot.status import cmd_status
 
@@ -46,11 +51,13 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 async def post_init(application: Application) -> None:
-    """Register commands directory with Telegram API."""
+    """Register commands directory with Telegram API and launch background poller."""
     try:
         commands = [
             BotCommand("status", "🖥️ Multi-host cluster health"),
             BotCommand("containers", "🐳 Supabase Docker services"),
+            BotCommand("restart", "🔄 Restart Supabase stack"),
+            BotCommand("reboot", "🔌 Safe reboot host OS"),
             BotCommand("fail2ban", "⛔ Intrusion defense status"),
             BotCommand("logs", "📋 Security events log"),
             BotCommand("help", "ℹ️ Display command directory"),
@@ -58,7 +65,17 @@ async def post_init(application: Application) -> None:
         await application.bot.set_my_commands(commands)
     except Exception as e:
         logger.debug("Failed setting bot commands: %s", e)
+
+    # Launch non-blocking telemetry background cache worker
+    asyncio.create_task(telemetry_background_worker(interval_sec=30))
     logger.info("Bot application initialized for Owner ID: %d", OWNER_ID)
+
+
+async def global_error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Log network glitches and transient Telegram errors without crashing daemon."""
+    err = context.error
+    if err:
+        logger.warning("Telegram network or request event: %s (%s)", type(err).__name__, err)
 
 
 def main() -> None:
@@ -85,14 +102,17 @@ def main() -> None:
     app.add_handler(CommandHandler(["start", "help"], cmd_start_or_help, filters=owner_filter))
     app.add_handler(CommandHandler("status", cmd_status, filters=owner_filter))
     app.add_handler(CommandHandler("containers", cmd_containers, filters=owner_filter))
+    app.add_handler(CommandHandler("restart", cmd_restart, filters=owner_filter))
+    app.add_handler(CommandHandler("reboot", cmd_reboot, filters=owner_filter))
     app.add_handler(CommandHandler("fail2ban", cmd_fail2ban, filters=owner_filter))
     app.add_handler(CommandHandler("logs", cmd_logs, filters=owner_filter))
 
     app.add_handler(CallbackQueryHandler(callback_router))
     app.add_handler(MessageHandler(filters.ALL & ~owner_filter, unauthorized_message_handler))
+    app.add_error_handler(global_error_handler)
 
     try:
-        app.run_polling(drop_pending_updates=True)
+        app.run_polling(drop_pending_updates=True, allowed_updates=["message", "callback_query"])
     except InvalidToken:
         logger.critical("Fatal: Provided TELEGRAM_BOT_TOKEN rejected by Telegram API.")
         sys.exit(2)

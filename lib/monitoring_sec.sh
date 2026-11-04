@@ -31,7 +31,7 @@ configure_target_monitoring() {
     local dir_mode_restricted="${DIR_MODE_RESTRICTED:-0750}"
     local file_mode_std="${FILE_MODE_STD:-0644}"
 
-    local scrape_interval="${DEFAULT_COMMAND_TIMEOUT_SEC:-15}s"
+    local scrape_interval="${MONITORING_SCRAPE_INTERVAL:-30s}"
     local scrape_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-10}s"
     local download_timeout="${DEFAULT_CERT_RESTORE_TIMEOUT_SEC:-45}"
     local overall_timeout=$(( DEFAULT_HARDEN_TIMEOUT_SEC + DEFAULT_REMOTE_EXEC_TIMEOUT_SEC ))

@@ -22,6 +22,22 @@ get_image_cache_dir() {
     local base_dir
     base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/cache/images"
     ensure_dir "$base_dir" "${DIR_MODE_STD:-0755}"
+
+    # If running in a git worktree and local cache is empty, check common repo dir
+    if ! find "$base_dir" -maxdepth 1 -name "*.tar" -size +0c 2>/dev/null | grep -q .; then
+        if command -v git >/dev/null 2>&1; then
+            local common_git
+            common_git=$(git rev-parse --git-common-dir 2>/dev/null || true)
+            if [[ -n "$common_git" && -d "$(dirname "$common_git")/cache/images" ]]; then
+                local fallback_dir="$(dirname "$common_git")/cache/images"
+                if find "$fallback_dir" -maxdepth 1 -name "*.tar" -size +0c 2>/dev/null | grep -q .; then
+                    echo "$fallback_dir"
+                    return 0
+                fi
+            fi
+        fi
+    fi
+
     echo "$base_dir"
 }
 

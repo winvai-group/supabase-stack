@@ -4,6 +4,7 @@ services/supabase-watchdog.py - Autonomous Host Watchdog & Alert Dispatcher
 Runs as a lightweight systemd service on each server of Supabase Stack.
 Zero third-party pip dependencies (uses Python standard library: urllib, json, subprocess).
 Alerts TELEGRAM_OWNER_ID via HTTPS POST whenever critical thresholds are breached.
+Provides granular root-cause diagnostics (top processes) for CPU and RAM spikes.
 """
 
 import json
@@ -72,15 +73,14 @@ def send_telegram_alert(text: str) -> bool:
     return False
 
 
-def get_cpu_percent(sample_duration: float = 1.0) -> float:
+def get_cpu_percent(sample_duration: float = 0.5) -> float:
     """Calculate CPU utilization from /proc/stat."""
     try:
         def read_stat():
             with open("/proc/stat", "r") as f:
                 fields = [float(x) for x in f.readline().strip().split()[1:]]
             idle = fields[3] + (fields[4] if len(fields) > 4 else 0)
-            total = sum(fields)
-            return idle, total
+            return idle, sum(fields)
 
         idle1, total1 = read_stat()
         time.sleep(sample_duration)
@@ -130,6 +130,46 @@ def get_disk_percent() -> tuple[float, float, float]:
     return 0.0, 0.0, 0.0
 
 
+def get_top_cpu_processes(limit: int = 3) -> str:
+    """Retrieve top CPU-consuming processes for diagnostic alerting."""
+    try:
+        out = subprocess.check_output(
+            ["ps", "-eo", "pid,comm,%cpu,%mem", "--sort=-%cpu"],
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        ).decode("utf-8")
+        lines = [l.strip() for l in out.strip().split("\n") if l.strip()][1 : limit + 1]
+        items = []
+        for l in lines:
+            parts = l.split(None, 3)
+            if len(parts) >= 4:
+                pid, cmd, cpu, mem = parts[0], parts[1], parts[2], parts[3]
+                items.append(f"• `[{pid}]` `{cmd}`: `{cpu}% CPU` | `{mem}% RAM`")
+        return "\n".join(items) if items else "• None"
+    except Exception:
+        return "• N/A"
+
+
+def get_top_ram_processes(limit: int = 3) -> str:
+    """Retrieve top RAM-consuming processes for diagnostic alerting."""
+    try:
+        out = subprocess.check_output(
+            ["ps", "-eo", "pid,comm,%mem,%cpu", "--sort=-%mem"],
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        ).decode("utf-8")
+        lines = [l.strip() for l in out.strip().split("\n") if l.strip()][1 : limit + 1]
+        items = []
+        for l in lines:
+            parts = l.split(None, 3)
+            if len(parts) >= 4:
+                pid, cmd, mem, cpu = parts[0], parts[1], parts[2], parts[3]
+                items.append(f"• `[{pid}]` `{cmd}`: `{mem}% RAM` | `{cpu}% CPU`")
+        return "\n".join(items) if items else "• None"
+    except Exception:
+        return "• N/A"
+
+
 def check_failed_supabase_containers() -> list[str]:
     """Check for any stopped or restarting Supabase containers."""
     failed = []
@@ -154,7 +194,7 @@ def check_failed_supabase_containers() -> list[str]:
 
 
 def check_new_banned_ips() -> list[str]:
-    """Check for newly banned IPs in fail2ban."""
+    """Check for newly banned IPs in fail2ban safely without crashing."""
     newly_banned = []
     try:
         out = subprocess.check_output(
@@ -180,23 +220,28 @@ def main_watchdog_loop():
     while True:
         now = time.time()
 
-        # 1. CPU Check
+        # 1. CPU Check with granular process identification
         cpu_pct = get_cpu_percent(sample_duration=0.5)
         if cpu_pct >= CPU_THRESHOLD and (now - LAST_ALERT_TIMES["cpu"]) >= COOLDOWN_SEC:
             LAST_ALERT_TIMES["cpu"] = now
+            top_cpu = get_top_cpu_processes(limit=3)
             msg = (
                 f"🚨 *[CPU ALERT]* `[{ENV_NAME}]`\n"
                 f"━━━━━━━━━━━━━━━━━━━━\n"
                 f"🖥️ *Host:* `{SERVER_NAME}`\n"
                 f"🔥 *Utilization:* `{cpu_pct}%` (Threshold: `{CPU_THRESHOLD}%`)\n"
                 f"🕒 *Time:* `{time.strftime('%Y-%m-%d %H:%M:%S')}`\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"🔝 *Top Consuming Processes:*\n"
+                f"{top_cpu}\n"
             )
             send_telegram_alert(msg)
 
-        # 2. RAM Check
+        # 2. RAM Check with process identification
         ram_pct, ram_used, ram_total = get_ram_percent()
         if ram_pct >= RAM_THRESHOLD and (now - LAST_ALERT_TIMES["ram"]) >= COOLDOWN_SEC:
             LAST_ALERT_TIMES["ram"] = now
+            top_ram = get_top_ram_processes(limit=3)
             msg = (
                 f"🚨 *[RAM ALERT]* `[{ENV_NAME}]`\n"
                 f"━━━━━━━━━━━━━━━━━━━━\n"
@@ -204,6 +249,9 @@ def main_watchdog_loop():
                 f"📊 *Memory:* `{ram_pct}%` (`{ram_used} GB` / `{ram_total} GB`)\n"
                 f"⚠️ *Threshold:* `{RAM_THRESHOLD}%`\n"
                 f"🕒 *Time:* `{time.strftime('%Y-%m-%d %H:%M:%S')}`\n"
+                f"━━━━━━━━━━━━━━━━━━━━\n"
+                f"🔝 *Top Memory Processes:*\n"
+                f"{top_ram}\n"
             )
             send_telegram_alert(msg)
 

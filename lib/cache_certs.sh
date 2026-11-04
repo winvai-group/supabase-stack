@@ -54,11 +54,22 @@ is_cert_cache_valid() {
 
     # Check if certificate is valid for at least required seconds (default: 1 day)
     local check_sec="${DEFAULT_CERT_CHECKEND_SEC:-86400}"
-    if echo "$cert_text" | openssl x509 -noout -checkend "$check_sec" >/dev/null 2>&1; then
-        return 0
-    else
+    if ! echo "$cert_text" | openssl x509 -noout -checkend "$check_sec" >/dev/null 2>&1; then
         return 1
     fi
+
+    # Check if certificate matches expected TARGET_DOMAIN if configured
+    local expected_domain="${TARGET_DOMAIN:-}"
+    if [[ -n "$expected_domain" ]]; then
+        local cert_subject cert_san
+        cert_subject=$(echo "$cert_text" | openssl x509 -noout -subject 2>/dev/null || true)
+        cert_san=$(echo "$cert_text" | openssl x509 -noout -ext subjectAltName 2>/dev/null || true)
+        if ! echo "$cert_subject $cert_san" | grep -q "$expected_domain"; then
+            return 1
+        fi
+    fi
+
+    return 0
 }
 
 backup_certs() {
