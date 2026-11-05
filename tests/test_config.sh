@@ -46,10 +46,11 @@ fi
 echo -n "Test 3b: Resolve 'stage' profile with jump host flag... "
 export CLI_USE_JUMP=1
 resolve_env "stage"
-if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && "$TARGET_JUMP_HOST" == "$JUMP_HOST" && "$TARGET_USE_JUMP" == "true" ]]; then
+expected_jump="${STAGE_JUMP_HOST:-${JUMP_HOST:-}}"
+if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && "$TARGET_JUMP_HOST" == "$expected_jump" && "$TARGET_USE_JUMP" == "true" ]]; then
     echo "PASS (JUMP_SPEC=$TARGET_JUMP_SPEC)"
 else
-    echo "FAIL (Unexpected jump values: JUMP=$TARGET_JUMP_HOST, EXPECTED=$JUMP_HOST, USE_JUMP=$TARGET_USE_JUMP)"
+    echo "FAIL (Unexpected jump values: JUMP=$TARGET_JUMP_HOST, EXPECTED=$expected_jump, USE_JUMP=$TARGET_USE_JUMP)"
     exit 1
 fi
 unset CLI_USE_JUMP
