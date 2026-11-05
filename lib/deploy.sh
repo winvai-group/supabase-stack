@@ -292,11 +292,8 @@ rm -f volumes/api/envoy/lds.template.yaml.old
 # Generate secrets using upstream generators only on fresh installation (masked console output)
 if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
     echo 'Generating secrets and cryptographic keys (console output masked)...'
-    sh utils/generate-keys.sh --update-env | sed -E \
-        -e 's/^([A-Za-z0-9_]*(SECRET|KEY|PASSWORD|TOKEN|PASS|JWKS)[A-Za-z0-9_]*)=.+$/\1=**************** [MASKED]/' \
-        -e 's/(New database password: ).+$/\1**************** [MASKED]/'
-    sh utils/add-new-auth-keys.sh --update-env | sed -E \
-        -e 's/^([A-Za-z0-9_]*(SECRET|KEY|PASSWORD|TOKEN|PASS|JWKS)[A-Za-z0-9_]*)=.+$/\1=**************** [MASKED]/'
+    sh utils/generate-keys.sh --update-env | ${REMOTE_MASK_FILTER}
+    sh utils/add-new-auth-keys.sh --update-env | ${REMOTE_MASK_FILTER}
 fi
 "
     remote_exec "$env_config_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
@@ -331,13 +328,9 @@ start_target_stack() {
 
     if [[ "$REMOVE_SUPERUSER" == "true" ]]; then
         enforce_remove_superuser
+    else
+        configure_studio_mcp_db_role
     fi
-
-    # Configure Studio MCP database credentials
-    log_step "Configuring Studio MCP server database credentials"
-    local mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
-    remote_exec "$mcp_role_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
-    log_info "Studio MCP credentials configured."
 
     # Cache active certificates locally on stage/prod to prevent ACME rate limits
     if [[ "$TARGET_SSL_MODE" != "self-signed" ]]; then

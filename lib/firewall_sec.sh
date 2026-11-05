@@ -67,13 +67,18 @@ fi
 
 # 2. Install iptables-persistent non-interactively if missing
 if ! command -v netfilter-persistent >/dev/null 2>&1; then
-    if command -v debconf-set-selections >/dev/null 2>&1; then
-        echo iptables-persistent iptables-persistent/autosave_v4 boolean false | debconf-set-selections || true
-        echo iptables-persistent iptables-persistent/autosave_v6 boolean false | debconf-set-selections || true
+    if command -v apt-get >/dev/null 2>&1; then
+        if command -v debconf-set-selections >/dev/null 2>&1; then
+            echo iptables-persistent iptables-persistent/autosave_v4 boolean false | debconf-set-selections || true
+            echo iptables-persistent iptables-persistent/autosave_v6 boolean false | debconf-set-selections || true
+        fi
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq >/dev/null 2>&1 || true
+        apt-get install -y -qq iptables-persistent netfilter-persistent >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null 2>&1; then
+        dnf install -y -q iptables-services >/dev/null 2>&1 || true
+        systemctl enable iptables >/dev/null 2>&1 || true
     fi
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq >/dev/null 2>&1 || true
-    apt-get install -y -qq iptables-persistent netfilter-persistent >/dev/null 2>&1 || true
 fi
 
 # 3. Setup host INPUT chain (Host 3-port perimeter)

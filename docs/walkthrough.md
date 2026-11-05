@@ -8,20 +8,31 @@ The **Supabase Stack** self-hosting deployment service has been built, tested, e
 
 ### Architecture & Immutability
 - Preserved all upstream vendor sources in `supabase-master/docker/*` completely untouched.
-- Modular, single-responsibility libraries (< 300 lines each) in [`lib/`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib):
+- Modular, single-responsibility libraries (< 300–400 lines each) in [`lib/`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib):
   - [`lib/common.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/common.sh): Strict error traps, colorized logging, millisecond-precision backups (`YYYYMMDD_HHMMSS_mmm`), explicit network timeouts.
-  - [`lib/config.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/config.sh): Configuration loader and environment profile resolver (`dev`, `stage`, `prod`).
-  - [`lib/ssh.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh.sh): Non-blocking SSH/SCP abstraction with ephemeral `SSH_ASKPASS`, Base64-encoded sudo execution, and jump-host proxying (`-J <jump_host>`).
-  - [`lib/docker.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/docker.sh): Docker Compose abstraction and container inspection.
+  - [`lib/known_hosts.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/known_hosts.sh): Automated safe known_hosts remediation, targeted entry pruning via `ssh-keygen -R`, and non-blocking keyscan without wiping unrelated hosts.
+  - [`lib/config.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/config.sh): Configuration loader and environment profile resolver (`dev`, `stage`, `prod`) with centralized Jump Host resolution.
+  - [`lib/ssh.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh.sh): Non-blocking SSH/SCP abstraction with ephemeral `SSH_ASKPASS`, Base64-encoded sudo execution, jump-host proxying (`-J`), and automated host key retry.
+  - [`lib/docker.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/docker.sh): Docker Compose abstraction and container inspection delegating to upstream wrappers.
   - [`lib/ssl.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssl.sh): OpenSSL self-signed certificate generation with Subject Alternative Names (SAN) for dev, and automated Let's Encrypt for stage/prod.
   - [`lib/templates.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/templates.sh): Responsive email templates deployment and GoTrue internal HTTP provider integration.
-  - [`lib/superuser.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/superuser.sh): Non-superuser access enforcer and public schema ownership reassigner.
+  - [`lib/superuser.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/superuser.sh): Non-superuser access enforcer, public schema ownership reassigner, and Studio MCP role configurator.
   - [`lib/mask.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/mask.sh): Real-time secret masking filter replacing passwords, tokens, and keys with `**************** [MASKED]`.
-  - [`lib/upstream.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/upstream.sh): Upstream Docker script and utility flag dispatcher (`setup.sh`, `run.sh`, `update.sh`, `reset.sh`, `generate-keys.sh`, `add-new-auth-keys.sh`, `rotate-new-api-keys.sh`, `upgrade-pg17.sh`, `db-passwd.sh`, `reassign-owner.sh`).
+  - [`lib/upstream.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/upstream.sh): Upstream Docker script and utility flag dispatcher with reusable masked runners (`setup.sh`, `run.sh`, `update.sh`, `reset.sh`, `generate-keys.sh`, `add-new-auth-keys.sh`, `rotate-new-api-keys.sh`, `upgrade-pg17.sh`, `db-passwd.sh`, `reassign-owner.sh`).
   - [`lib/studio.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/studio.sh): Studio credentials extractor and Windows 11 browser access helpers.
   - [`lib/deploy.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/deploy.sh): Remote machine bootstrapper with automated IPv4 prioritization, DNS optimization, and online LVM disk expansion.
   - [`lib/verify.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/verify.sh): End-to-end service integration and health probe engine.
-  - [`lib/hosts.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/hosts.sh): Developer workstation `/etc/hosts` & Windows 11 `hosts` helper.
+  - [`lib/hosts.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/hosts.sh): Developer workstation `/etc/hosts` & Windows 11 `hosts` helper supporting dev, stage, and prod.
+
+### Automated Safe Known Hosts Remediation
+- Resolves `REMOTE HOST IDENTIFICATION HAS CHANGED` and `Host key verification failed` automatically when an OS is reinstalled or server recreated.
+- Targeted entry removal via `ssh-keygen -R <host>` and `ssh-keygen -R [<host>]:<port>` avoids destroying unrelated credentials in `~/.ssh/known_hosts`.
+- Backs up `known_hosts` with millisecond precision before modifications.
+- Automatically re-scans and saves new host keys during connection retries and provides manual CLI commands (`clean-known-hosts`, `refresh-known-hosts`, `--clean-known-hosts`).
+
+### Centralized Jump Host & Dynamic Routing
+- Centralized Jump Host configuration in `config/supabase-stack.conf` (`USE_JUMP_HOST`, `JUMP_HOST`, `JUMP_PORT`, `JUMP_USER`, `JUMP_AUTH_METHOD`, `JUMP_PASS`, `JUMP_SSH_KEY`) eliminates redundant definitions across `dev`, `stage`, and `prod`.
+- Selective activation via `--jump` / `-j` and explicit direct override via `--no-jump` / `--direct`.
 
 ### Zero Secret Exposure (Masking)
 During `setup`, `generate-keys`, `add-new-auth-keys`, and `rotate-new-api-keys`, all credentials output to the terminal are intercepted and masked:

@@ -79,6 +79,24 @@ DEFAULT_CONNECT_TIMEOUT_SEC = 5
 DEFAULT_PROBE_TIMEOUT_SEC = 12
 DEFAULT_SUBPROCESS_TIMEOUT_SEC = 15
 
+# Centralized Jump Host / Bastion Configuration
+USE_JUMP_HOST = os.environ.get("USE_JUMP_HOST", CONFIG.get("USE_JUMP_HOST", "false")).strip().lower() in ("true", "1", "yes")
+CENTRAL_JUMP_HOST = os.environ.get("JUMP_HOST", CONFIG.get("JUMP_HOST", "")).strip()
+CENTRAL_JUMP_PORT = os.environ.get("JUMP_PORT", CONFIG.get("JUMP_PORT", "22")).strip()
+CENTRAL_JUMP_USER = os.environ.get("JUMP_USER", CONFIG.get("JUMP_USER", "")).strip()
+CENTRAL_JUMP_PASS = os.environ.get("JUMP_PASS", CONFIG.get("JUMP_PASS", "")).strip()
+CENTRAL_JUMP_KEY = os.environ.get("JUMP_SSH_KEY", CONFIG.get("JUMP_SSH_KEY", "")).strip()
+
+if CENTRAL_JUMP_HOST:
+    if "@" in CENTRAL_JUMP_HOST:
+        DEFAULT_JUMP_SPEC = CENTRAL_JUMP_HOST
+    elif CENTRAL_JUMP_USER:
+        DEFAULT_JUMP_SPEC = f"{CENTRAL_JUMP_USER}@{CENTRAL_JUMP_HOST}:{CENTRAL_JUMP_PORT}"
+    else:
+        DEFAULT_JUMP_SPEC = f"{CENTRAL_JUMP_HOST}:{CENTRAL_JUMP_PORT}"
+else:
+    DEFAULT_JUMP_SPEC = ""
+
 # Configured Environments Metadata
 ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     "dev": {
@@ -91,8 +109,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "auth_method": os.environ.get("DEV_AUTH_METHOD", CONFIG.get("DEV_AUTH_METHOD", "password")).strip(),
         "pass": os.environ.get("DEV_PASS", CONFIG.get("DEV_PASS", "")).strip(),
         "ssh_key": os.environ.get("DEV_SSH_KEY", CONFIG.get("DEV_SSH_KEY", "")).strip(),
-        "jump_host": os.environ.get("DEV_JUMP_HOST", CONFIG.get("DEV_JUMP_HOST", "")).strip(),
-        "jump_pass": os.environ.get("DEV_JUMP_PASS", CONFIG.get("DEV_JUMP_PASS", "")).strip(),
+        "jump_host": os.environ.get("DEV_JUMP_HOST", CONFIG.get("DEV_JUMP_HOST", DEFAULT_JUMP_SPEC if USE_JUMP_HOST else "")).strip(),
+        "jump_pass": os.environ.get("DEV_JUMP_PASS", CONFIG.get("DEV_JUMP_PASS", CENTRAL_JUMP_PASS if USE_JUMP_HOST else "")).strip(),
     },
     "stage": {
         "host": os.environ.get("STAGE_HOST", CONFIG.get("STAGE_HOST", "")).strip(),
@@ -104,8 +122,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "auth_method": os.environ.get("STAGE_AUTH_METHOD", CONFIG.get("STAGE_AUTH_METHOD", "key")).strip(),
         "pass": os.environ.get("STAGE_PASS", CONFIG.get("STAGE_PASS", "")).strip(),
         "ssh_key": os.environ.get("STAGE_SSH_KEY", CONFIG.get("STAGE_SSH_KEY", "")).strip(),
-        "jump_host": os.environ.get("STAGE_JUMP_HOST", CONFIG.get("STAGE_JUMP_HOST", "")).strip(),
-        "jump_pass": os.environ.get("STAGE_JUMP_PASS", CONFIG.get("STAGE_JUMP_PASS", "")).strip(),
+        "jump_host": os.environ.get("STAGE_JUMP_HOST", CONFIG.get("STAGE_JUMP_HOST", DEFAULT_JUMP_SPEC if USE_JUMP_HOST else "")).strip(),
+        "jump_pass": os.environ.get("STAGE_JUMP_PASS", CONFIG.get("STAGE_JUMP_PASS", CENTRAL_JUMP_PASS if USE_JUMP_HOST else "")).strip(),
     },
     "prod": {
         "host": os.environ.get("PROD_HOST", CONFIG.get("PROD_HOST", "")).strip(),
@@ -117,8 +135,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "auth_method": os.environ.get("PROD_AUTH_METHOD", CONFIG.get("PROD_AUTH_METHOD", "key")).strip(),
         "pass": os.environ.get("PROD_PASS", CONFIG.get("PROD_PASS", "")).strip(),
         "ssh_key": os.environ.get("PROD_SSH_KEY", CONFIG.get("PROD_SSH_KEY", "")).strip(),
-        "jump_host": os.environ.get("PROD_JUMP_HOST", CONFIG.get("PROD_JUMP_HOST", "")).strip(),
-        "jump_pass": os.environ.get("PROD_JUMP_PASS", CONFIG.get("PROD_JUMP_PASS", "")).strip(),
+        "jump_host": os.environ.get("PROD_JUMP_HOST", CONFIG.get("PROD_JUMP_HOST", DEFAULT_JUMP_SPEC if USE_JUMP_HOST else "")).strip(),
+        "jump_pass": os.environ.get("PROD_JUMP_PASS", CONFIG.get("PROD_JUMP_PASS", CENTRAL_JUMP_PASS if USE_JUMP_HOST else "")).strip(),
     },
 }
 

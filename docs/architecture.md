@@ -7,8 +7,8 @@ This document provides a comprehensive technical overview of the **Supabase Stac
 ## 1. System Topology & Architectural Layers
 
 The architecture is cleanly decoupled into two distinct planes:
-1. **Control Plane (Orchestrator)**: Local command-line interface (`bin/supabase-stack`) that prepares configurations, generates cryptographically strong keys, orchestrates remote machines via non-blocking SSH, intercepts and masks credentials, and executes automated verification sweeps.
-2. **Data Plane (Target Environments)**: Running instances on remote or local virtualized machines hosting Docker Compose containers for all core Supabase services, edge proxies, and logging pipelines.
+1. **Control Plane (Orchestrator)**: Local command-line interface (`bin/supabase-stack`) that prepares configurations, generates cryptographically strong keys, orchestrates remote machines via non-blocking SSH, manages centralized Jump Host routing, automatically remediates SSH `known_hosts` discrepancies on server re-creation, intercepts and masks credentials, and executes automated verification sweeps.
+2. **Data Plane (Target Environments)**: Running instances across local development (virtualized or bare-metal Linux), cloud staging, and cloud production environments hosting Docker Compose containers for all core Supabase services, edge proxies, and logging pipelines.
 
 ```mermaid
 flowchart TD
@@ -16,11 +16,12 @@ flowchart TD
         CLI["bin/supabase-stack"]
         CFG["config/supabase-stack.conf"]
         LIB["lib/*.sh (Modular Libraries)"]
+        KH["lib/known_hosts.sh (Auto-Remediation)"]
         AGENTS[".agents/ (Rules, Skills, Subagents)"]
     end
 
-    subgraph "Jump Machine (Optional Bastion / Egress Gateway)"
-        JUMP["STAGE_JUMP_HOST<br/>(Jump / Bastion Gateway)"]
+    subgraph "Jump Host (Centralized Optional Bastion)"
+        JUMP["JUMP_HOST / Bastion Gateway<br/>(Activated via --jump)"]
     end
 
     subgraph "Dev Target (Local VM / Dedicated Host)"
@@ -39,14 +40,30 @@ flowchart TD
         STAGE_PG["PostgreSQL 17"]
         STAGE_SERVICES["GoTrue / PostgREST / Realtime / Storage"]
         STAGE_OBS["Vector -> Logflare"]
-        STAGE_HARDEN["UFW (3 Ports) + DOCKER-USER Isolation"]
+        STAGE_HARDEN["Firewall (3 Ports) + DOCKER-USER Isolation"]
         STAGE_MON["VictoriaMetrics + Watchdog TG Bot"]
     end
 
-    CLI -->|Direct Subnet / Host| DEV_PROXY
-    CLI -.->|Optional Jump Proxy| JUMP
-    JUMP -.->|SSH| STAGE_PROXY
-    CLI -->|Direct SSH / Proxy| STAGE_PROXY
+    subgraph "Prod Target (Cloud Production VPS)"
+        PROD_PROXY["Nginx Edge Proxy (Let's Encrypt: 443)"]
+        PROD_KONG["Kong API Gateway"]
+        PROD_STUDIO["Supabase Studio"]
+        PROD_PG["PostgreSQL 17"]
+        PROD_SERVICES["GoTrue / PostgREST / Realtime / Storage"]
+        PROD_OBS["Vector -> Logflare"]
+        PROD_HARDEN["Firewall (3 Ports) + DOCKER-USER Isolation"]
+        PROD_MON["VictoriaMetrics + Watchdog TG Bot"]
+        PROD_SMTP["SMTP Relay (GoTrue)"]
+    end
+
+    CLI -->|Direct Connection| DEV_PROXY
+    CLI -->|Direct Connection| STAGE_PROXY
+    CLI -->|Direct Connection| PROD_PROXY
+
+    CLI -.->|--jump| JUMP
+    JUMP -.->|ProxyJump SSH| STAGE_PROXY
+    JUMP -.->|ProxyJump SSH| PROD_PROXY
+    JUMP -.->|ProxyJump SSH| DEV_PROXY
 ```
 
 ---
@@ -95,21 +112,30 @@ POSTGRES_PASSWORD=**************** [MASKED]
 
 ## 4. Multi-Tier Environments
 
+All three target environments (`dev`, `stage`, and `prod`) receive equal architectural consideration and full lifecycle support:
+
 ### 4.1 Development (`dev`)
 - **Host**: Local virtual machine or workstation (`DEV_HOST` in `config/supabase-stack.conf`).
 - **Domain**: Configured via `DEV_DOMAIN` in `config/supabase-stack.conf` (e.g. `<DEV_DOMAIN>`) / `dev.localhost`.
 - **TLS Mode**: Custom X.509 Root CA and SAN leaf certificates covering target IP, hostname, and domains.
-- **Windows 11 Integration**: PowerShell hosts file updater (`Manage-HostsFile.ps1`) and Dev Root CA export (`export-dev-ca`).
+- **Windows 11 Integration**: Automated PowerShell hosts file manager (`scripts/Manage-HostsFile.ps1`) and Dev Root CA export (`export-dev-ca`).
+- **Optimization**: Local container image caching (`cache/images/`) for rapid offline and clean-state redeployments.
 
 ### 4.2 Staging (`stage`)
 - **Host**: Cloud staging VPS (`STAGE_HOST` in `config/supabase-stack.conf`).
-- **Routing**: Direct SSH or via jump host (`STAGE_JUMP_HOST` in `config/supabase-stack.conf`).
+- **Routing**: Direct SSH or via centralized jump host (`--jump`).
 - **Domain**: `STAGE_DOMAIN` in `config/supabase-stack.conf`.
-- **TLS Mode**: Automated Let's Encrypt certificates via `nginx-certbot`.
-- **Monitoring**: VictoriaMetrics collector and interactive Telegram watchdog bot.
+- **TLS Mode**: Automated Let's Encrypt certificates via `nginx-certbot` HTTP-01 challenge.
+- **Certificate Caching**: Local caching (`cache/certs/stage/`) to prevent ACME rate limits (`too many certificates issued`).
+- **Perimeter Hardening**: Standalone 3-port firewall (SSH port `22222`, HTTP `80`, HTTPS `443`) and `DOCKER-USER` isolation chain.
+- **Monitoring**: VictoriaMetrics TSDB, node exporter, autonomous Python watchdog daemon, and Telegram alert bot.
 
 ### 4.3 Production (`prod`)
 - **Host**: Cloud production VPS (`PROD_HOST` in `config/supabase-stack.conf`).
+- **Routing**: Direct SSH or via centralized jump host (`--jump`).
 - **Domain**: `PROD_DOMAIN` in `config/supabase-stack.conf`.
-- **TLS Mode**: Automated Let's Encrypt certificates.
-- **Email Relay**: Configured SMTP relay (`SMTP_*` in `config/supabase-stack.conf`).
+- **TLS Mode**: Automated Let's Encrypt certificates via `nginx-certbot` HTTP-01 challenge with strict HSTS.
+- **Certificate Caching**: Local caching (`cache/certs/prod/`) to prevent ACME rate limits on disaster recovery.
+- **Perimeter Hardening**: Standalone 3-port firewall (SSH port `22222`, HTTP `80`, HTTPS `443`), `DOCKER-USER` isolation chain, and strict fail2ban policies.
+- **Monitoring & HA**: VictoriaMetrics TSDB, node exporter, autonomous Python watchdog daemon, and multi-host Telegram alert bot.
+- **Email Relay**: Configured production SMTP relay (`SMTP_*` in `config/supabase-stack.conf`) with TLS authentication for transactional emails (signups, password recovery, magic links).

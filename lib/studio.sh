@@ -96,39 +96,15 @@ export_dev_ca() {
     ensure_dir "$local_dir" "${DIR_MODE_STD:-0755}"
 
     if remote_exec "[ -f '${remote_ca}' ]" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}"; then
-        # Copy from remote host
-        local helper_path=""
-        if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
-            helper_path=$(_build_askpass_helper)
-        fi
-
-        local -a scp_opts=(
-            -o "StrictHostKeyChecking=no"
-            -o "UserKnownHostsFile=/dev/null"
-            -o "LogLevel=ERROR"
-            -o "ConnectTimeout=${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
-            -P "${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
-        )
-        if [[ -n "${TARGET_SSH_KEY:-}" && -f "${TARGET_SSH_KEY}" ]]; then
-            scp_opts+=(-i "${TARGET_SSH_KEY}")
-        fi
-        if [[ -n "${TARGET_JUMP_HOST:-}" ]]; then
-            scp_opts+=(-J "${TARGET_JUMP_HOST}")
-        fi
-
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}s" scp "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${remote_ca}" "$target_file" < /dev/null || true
+        if remote_fetch "${remote_ca}" "$target_file" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"; then
+            log_info "Dev Root CA exported to ${target_file}"
+            echo ""
+            echo "To install CA in Windows 11 Root Certificate Store (Run PowerShell as Admin):"
+            echo "Import-Certificate -FilePath \"$(wslpath -w "$target_file" 2>/dev/null || echo "$target_file")\" -CertStoreLocation Cert:\\LocalMachine\\Root"
+            echo ""
         else
-            timeout "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}s" scp -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${remote_ca}" "$target_file" < /dev/null || true
+            log_warn "Failed to fetch remote CA certificate from ${TARGET_HOST}."
         fi
-        _cleanup_askpass_helper "$helper_path"
-
-        log_info "Dev Root CA exported to ${target_file}"
-        echo ""
-        echo "To install CA in Windows 11 Root Certificate Store (Run PowerShell as Admin):"
-        echo "Import-Certificate -FilePath \"$(wslpath -w "$target_file" 2>/dev/null || echo "$target_file")\" -CertStoreLocation Cert:\\LocalMachine\\Root"
-        echo ""
     else
         log_warn "Remote CA certificate not found on target host. Run setup first."
     fi

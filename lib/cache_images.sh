@@ -103,23 +103,9 @@ save_image_cache() {
         fi
 
         log_step "Streaming image from ${TARGET_HOST}: ${img} -> ${safe_name}.tar"
-        local helper_path=""
-        if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
-            helper_path=$(_build_askpass_helper)
-        fi
-
-        local -a ssh_opts
-        read -ra ssh_opts < <(_build_ssh_opts)
-
+        local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}"
         local exit_code=0
-        local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}s"
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "$stream_timeout" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker save '${img}'" > "$tar_path" || exit_code=$?
-        else
-            timeout "$stream_timeout" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker save '${img}'" > "$tar_path" || exit_code=$?
-        fi
-        _cleanup_askpass_helper "$helper_path"
+        remote_stream_out "docker save '${img}'" "$stream_timeout" > "$tar_path" || exit_code=$?
 
         if [[ $exit_code -ne 0 || ! -s "$tar_path" ]]; then
             rm -f "$tar_path"
@@ -193,23 +179,9 @@ load_image_cache() {
         fi
 
         log_step "Streaming cached image to ${TARGET_HOST}: $(basename "$tar_file")"
-        local helper_path=""
-        if [[ "${TARGET_AUTH_METHOD}" == "password" || -n "${TARGET_JUMP_PASS:-}" ]]; then
-            helper_path=$(_build_askpass_helper)
-        fi
-
-        local -a ssh_opts
-        read -ra ssh_opts < <(_build_ssh_opts)
-
+        local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}"
         local exit_code=0
-        local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}s"
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "$stream_timeout" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker load" < "$tar_file" || exit_code=$?
-        else
-            timeout "$stream_timeout" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "docker load" < "$tar_file" || exit_code=$?
-        fi
-        _cleanup_askpass_helper "$helper_path"
+        remote_stream_in "docker load" "$stream_timeout" < "$tar_file" || exit_code=$?
 
         if [[ $exit_code -eq 0 ]]; then
             loaded=$((loaded + 1))

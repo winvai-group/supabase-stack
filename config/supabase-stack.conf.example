@@ -110,7 +110,24 @@ SMTP_ADMIN_EMAIL="admin@example.com"
 SMTP_SENDER_NAME="Supabase Stack"
 
 # ------------------------------------------------------------------------------
-# 6. Target Environment Profiles
+# 6. Centralized Jump Host / Bastion Gateway Configuration (Optional)
+# ------------------------------------------------------------------------------
+# Centralized Jump Host definition - shared across dev, stage, and prod environments.
+# Deployment via Jump Host is an optional feature activated by:
+#   1. Passing the '--jump' (or '--use-jump') CLI flag:
+#        ./bin/supabase-stack -e stage --jump <command>
+#   2. Or setting USE_JUMP_HOST="true" below to enable it by default.
+# When not activated (or with '--no-jump'), connections are made directly to the target host.
+USE_JUMP_HOST="false"               # Set "true" to use jump host by default, or activate via CLI flag --jump
+JUMP_HOST="198.51.100.1"            # Bastion IP or FQDN (e.g. "198.51.100.1" or "bastion.example.com")
+JUMP_PORT="22"                      # Bastion SSH port (default: 22)
+JUMP_USER="bastion"                 # Bastion SSH username
+JUMP_AUTH_METHOD="key"              # Options: "key" | "password" | "both"
+JUMP_SSH_KEY="~/.ssh/id_ed25519"    # Path to bastion private key (or empty if using agent/password)
+JUMP_PASS=""                        # Bastion password (if password authentication is required)
+
+# ------------------------------------------------------------------------------
+# 7. Target Environment Profiles
 # ------------------------------------------------------------------------------
 # The orchestrator dynamically resolves settings based on the '-e, --env' flag:
 #   ./bin/supabase-stack -e dev <command>
@@ -132,7 +149,7 @@ SMTP_SENDER_NAME="Supabase Stack"
 #   USER="deployer", AUTH_METHOD="both", SSH_KEY="~/.ssh/id_ed25519", PASS="secret", SUDO_PASS="secret"
 #
 # Combination E: Access via Jump Host / Bastion Proxy
-#   JUMP_HOST="bastion-user@jump-host:22" (or with JUMP_PASS="bastion_secret")
+#   Activated by '--jump' flag with centralized Jump Host parameters defined in Section 6.
 # ------------------------------------------------------------------------------
 
 # --- [ Environment: dev (Local VMware / Dev Machine) ] ------------------------
@@ -145,8 +162,6 @@ DEV_USER="developer"                # Standard interactive user or "root"
 DEV_AUTH_METHOD="password"          # Options: "password" | "key" | "both"
 DEV_PASS="dev_password_placeholder" # Password for SSH login (used if AUTH_METHOD is "password" or "both")
 DEV_SSH_KEY=""                      # Path to private key e.g. "~/.ssh/id_ed25519" (or empty)
-DEV_JUMP_HOST=""                    # Optional jump host: "user@host:port" (or empty for direct access)
-DEV_JUMP_PASS=""                    # Password for jump host (if required)
 # Local domain name for dev Studio & API
 # Examples of popular local development domain naming conventions:
 #   - "dev.supabase.local"       (Standard mDNS / local resolution)
@@ -177,8 +192,6 @@ STAGE_USER="root"                   # Root user or standard user (e.g. "ubuntu",
 STAGE_AUTH_METHOD="password"        # Options: "password" | "key" | "both"
 STAGE_PASS="stage_password_placeholder" # Password for root login (or empty if key-only)
 STAGE_SSH_KEY=""                    # Path to private key e.g. "/home/antigravity/.ssh/id_ed25519"
-STAGE_JUMP_HOST=""                  # Optional jump host: "jumpuser@jumphost:port" (leave empty if direct)
-STAGE_JUMP_PASS=""                  # Password for jump host (if jump host requires password)
 STAGE_DOMAIN="stage.example.com"    # Public domain pointing to STAGE_HOST
 STAGE_SSL_MODE="letsencrypt"        # Options: "letsencrypt" | "self-signed"
 STAGE_CERTBOT_EMAIL="admin@example.com" # Email used for Let's Encrypt ACME registration & renewal notices
@@ -202,8 +215,6 @@ PROD_USER="deployer"                # Non-root dedicated deployment user
 PROD_AUTH_METHOD="key"              # Options: "key" | "password" | "both"
 PROD_PASS=""                        # Empty for key-based authentication
 PROD_SSH_KEY="~/.ssh/id_ed25519"    # Path to private SSH key
-PROD_JUMP_HOST="bastion@198.51.100.1:22" # Bastion / Jump Host gateway (or empty for direct)
-PROD_JUMP_PASS="bastion_password_if_needed" # Jump host password if needed
 PROD_DOMAIN="prod.example.com"      # Production public domain pointing to PROD_HOST
 PROD_SSL_MODE="letsencrypt"         # Options: "letsencrypt" | "self-signed"
 PROD_CERTBOT_EMAIL="admin@example.com" # Email for Let's Encrypt ACME notices

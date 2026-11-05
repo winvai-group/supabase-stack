@@ -20,11 +20,13 @@ Before initiating any maintenance, upgrade, or deployment on Production:
 
 ### 2.1 Provisioning a Target Server
 ```bash
-# 1. Verify SSH reachability
-./bin/supabase-stack -e <stage|prod> test-ssh
+# 1. Verify SSH reachability (direct or via jump host)
+./bin/supabase-stack -e <stage|prod> check-connection
+./bin/supabase-stack -e <stage|prod> check-connection --jump
 
-# 2. Bootstrap dependencies & sync project files
+# 2. Bootstrap dependencies & sync project files (with optional jump host)
 ./bin/supabase-stack -e <stage|prod> setup
+./bin/supabase-stack -e <stage|prod> setup --jump
 
 # 3. Start containers
 ./bin/supabase-stack -e <stage|prod> start
@@ -35,7 +37,7 @@ Before initiating any maintenance, upgrade, or deployment on Production:
 
 ### 2.2 Security Hardening Application
 ```bash
-# Apply SSH port migration, 3-port firewall perimeter, and DOCKER-USER isolation
+# Apply SSH port migration (to port 22222), 3-port firewall perimeter, and DOCKER-USER isolation
 ./bin/supabase-stack -e <stage|prod> harden
 
 # Deploy VictoriaMetrics monitoring
@@ -57,16 +59,32 @@ Before initiating any maintenance, upgrade, or deployment on Production:
 ./bin/supabase-stack -e <stage|prod> restart
 ```
 
-### 2.4 SSL Certificate Backup & Restore
+### 2.4 SSL Certificate Backup & Restore (Stage & Prod)
 ```bash
 # Backup Let's Encrypt certificates locally
 ./bin/supabase-stack -e stage backup-certs
+./bin/supabase-stack -e prod backup-certs
 
 # Check cached certificate expiration status
 ./bin/supabase-stack -e stage cert-status
+./bin/supabase-stack -e prod cert-status
 
 # Restore cached certificates to a freshly provisioned target
 ./bin/supabase-stack -e stage restore-certs
+./bin/supabase-stack -e prod restore-certs
+```
+
+### 2.5 SSH Host Key & Known Hosts Recovery (OS Reinstall / Re-creation)
+When an operating system is reinstalled or a virtual server recreated, a new SSH host keypair is generated. The orchestrator automatically remediates key mismatches on connection. You can also explicitly manage known_hosts:
+```bash
+# Safely remove existing known_hosts entry for the target host
+./bin/supabase-stack -e <dev|stage|prod> clean-known-hosts
+
+# Safely refresh host keys via targeted removal and keyscan
+./bin/supabase-stack -e <dev|stage|prod> refresh-known-hosts
+
+# Setup with automatic known_hosts cleanup prior to provisioning
+./bin/supabase-stack -e <stage|prod> setup --clean-known-hosts
 ```
 
 ---

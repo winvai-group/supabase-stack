@@ -10,34 +10,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
-# Run upstream run.sh command on target environment
+# shellcheck source=lib/upstream.sh
+source "$(dirname "${BASH_SOURCE[0]}")/upstream.sh"
+
+# Run upstream run.sh command on target environment (delegates to upstream_run in lib/upstream.sh)
 run_upstream() {
-    local cmd="$1"
-    shift
-    local args=("$@")
-
-    log_step "Dispatching upstream run.sh '${cmd}' on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-
-    local full_cmd="cd '${INSTALL_DIR}' && sh run.sh ${cmd}"
-    if [[ ${#args[@]} -gt 0 ]]; then
-        full_cmd+=" $(printf '%q ' "${args[@]}")"
-    fi
-
-    # Determine command timeout based on action
-    local timeout_secs="$DEFAULT_SSH_TIMEOUT"
-    case "$cmd" in
-        pull)
-            timeout_secs="${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
-            ;;
-        start|up|restart|recreate)
-            timeout_secs="${DEFAULT_START_TIMEOUT_SEC:-600}"
-            ;;
-        logs)
-            timeout_secs="${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
-            ;;
-    esac
-
-    remote_exec "$full_cmd" "$timeout_secs"
+    upstream_run "$@"
 }
 
 # Run raw docker compose command on target environment

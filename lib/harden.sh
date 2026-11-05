@@ -59,12 +59,16 @@ EOF
 sysctl --system >/dev/null 2>&1 || true
 
 # 2. Package repositories and fundamental tools
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq >/dev/null 2>&1 || true
-apt-get install -y -qq \
-    curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release \
-    fail2ban iptables netfilter-persistent python3 python3-pip unattended-upgrades \
-    >/dev/null 2>&1 || true
+if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq >/dev/null 2>&1 || true
+    apt-get install -y -qq \
+        curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release \
+        fail2ban iptables netfilter-persistent python3 python3-pip unattended-upgrades \
+        >/dev/null 2>&1 || true
+elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q curl git openssl jq ca-certificates fail2ban iptables iptables-services python3 python3-pip >/dev/null 2>&1 || true
+fi
 
 # 3. Configure automated unattended security updates
 cat << 'EOF' > /etc/apt/apt.conf.d/20auto-upgrades

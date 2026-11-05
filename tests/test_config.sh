@@ -31,15 +31,28 @@ else
     exit 1
 fi
 
-# 3. Test resolving stage environment
-echo -n "Test 3: Resolve 'stage' profile... "
+# 3. Test resolving stage environment (default direct connection)
+echo -n "Test 3: Resolve 'stage' profile direct mode... "
+export CLI_USE_JUMP=0
 resolve_env "stage"
-if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && "$TARGET_JUMP_HOST" == "$STAGE_JUMP_HOST" ]]; then
+if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && -z "$TARGET_JUMP_HOST" ]]; then
     echo "PASS"
 else
     echo "FAIL (Unexpected values: HOST=$TARGET_HOST, DOMAIN=$TARGET_DOMAIN, JUMP=$TARGET_JUMP_HOST)"
     exit 1
 fi
+
+# 3b. Test resolving stage environment with jump host flag
+echo -n "Test 3b: Resolve 'stage' profile with jump host flag... "
+export CLI_USE_JUMP=1
+resolve_env "stage"
+if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && "$TARGET_JUMP_HOST" == "$JUMP_HOST" && "$TARGET_USE_JUMP" == "true" ]]; then
+    echo "PASS (JUMP_SPEC=$TARGET_JUMP_SPEC)"
+else
+    echo "FAIL (Unexpected jump values: JUMP=$TARGET_JUMP_HOST, EXPECTED=$JUMP_HOST, USE_JUMP=$TARGET_USE_JUMP)"
+    exit 1
+fi
+unset CLI_USE_JUMP
 
 # 4. Test error handling for invalid environment
 echo -n "Test 4: Reject invalid environment... "

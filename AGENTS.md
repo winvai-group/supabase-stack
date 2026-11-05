@@ -52,9 +52,10 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
   ```
 - Raw secrets must never appear in console transcripts, CI logs, or terminal outputs.
 
-### 1.7 Network Routing Boundary & Jump Host
+### 1.7 Network Routing Boundary, Jump Host & Known Hosts Automation
 - Local sandbox and WSL environments lack direct outbound public TCP routing.
-- All remote server management, deployments, and verification checks targeting external public IPs (e.g. Stage VPS) MUST route through the designated jump host specified in `config/supabase-stack.conf` (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`) using `-J` when direct egress is restricted.
+- All remote server management, deployments, and verification checks targeting external public IPs (e.g. Stage/Prod VPS) can route through the centralized jump host defined in `config/supabase-stack.conf` (`USE_JUMP_HOST`, `JUMP_HOST`, `JUMP_PORT`, `JUMP_USER`, `JUMP_PASS`) using the `--jump` CLI flag or when enabled by default. Direct routing can be enforced via `--no-jump`.
+- Automated SSH `known_hosts` remediation in `lib/known_hosts.sh` safely resolves host key mismatches on server re-creation or OS reinstall via targeted host entry removal and pre-scanning, preventing command hangs and verification lockouts.
 
 ---
 

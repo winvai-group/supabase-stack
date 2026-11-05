@@ -70,9 +70,13 @@ mkdir -p \"\$textfile_dir\"
 chmod ${dir_mode_std} \"\$textfile_dir\"
 
 if ! command -v node_exporter >/dev/null 2>&1 && ! command -v prometheus-node-exporter >/dev/null 2>&1; then
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq >/dev/null 2>&1 || true
-    apt-get install -y -qq prometheus-node-exporter >/dev/null 2>&1 || true
+    if command -v apt-get >/dev/null 2>&1; then
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq >/dev/null 2>&1 || true
+        apt-get install -y -qq prometheus-node-exporter >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null 2>&1; then
+        dnf install -y -q golang-github-prometheus-node-exporter >/dev/null 2>&1 || true
+    fi
 fi
 
 # Determine binary path

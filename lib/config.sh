@@ -33,6 +33,15 @@ load_config() {
     # shellcheck disable=SC1090
     source "$cfg_path"
     ACTIVE_CONFIG_FILE="$cfg_path"
+
+    # Default centralized Jump Host parameters
+    USE_JUMP_HOST="${USE_JUMP_HOST:-false}"
+    JUMP_HOST="${JUMP_HOST:-}"
+    JUMP_PORT="${JUMP_PORT:-${DEFAULT_SSH_PORT}}"
+    JUMP_USER="${JUMP_USER:-}"
+    JUMP_AUTH_METHOD="${JUMP_AUTH_METHOD:-key}"
+    JUMP_SSH_KEY="${JUMP_SSH_KEY:-}"
+    JUMP_PASS="${JUMP_PASS:-}"
 }
 
 # Resolve active profile variables based on environment
@@ -50,8 +59,6 @@ resolve_env() {
             TARGET_AUTH_METHOD="${DEV_AUTH_METHOD:-password}"
             TARGET_PASS="${DEV_PASS:-}"
             TARGET_SSH_KEY="${DEV_SSH_KEY:-}"
-            TARGET_JUMP_HOST="${DEV_JUMP_HOST:-}"
-            TARGET_JUMP_PASS="${DEV_JUMP_PASS:-}"
             TARGET_DOMAIN="${DEV_DOMAIN:-}"
             TARGET_SSL_MODE="${DEV_SSL_MODE:-self-signed}"
             TARGET_CERTBOT_EMAIL="${DEV_CERTBOT_EMAIL:-}"
@@ -72,8 +79,6 @@ resolve_env() {
             TARGET_AUTH_METHOD="${STAGE_AUTH_METHOD:-key}"
             TARGET_PASS="${STAGE_PASS:-}"
             TARGET_SSH_KEY="${STAGE_SSH_KEY:-}"
-            TARGET_JUMP_HOST="${STAGE_JUMP_HOST:-}"
-            TARGET_JUMP_PASS="${STAGE_JUMP_PASS:-}"
             TARGET_DOMAIN="${STAGE_DOMAIN:-}"
             TARGET_SSL_MODE="${STAGE_SSL_MODE:-letsencrypt}"
             TARGET_CERTBOT_EMAIL="${STAGE_CERTBOT_EMAIL:-}"
@@ -94,8 +99,6 @@ resolve_env() {
             TARGET_AUTH_METHOD="${PROD_AUTH_METHOD:-key}"
             TARGET_PASS="${PROD_PASS:-}"
             TARGET_SSH_KEY="${PROD_SSH_KEY:-}"
-            TARGET_JUMP_HOST="${PROD_JUMP_HOST:-}"
-            TARGET_JUMP_PASS="${PROD_JUMP_PASS:-}"
             TARGET_DOMAIN="${PROD_DOMAIN:-}"
             TARGET_SSL_MODE="${PROD_SSL_MODE:-letsencrypt}"
             TARGET_CERTBOT_EMAIL="${PROD_CERTBOT_EMAIL:-}"
@@ -111,6 +114,66 @@ resolve_env() {
             die "Invalid environment: '${env}'. Allowed values: dev, stage, prod"
             ;;
     esac
+
+    # Resolve Jump Host configuration
+    # Precedence: CLI flag CLI_USE_JUMP (1/0) > config USE_JUMP_HOST > default false
+    local use_jump="false"
+    if [[ "${CLI_USE_JUMP:-}" == "1" ]]; then
+        use_jump="true"
+    elif [[ "${CLI_USE_JUMP:-}" == "0" ]]; then
+        use_jump="false"
+    elif [[ "${USE_JUMP_HOST:-false}" == "true" ]]; then
+        use_jump="true"
+    fi
+
+    # Support legacy per-env jump hosts for backward compatibility
+    local legacy_env_jump_host=""
+    local legacy_env_jump_pass=""
+    case "$env" in
+        dev)
+            legacy_env_jump_host="${DEV_JUMP_HOST:-}"
+            legacy_env_jump_pass="${DEV_JUMP_PASS:-}"
+            ;;
+        stage)
+            legacy_env_jump_host="${STAGE_JUMP_HOST:-}"
+            legacy_env_jump_pass="${STAGE_JUMP_PASS:-}"
+            ;;
+        prod)
+            legacy_env_jump_host="${PROD_JUMP_HOST:-}"
+            legacy_env_jump_pass="${PROD_JUMP_PASS:-}"
+            ;;
+    esac
+
+    if [[ "$use_jump" == "true" ]]; then
+        TARGET_USE_JUMP="true"
+        TARGET_JUMP_HOST="${legacy_env_jump_host:-${JUMP_HOST:-}}"
+        TARGET_JUMP_PORT="${JUMP_PORT:-${DEFAULT_SSH_PORT}}"
+        TARGET_JUMP_USER="${JUMP_USER:-}"
+        TARGET_JUMP_AUTH_METHOD="${JUMP_AUTH_METHOD:-key}"
+        TARGET_JUMP_SSH_KEY="${JUMP_SSH_KEY:-}"
+        TARGET_JUMP_PASS="${legacy_env_jump_pass:-${JUMP_PASS:-}}"
+
+        if [[ -n "${TARGET_JUMP_HOST}" ]]; then
+            if [[ "${TARGET_JUMP_HOST}" =~ @ ]]; then
+                TARGET_JUMP_SPEC="${TARGET_JUMP_HOST}"
+            elif [[ -n "${TARGET_JUMP_USER}" ]]; then
+                TARGET_JUMP_SPEC="${TARGET_JUMP_USER}@${TARGET_JUMP_HOST}:${TARGET_JUMP_PORT}"
+            else
+                TARGET_JUMP_SPEC="${TARGET_JUMP_HOST}:${TARGET_JUMP_PORT}"
+            fi
+        else
+            TARGET_JUMP_SPEC=""
+        fi
+    else
+        TARGET_USE_JUMP="false"
+        TARGET_JUMP_HOST=""
+        TARGET_JUMP_PORT=""
+        TARGET_JUMP_USER=""
+        TARGET_JUMP_AUTH_METHOD=""
+        TARGET_JUMP_SSH_KEY=""
+        TARGET_JUMP_PASS=""
+        TARGET_JUMP_SPEC=""
+    fi
 
     # Global stack parameters
     INSTALL_DIR="${STACK_INSTALL_DIR:-/opt/supabase-project}"

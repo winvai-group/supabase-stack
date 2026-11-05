@@ -37,8 +37,9 @@ When executing any task or generating code, all subagents and skills MUST strict
    - Fast-fail within 5–8 seconds to ensure synchronous responsiveness.
 6. **Millisecond-Precision Backups**:
    - Create `<filename>.bak.YYYYMMDD_HHMMSS_mmm` prior to editing existing configurations.
-7. **Network Proxy Routing**:
-   - Public IP traffic must pass through the configured jump host specified in `config/supabase-stack.conf` (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`) when direct egress is restricted.
+7. **Network Proxy Routing & Known Hosts Remediation**:
+   - Public IP traffic can pass through the centralized jump host defined in `config/supabase-stack.conf` (`USE_JUMP_HOST`, `JUMP_HOST`) using the `--jump` CLI flag when direct egress is restricted.
+   - Host key mismatches from server re-creation or OS reinstall are remediated automatically and safely via `lib/known_hosts.sh` without destructive manual host file deletion.
 
 ---
 

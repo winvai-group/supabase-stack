@@ -86,8 +86,12 @@ upstream_reset() {
     remote_exec "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
 }
 
-# Run upstream utils/generate-keys.sh supporting --update-env with secret masking
-upstream_generate_keys() {
+# Internal runner for upstream utility scripts with secret masking
+_run_upstream_masked_util() {
+    local script_name="$1"
+    local timeout_secs="$2"
+    shift 2
+
     local unmask="false"
     local -a filtered_args=()
 
@@ -99,60 +103,29 @@ upstream_generate_keys() {
         fi
     done
 
-    log_step "Executing upstream utils/generate-keys.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
+    log_step "Executing upstream utils/${script_name} on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
 
-    local full_cmd="cd '${INSTALL_DIR}' && sh utils/generate-keys.sh"
+    local full_cmd="cd '${INSTALL_DIR}' && sh utils/${script_name}"
     if [[ ${#filtered_args[@]} -gt 0 ]]; then
         full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
     fi
 
-    remote_exec_masked "$full_cmd" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}" "$unmask"
+    remote_exec_masked "$full_cmd" "$timeout_secs" "$unmask"
+}
+
+# Run upstream utils/generate-keys.sh supporting --update-env with secret masking
+upstream_generate_keys() {
+    _run_upstream_masked_util "generate-keys.sh" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}" "$@"
 }
 
 # Run upstream utils/add-new-auth-keys.sh supporting --update-env with secret masking
 upstream_add_auth_keys() {
-    local unmask="false"
-    local -a filtered_args=()
-
-    for arg in "$@"; do
-        if [[ "$arg" == "--unmask" ]]; then
-            unmask="true"
-        else
-            filtered_args+=("$arg")
-        fi
-    done
-
-    log_step "Executing upstream utils/add-new-auth-keys.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-
-    local full_cmd="cd '${INSTALL_DIR}' && sh utils/add-new-auth-keys.sh"
-    if [[ ${#filtered_args[@]} -gt 0 ]]; then
-        full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
-    fi
-
-    remote_exec_masked "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}" "$unmask"
+    _run_upstream_masked_util "add-new-auth-keys.sh" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}" "$@"
 }
 
 # Run upstream utils/rotate-new-api-keys.sh supporting --update-env with secret masking
 upstream_rotate_api_keys() {
-    local unmask="false"
-    local -a filtered_args=()
-
-    for arg in "$@"; do
-        if [[ "$arg" == "--unmask" ]]; then
-            unmask="true"
-        else
-            filtered_args+=("$arg")
-        fi
-    done
-
-    log_step "Executing upstream utils/rotate-new-api-keys.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-
-    local full_cmd="cd '${INSTALL_DIR}' && sh utils/rotate-new-api-keys.sh"
-    if [[ ${#filtered_args[@]} -gt 0 ]]; then
-        full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
-    fi
-
-    remote_exec_masked "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}" "$unmask"
+    _run_upstream_masked_util "rotate-new-api-keys.sh" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}" "$@"
 }
 
 # Run upstream utils/upgrade-pg17.sh supporting --yes

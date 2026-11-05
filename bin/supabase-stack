@@ -12,8 +12,12 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 # Source modules
 # shellcheck source=lib/common.sh
 source "${PROJECT_ROOT}/lib/common.sh"
+# shellcheck source=lib/constants.sh
+source "${PROJECT_ROOT}/lib/constants.sh"
 # shellcheck source=lib/config.sh
 source "${PROJECT_ROOT}/lib/config.sh"
+# shellcheck source=lib/known_hosts.sh
+source "${PROJECT_ROOT}/lib/known_hosts.sh"
 # shellcheck source=lib/ssh.sh
 source "${PROJECT_ROOT}/lib/ssh.sh"
 # shellcheck source=lib/docker.sh
@@ -71,6 +75,9 @@ Usage: $(basename "$0") [options] <command> [args...]
 Global Options:
   -e, --env <dev|stage|prod>   Target environment (default: dev)
   -c, --config <file>          Custom config file (default: config/supabase-stack.conf)
+  -j, --jump, --use-jump       Route operations via centralized Jump Host (bastion)
+  --no-jump, --direct          Force direct SSH connection (bypass Jump Host)
+  --clean-known-hosts          Safely prune stale known_hosts keys before execution
   -s, --studio-credentials    Show Supabase Studio URL, login and password
   -h, --help                   Show this help message and exit
   -v, --version                Show version information and exit
@@ -79,6 +86,7 @@ Deployment & Lifecycle Commands:
   harden                       Harden target host (standalone firewall, custom SSH port, access user, VM)
   setup [options]              Bootstrap target host, sync files, and start stack
                                Flags: --harden, --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
+                                      -j|--jump, --no-jump, --clean-known-hosts,
                                       --update-images, --skip-image-cache, --force-renewal
   start | up                   Start the stack (docker compose up -d --wait)
   stop | down                  Stop the stack (docker compose down)
@@ -111,6 +119,8 @@ Configuration & Inspection:
 Verification & Helpers:
   check-urls                   Check accessibility of external upstream mirrors & APIs
   check-connection             Test SSH connectivity to the target host
+  clean-known-hosts            Safely remove stale host keys for target & jump hosts
+  refresh-known-hosts          Prune stale keys and scan fresh host keys into known_hosts
   verify                       Run end-to-end service health checks
   security-check               Inspect security hardening and active ports
   tg-bot <command>             Manage Telegram bot (start|stop|status|test)
@@ -140,6 +150,18 @@ while [[ $# -gt 0 ]]; do
         -c|--config)
             CUSTOM_CONFIG="$2"
             shift 2
+            ;;
+        -j|--jump|--use-jump)
+            export CLI_USE_JUMP=1
+            shift
+            ;;
+        --no-jump|--direct)
+            export CLI_USE_JUMP=0
+            shift
+            ;;
+        --clean-known-hosts)
+            CLEAN_KNOWN_HOSTS_FLAG=1
+            shift
             ;;
         -s|--studio-credentials|--studio-creds)
             SHOW_STUDIO_CREDS_FLAG=1
@@ -178,6 +200,10 @@ shift
 # Load configuration and resolve environment
 load_config "$CUSTOM_CONFIG"
 resolve_env "$TARGET_ENV"
+
+if [[ "${CLEAN_KNOWN_HOSTS_FLAG:-0}" -eq 1 ]]; then
+    ssh_auto_remediate_known_hosts
+fi
 
 cmd_check_connection() {
     log_step "Testing connection to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT} (Environment: ${TARGET_ENV})"
@@ -238,6 +264,21 @@ case "$COMMAND" in
                     ;;
                 --with-aws)
                     with_aws=1
+                    shift
+                    ;;
+                -j|--jump|--use-jump)
+                    export CLI_USE_JUMP=1
+                    resolve_env "$TARGET_ENV"
+                    shift
+                    ;;
+                --no-jump|--direct)
+                    export CLI_USE_JUMP=0
+                    resolve_env "$TARGET_ENV"
+                    shift
+                    ;;
+                --clean-known-hosts)
+                    CLEAN_KNOWN_HOSTS_FLAG=1
+                    ssh_auto_remediate_known_hosts
                     shift
                     ;;
                 -p|--project-dir)
@@ -353,6 +394,9 @@ case "$COMMAND" in
         ;;
     check-connection)
         cmd_check_connection
+        ;;
+    clean-known-hosts|refresh-known-hosts)
+        ssh_auto_remediate_known_hosts
         ;;
     verify)
         verify_stack_health

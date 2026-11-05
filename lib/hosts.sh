@@ -17,8 +17,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 
 show_hosts() {
-    local host_ip="$DEV_HOST"
-    local domain="$DEV_DOMAIN"
+    local host_ip="${TARGET_HOST:-${DEV_HOST:-${DEFAULT_LOOPBACK_IP}}}"
+    local domain="${TARGET_DOMAIN:-${DEV_DOMAIN:-dev.supabase.local}}"
     local localhost_alias="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
 
     echo ""
@@ -39,8 +39,8 @@ show_hosts() {
 }
 
 show_windows_hosts() {
-    local host_ip="$DEV_HOST"
-    local domain="$DEV_DOMAIN"
+    local host_ip="${TARGET_HOST:-${DEV_HOST:-${DEFAULT_LOOPBACK_IP}}}"
+    local domain="${TARGET_DOMAIN:-${DEV_DOMAIN:-dev.supabase.local}}"
     local localhost_alias="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
     local https_port="${DEFAULT_HTTPS_PORT:-443}"
 
@@ -77,8 +77,8 @@ EOF
 }
 
 apply_hosts() {
-    local host_ip="$DEV_HOST"
-    local domain="$DEV_DOMAIN"
+    local host_ip="${TARGET_HOST:-${DEV_HOST:-${DEFAULT_LOOPBACK_IP}}}"
+    local domain="${TARGET_DOMAIN:-${DEV_DOMAIN:-dev.supabase.local}}"
     local localhost_alias="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
     local hosts_file="/etc/hosts"
 
