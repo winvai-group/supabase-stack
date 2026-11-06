@@ -27,9 +27,9 @@ readonly COLOR_CYAN="\033[36m"
 readonly COLOR_BLUE="\033[34m"
 
 # Default timeouts in seconds
-readonly DEFAULT_CMD_TIMEOUT=15
-readonly DEFAULT_NET_TIMEOUT=10
-readonly DEFAULT_SSH_TIMEOUT=15
+readonly DEFAULT_CMD_TIMEOUT=30
+readonly DEFAULT_NET_TIMEOUT=15
+readonly DEFAULT_SSH_TIMEOUT=30
 
 # Logging functions
 log_info() {
@@ -71,6 +71,10 @@ backup_file() {
 
     cp -p "$target" "$backup_target"
     log_info "Created backup: ${backup_target}"
+}
+
+create_backup() {
+    backup_file "$@"
 }
 
 # Run command with explicit timeout (Rule 1 compliant)

@@ -129,7 +129,7 @@ test_telegram_alert() {
 
     local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
     local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
-    local ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local ssh_port="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     local loopback_ip="${DEFAULT_LOOPBACK_IP:-127.0.0.1}"
     local vm_port="${VM_PORT:-${DEFAULT_VM_PORT}}"
     local tg_api_url="${URL_TELEGRAM_API:-https://api.telegram.org}"

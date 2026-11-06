@@ -84,33 +84,18 @@ EOF
 # Update active configuration file with migrated SSH port
 update_config_ssh_port() {
     local env="$1"
-    local new_port="$2"
-    local cfg_file="${ACTIVE_CONFIG_FILE}"
+    local new_port="${2:-}"
+    update_config_deployed_flag "$env" "true"
 
+    local cfg_file="${ACTIVE_CONFIG_FILE}"
     if [[ ! -f "$cfg_file" ]]; then
         return 0
     fi
-
-    local env_var=""
-    case "$env" in
-        dev) env_var="DEV_PORT" ;;
-        stage) env_var="STAGE_PORT" ;;
-        prod) env_var="PROD_PORT" ;;
-        *) return 0 ;;
-    esac
-
-    if grep -q "^${env_var}=" "$cfg_file"; then
-        sed -i.bak -e "s|^${env_var}=.*$|${env_var}=\"${new_port}\"|" "$cfg_file"
-        rm -f "${cfg_file}.bak"
-    else
-        echo "${env_var}=\"${new_port}\"" >> "$cfg_file"
-    fi
-    log_info "Updated ${env_var}=\"${new_port}\" in ${cfg_file}."
-
-    if [[ "$env" == "dev" && -n "${DEV_HOST:-}" ]]; then
-        sed -i.bak -E "s|(@${DEV_HOST}):[0-9]+|\1:${new_port}|g" "$cfg_file"
-        rm -f "${cfg_file}.bak"
-        log_info "Updated jump host references targeting ${DEV_HOST} to port ${new_port} in ${cfg_file}."
+    local real_cfg
+    real_cfg="$(readlink -f "$cfg_file")"
+    if [[ "$env" == "dev" && -n "${DEV_HOST:-}" && -n "${new_port:-}" ]]; then
+        sed -i -E "s|(@${DEV_HOST}):[0-9]+|\1:${new_port}|g" "$real_cfg"
+        log_info "Updated jump host references targeting ${DEV_HOST} to port ${new_port} in ${real_cfg}."
     fi
 }
 
@@ -124,6 +109,9 @@ update_config_access_user() {
         return 0
     fi
 
+    local real_cfg
+    real_cfg="$(readlink -f "$cfg_file")"
+
     local env_var=""
     case "$env" in
         dev) env_var="DEV_USER" ;;
@@ -132,13 +120,14 @@ update_config_access_user() {
         *) return 0 ;;
     esac
 
-    if grep -q "^${env_var}=" "$cfg_file"; then
-        sed -i.bak -e "s|^${env_var}=.*$|${env_var}=\"${new_user}\"|" "$cfg_file"
-        rm -f "${cfg_file}.bak"
+    backup_file "$real_cfg"
+
+    if grep -q "^${env_var}=" "$real_cfg"; then
+        sed -i -e "s|^${env_var}=.*$|${env_var}=\"${new_user}\"|" "$real_cfg"
     else
-        echo "${env_var}=\"${new_user}\"" >> "$cfg_file"
+        echo "${env_var}=\"${new_user}\"" >> "$real_cfg"
     fi
-    log_info "Updated ${env_var}=\"${new_user}\" in ${cfg_file}."
+    log_info "Updated ${env_var}=\"${new_user}\" in ${real_cfg}."
 }
 
 # Master execution entrypoint for hardening a target environment
@@ -152,33 +141,40 @@ harden_target_host() {
 
     # Phase 1: Test Initial Connectivity
     log_info "Phase 1: Testing initial connectivity to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT}..."
-    if ! remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
-        local default_port="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
-        local custom_port="${TARGET_SSH_CUSTOM_PORT:-${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local default_port="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
+    local custom_port="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
+    local check_timeout="${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}"
 
+    if ! remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
+        local connected=0
         # Probe default port (first access to clean server)
         if [[ "$TARGET_PORT" != "$default_port" ]]; then
             log_info "Initial probe on port ${TARGET_PORT} failed. Checking default SSH port ${default_port}..."
             local old_port="$TARGET_PORT"
             TARGET_PORT="$default_port"
-            if remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
+            if remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
                 log_info "Host responded on default SSH port ${default_port}!"
+                connected=1
             else
                 TARGET_PORT="$old_port"
             fi
         fi
 
         # Probe custom port if already migrated
-        if [[ "$TARGET_PORT" != "$custom_port" ]] && ! remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
+        if [[ "$connected" -eq 0 && "$TARGET_PORT" != "$custom_port" ]]; then
             log_info "Probe on port ${TARGET_PORT} failed. Checking custom hardened port ${custom_port}..."
             local old_port="$TARGET_PORT"
             TARGET_PORT="$custom_port"
-            if remote_exec "uname -a" "${DEFAULT_PROBE_TIMEOUT_SEC:-10}" >/dev/null 2>&1; then
+            if remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
                 log_info "Host is already responding on custom hardened port ${custom_port}!"
+                connected=1
             else
                 TARGET_PORT="$old_port"
-                die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT} (checked ${default_port}, ${custom_port}). Verify network and credentials."
             fi
+        fi
+
+        if [[ "$connected" -eq 0 ]]; then
+            die "Cannot connect to ${TARGET_USER}@${TARGET_HOST} on port ${TARGET_PORT} (checked ${default_port}, ${custom_port}). Verify network and credentials."
         fi
     fi
     log_success "Connection confirmed on port ${TARGET_PORT}."
@@ -196,9 +192,9 @@ harden_target_host() {
     # Phase 4: SSH Daemon Hardening & Port Migration
     configure_target_sshd "$access_user"
     if verify_ssh_migrated_connection "$access_user"; then
-        TARGET_PORT="${TARGET_SSH_CUSTOM_PORT:-${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+        TARGET_PORT="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
         TARGET_USER="$access_user"
-        update_config_ssh_port "$env" "$TARGET_PORT"
+        update_config_deployed_flag "$env" "true"
         update_config_access_user "$env" "$access_user"
     fi
 
@@ -212,7 +208,7 @@ harden_target_host() {
     configure_target_telegram_watchdog
 
     # Phase 8: Safely close old SSH default port once custom port is verified
-    local target_ssh_port_configured="${TARGET_SSH_CUSTOM_PORT:-${TARGET_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local target_ssh_port_configured="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     if [[ "$TARGET_PORT" == "$target_ssh_port_configured" ]]; then
         close_old_ssh_port
     fi

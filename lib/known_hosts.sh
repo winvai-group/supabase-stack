@@ -75,8 +75,8 @@ ssh_keyscan_host() {
 ssh_auto_remediate_known_hosts() {
     log_warn "Remediating SSH known_hosts for environment '${TARGET_ENV:-dev}'..."
 
-    local default_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT:-22}}"
-    local custom_p="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT:-22222}}}"
+    local default_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
+    local custom_p="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     local active_p="${TARGET_PORT:-$default_p}"
 
     # 1. Clean and refresh target host

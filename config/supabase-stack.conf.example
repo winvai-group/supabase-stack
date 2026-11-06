@@ -45,10 +45,6 @@ STACK_ENABLE_CUSTOM_EMAIL="true"
 #   "disabled"   - Keep existing system configuration untouched
 SERVER_PROFILE="standalone"
 
-# Target SSH port for hardened servers (migrated from default port 22)
-# Values: Any valid unprivileged TCP port (e.g. 22222, 2222, 22000)
-SSH_PORT="22222"
-
 # Authorized public SSH keys installed for automation users during hardening
 # Format: One or more OpenSSH public keys (separated by newline or space)
 # Example: "ssh-ed25519 AAAAC3... user@workstation"
@@ -155,9 +151,9 @@ JUMP_PASS=""                        # Bastion password (if password authenticati
 # --- [ Environment: dev (Local VMware / Dev Machine) ] ------------------------
 # Combination Example: Non-root user with password, direct connection, self-signed SAN SSL
 DEV_HOST="192.0.2.10"
-DEV_SSH_DEFAULT_PORT="22"           # Default SSH port (initial access before hardening)
+DEV_SSH_DEFAULT_PORT="22"           # Default SSH port (clean server initial access)
 DEV_SSH_CUSTOM_PORT="22222"         # Custom SSH port (target hardened port to migrate to)
-DEV_PORT="22"                       # Active SSH port for stack operations (updated automatically after hardening)
+DEV_DEPLOYED="false"                # Deployment flag: "false" connects via DEFAULT_PORT; "true" connects via CUSTOM_PORT
 DEV_USER="developer"                # Standard interactive user or "root"
 DEV_AUTH_METHOD="password"          # Options: "password" | "key" | "both"
 DEV_PASS="dev_password_placeholder" # Password for SSH login (used if AUTH_METHOD is "password" or "both")
@@ -185,9 +181,9 @@ DEV_SMTP_SENDER_NAME=""
 # --- [ Environment: stage (Cloud Staging VPS) ] -------------------------------
 # Combination Example: Direct root access with password, standard port 22, Let's Encrypt SSL
 STAGE_HOST="198.51.100.25"          # Staging server IP address or FQDN
-STAGE_SSH_DEFAULT_PORT="22"         # Default SSH port (initial access before hardening)
+STAGE_SSH_DEFAULT_PORT="22"         # Default SSH port (clean server initial access)
 STAGE_SSH_CUSTOM_PORT="22222"       # Custom SSH port (target hardened port to migrate to)
-STAGE_PORT="22"                     # Active SSH port for stack operations (updated automatically after hardening)
+STAGE_DEPLOYED="false"              # Deployment flag: "false" connects via DEFAULT_PORT; "true" connects via CUSTOM_PORT
 STAGE_USER="root"                   # Root user or standard user (e.g. "ubuntu", "stage-user")
 STAGE_AUTH_METHOD="password"        # Options: "password" | "key" | "both"
 STAGE_PASS="stage_password_placeholder" # Password for root login (or empty if key-only)
@@ -208,9 +204,9 @@ STAGE_SMTP_SENDER_NAME=""
 # --- [ Environment: prod (Production Cloud VPS) ] -----------------------------
 # Combination Example: Hardened SSH port, key-based auth via Jump Host, passwordless sudo
 PROD_HOST="203.0.113.50"            # Production server IP address or FQDN
-PROD_SSH_DEFAULT_PORT="22"          # Default SSH port (initial access before hardening)
+PROD_SSH_DEFAULT_PORT="22"          # Default SSH port (clean server initial access)
 PROD_SSH_CUSTOM_PORT="22222"        # Custom SSH port (target hardened port to migrate to)
-PROD_PORT="22222"                   # Active SSH port for stack operations (updated automatically after hardening)
+PROD_DEPLOYED="false"               # Deployment flag: "false" connects via DEFAULT_PORT; "true" connects via CUSTOM_PORT
 PROD_USER="deployer"                # Non-root dedicated deployment user
 PROD_AUTH_METHOD="key"              # Options: "key" | "password" | "both"
 PROD_PASS=""                        # Empty for key-based authentication

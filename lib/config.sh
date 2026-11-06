@@ -53,8 +53,18 @@ resolve_env() {
         dev)
             TARGET_HOST="${DEV_HOST:-}"
             TARGET_SSH_DEFAULT_PORT="${DEV_SSH_DEFAULT_PORT:-${DEV_DEFAULT_SSH_PORT:-${DEFAULT_SSH_PORT}}}"
-            TARGET_SSH_CUSTOM_PORT="${DEV_SSH_CUSTOM_PORT:-${DEV_CUSTOM_SSH_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}}"
-            TARGET_PORT="${DEV_PORT:-${TARGET_SSH_DEFAULT_PORT}}"
+            TARGET_SSH_CUSTOM_PORT="${DEV_SSH_CUSTOM_PORT:-${DEV_CUSTOM_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+            local dev_deployed="${DEV_DEPLOYED:-}"
+            if [[ "$dev_deployed" =~ ^(true|1|yes)$ ]]; then
+                TARGET_PORT="${TARGET_SSH_CUSTOM_PORT}"
+            elif [[ "$dev_deployed" =~ ^(false|0|no)$ ]]; then
+                TARGET_PORT="${TARGET_SSH_DEFAULT_PORT}"
+            elif [[ -n "${DEV_PORT:-}" ]]; then
+                TARGET_PORT="${DEV_PORT}"
+            else
+                TARGET_PORT="${TARGET_SSH_DEFAULT_PORT}"
+            fi
+            TARGET_DEPLOYED="${dev_deployed:-false}"
             TARGET_USER="${DEV_USER:-}"
             TARGET_AUTH_METHOD="${DEV_AUTH_METHOD:-password}"
             TARGET_PASS="${DEV_PASS:-}"
@@ -73,8 +83,18 @@ resolve_env() {
         stage)
             TARGET_HOST="${STAGE_HOST:-}"
             TARGET_SSH_DEFAULT_PORT="${STAGE_SSH_DEFAULT_PORT:-${STAGE_DEFAULT_SSH_PORT:-${DEFAULT_SSH_PORT}}}"
-            TARGET_SSH_CUSTOM_PORT="${STAGE_SSH_CUSTOM_PORT:-${STAGE_CUSTOM_SSH_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}}"
-            TARGET_PORT="${STAGE_PORT:-${TARGET_SSH_DEFAULT_PORT}}"
+            TARGET_SSH_CUSTOM_PORT="${STAGE_SSH_CUSTOM_PORT:-${STAGE_CUSTOM_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+            local stage_deployed="${STAGE_DEPLOYED:-}"
+            if [[ "$stage_deployed" =~ ^(true|1|yes)$ ]]; then
+                TARGET_PORT="${TARGET_SSH_CUSTOM_PORT}"
+            elif [[ "$stage_deployed" =~ ^(false|0|no)$ ]]; then
+                TARGET_PORT="${TARGET_SSH_DEFAULT_PORT}"
+            elif [[ -n "${STAGE_PORT:-}" ]]; then
+                TARGET_PORT="${STAGE_PORT}"
+            else
+                TARGET_PORT="${TARGET_SSH_DEFAULT_PORT}"
+            fi
+            TARGET_DEPLOYED="${stage_deployed:-false}"
             TARGET_USER="${STAGE_USER:-}"
             TARGET_AUTH_METHOD="${STAGE_AUTH_METHOD:-key}"
             TARGET_PASS="${STAGE_PASS:-}"
@@ -93,8 +113,18 @@ resolve_env() {
         prod)
             TARGET_HOST="${PROD_HOST:-}"
             TARGET_SSH_DEFAULT_PORT="${PROD_SSH_DEFAULT_PORT:-${PROD_DEFAULT_SSH_PORT:-${DEFAULT_SSH_PORT}}}"
-            TARGET_SSH_CUSTOM_PORT="${PROD_SSH_CUSTOM_PORT:-${PROD_CUSTOM_SSH_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}}"
-            TARGET_PORT="${PROD_PORT:-${TARGET_SSH_DEFAULT_PORT}}"
+            TARGET_SSH_CUSTOM_PORT="${PROD_SSH_CUSTOM_PORT:-${PROD_CUSTOM_SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+            local prod_deployed="${PROD_DEPLOYED:-}"
+            if [[ "$prod_deployed" =~ ^(true|1|yes)$ ]]; then
+                TARGET_PORT="${TARGET_SSH_CUSTOM_PORT}"
+            elif [[ "$prod_deployed" =~ ^(false|0|no)$ ]]; then
+                TARGET_PORT="${TARGET_SSH_DEFAULT_PORT}"
+            elif [[ -n "${PROD_PORT:-}" ]]; then
+                TARGET_PORT="${PROD_PORT}"
+            else
+                TARGET_PORT="${TARGET_SSH_DEFAULT_PORT}"
+            fi
+            TARGET_DEPLOYED="${prod_deployed:-false}"
             TARGET_USER="${PROD_USER:-}"
             TARGET_AUTH_METHOD="${PROD_AUTH_METHOD:-key}"
             TARGET_PASS="${PROD_PASS:-}"
@@ -144,10 +174,21 @@ resolve_env() {
             ;;
     esac
 
+    # Prevent self-jump if target host matches jump host
+    local candidate_jump_host="${legacy_env_jump_host:-${JUMP_HOST:-}}"
+    if [[ "$TARGET_HOST" == "$candidate_jump_host" ]]; then
+        use_jump="false"
+    fi
+
     if [[ "$use_jump" == "true" ]]; then
         TARGET_USE_JUMP="true"
         TARGET_JUMP_HOST="${legacy_env_jump_host:-${JUMP_HOST:-}}"
         TARGET_JUMP_PORT="${JUMP_PORT:-${DEFAULT_SSH_PORT}}"
+        if [[ -n "${TARGET_JUMP_HOST:-}" && "${TARGET_JUMP_HOST}" == "${DEV_HOST:-}" ]]; then
+            if [[ "${DEV_DEPLOYED:-}" =~ ^(true|1|yes)$ ]]; then
+                TARGET_JUMP_PORT="${DEV_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
+            fi
+        fi
         TARGET_JUMP_USER="${JUMP_USER:-}"
         TARGET_JUMP_AUTH_METHOD="${JUMP_AUTH_METHOD:-key}"
         TARGET_JUMP_SSH_KEY="${JUMP_SSH_KEY:-}"
@@ -184,7 +225,7 @@ resolve_env() {
 
     # Global security & hardening parameters
     TARGET_SERVER_PROFILE="${SERVER_PROFILE:-standalone}"
-    TARGET_SSH_PORT="${TARGET_SSH_CUSTOM_PORT:-${SSH_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    TARGET_SSH_PORT="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     TARGET_SSH_PUBLIC_KEY="${SSH_PUBLIC_KEY:-}"
 
     # Global monitoring parameters
@@ -209,4 +250,53 @@ resolve_env() {
     if [[ -z "$TARGET_USER" ]]; then
         die "User is not configured for environment '${env}'. Check ${ACTIVE_CONFIG_FILE}"
     fi
+}
+
+# Update active configuration file with deployed status flag
+update_config_deployed_flag() {
+    local env="$1"
+    local status="${2:-true}"
+    local cfg_file="${ACTIVE_CONFIG_FILE}"
+
+    if [[ ! -f "$cfg_file" ]]; then
+        return 0
+    fi
+
+    local real_cfg
+    real_cfg="$(readlink -f "$cfg_file")"
+
+    local env_var=""
+    case "$env" in
+        dev) env_var="DEV_DEPLOYED" ;;
+        stage) env_var="STAGE_DEPLOYED" ;;
+        prod) env_var="PROD_DEPLOYED" ;;
+        *) return 0 ;;
+    esac
+
+    backup_file "$real_cfg"
+
+    if grep -q "^${env_var}=" "$real_cfg"; then
+        sed -i -e "s|^${env_var}=.*$|${env_var}=\"${status}\"|" "$real_cfg"
+    else
+        echo "${env_var}=\"${status}\"" >> "$real_cfg"
+    fi
+    log_info "Updated ${env_var}=\"${status}\" in ${real_cfg}."
+
+    # If dev host was hardened and is acting as central jump host, update JUMP_PORT
+    if [[ "$env" == "dev" && "$status" =~ ^(true|1|yes)$ ]]; then
+        if grep -q "^JUMP_HOST=\"${DEV_HOST}\"" "$real_cfg"; then
+            local new_jump_p="${DEV_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
+            if grep -q "^JUMP_PORT=" "$real_cfg"; then
+                sed -i -e "s|^JUMP_PORT=.*$|JUMP_PORT=\"${new_jump_p}\"|" "$real_cfg"
+            fi
+            log_info "Updated central JUMP_PORT=\"${new_jump_p}\" in ${real_cfg}."
+        fi
+    fi
+}
+
+# Backward compatibility alias for legacy callers
+update_config_ssh_port() {
+    local env="$1"
+    local new_port="${2:-}"
+    update_config_deployed_flag "$env" "true"
 }

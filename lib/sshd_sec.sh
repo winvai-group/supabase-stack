@@ -21,7 +21,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 configure_target_sshd() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local target_ssh_port="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     local access_user="${1:-$TARGET_USER}"
     local max_auth_tries="${DEFAULT_SSHD_MAX_AUTH_TRIES:-3}"
     local login_grace_time="${DEFAULT_SSHD_LOGIN_GRACE_TIME:-30}"
@@ -84,6 +84,8 @@ PasswordAuthentication no
 PubkeyAuthentication yes
 KbdInteractiveAuthentication no
 MaxAuthTries \${MAX_AUTH}
+MaxStartups 100:30:200
+MaxSessions 100
 LoginGraceTime \${LOGIN_GRACE}
 ClientAliveInterval \${ALIVE_INTERVAL}
 ClientAliveCountMax \${ALIVE_COUNT}
@@ -107,29 +109,24 @@ fi
 if [ -f \"\$dropin_file\" ] && grep -q \"Port \${SSH_PORT_NUM}\" \"\$dropin_file\" && ss -tln | grep -qE \":\${SSH_PORT_NUM}\b\"; then
     echo \"SSH daemon is already active on port \${SSH_PORT_NUM}.\"
 else
-    # On systems with ssh.socket (systemd socket activation), configure socket activation override to target port
+    # Standardize on standalone ssh.service / sshd.service to prevent socket activation conflicts
     if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.socket'; then
-        systemctl unmask ssh.socket 2>/dev/null || true
-        mkdir -p /etc/systemd/system/ssh.socket.d
-        cat << EOF_SOCK > /etc/systemd/system/ssh.socket.d/override.conf
-[Socket]
-ListenStream=
-ListenStream=0.0.0.0:\${SSH_PORT_NUM}
-TriggerLimitIntervalSec=0
-EOF_SOCK
-        systemctl daemon-reload
-        systemctl stop ssh.service 2>/dev/null || true
-        systemctl enable ssh.socket 2>/dev/null || true
-        (sleep \"\$DELAY_SEC\" && systemctl restart ssh.socket) >/dev/null 2>&1 &
+        systemctl stop ssh.socket 2>/dev/null || true
+        systemctl disable ssh.socket 2>/dev/null || true
+        systemctl mask ssh.socket 2>/dev/null || true
+        rm -rf /etc/systemd/system/ssh.socket.d 2>/dev/null || true
+    fi
+    systemctl daemon-reload
+    if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.service'; then
+        systemctl unmask ssh.service 2>/dev/null || true
+        systemctl enable ssh.service 2>/dev/null || true
+        (sleep \"\$DELAY_SEC\" && systemctl restart ssh.service) >/dev/null 2>&1 &
+    elif systemctl list-unit-files 2>/dev/null | grep -q '^sshd\.service'; then
+        systemctl unmask sshd.service 2>/dev/null || true
+        systemctl enable sshd.service 2>/dev/null || true
+        (sleep \"\$DELAY_SEC\" && systemctl restart sshd.service) >/dev/null 2>&1 &
     else
-        systemctl daemon-reload
-        if systemctl is-active --quiet ssh.service 2>/dev/null || systemctl is-enabled --quiet ssh.service 2>/dev/null; then
-            (sleep \"\$DELAY_SEC\" && systemctl restart ssh.service) >/dev/null 2>&1 &
-        elif systemctl is-active --quiet sshd.service 2>/dev/null || systemctl is-enabled --quiet sshd.service 2>/dev/null; then
-            (sleep \"\$DELAY_SEC\" && systemctl restart sshd.service) >/dev/null 2>&1 &
-        else
-            (sleep \"\$DELAY_SEC\" && systemctl restart ssh) >/dev/null 2>&1 &
-        fi
+        (sleep \"\$DELAY_SEC\" && systemctl restart ssh) >/dev/null 2>&1 &
     fi
 fi
 "
@@ -139,7 +136,7 @@ fi
 
 # Verify connectivity on target port
 verify_ssh_migrated_connection() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local target_ssh_port="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     local access_user="${1:-$TARGET_USER}"
     local retries="${DEFAULT_RETRY_COUNT:-5}"
     local retry_interval="${DEFAULT_RETRY_INTERVAL_SEC:-2}"

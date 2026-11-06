@@ -207,18 +207,18 @@ fi
 
 cmd_check_connection() {
     log_step "Testing connection to ${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT} (Environment: ${TARGET_ENV})"
-    if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-8}"; then
+    if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}"; then
         log_info "Connection successful!"
         return 0
     fi
 
     local default_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
-    local custom_p="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local custom_p="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     if [[ "$TARGET_PORT" != "$default_p" ]]; then
         log_info "Connection to port ${TARGET_PORT} failed. Probing default SSH port ${default_p}..."
         local saved_p="$TARGET_PORT"
         TARGET_PORT="$default_p"
-        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-8}"; then
+        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}"; then
             log_warn "Host is listening on default SSH port ${default_p}, but configured port is ${saved_p}."
             log_info "Run './bin/supabase-stack -e ${TARGET_ENV} harden' to migrate to custom port, or update ${ACTIVE_CONFIG_FILE}."
             TARGET_PORT="$saved_p"
@@ -229,7 +229,7 @@ cmd_check_connection() {
         log_info "Connection to port ${TARGET_PORT} failed. Probing custom hardened SSH port ${custom_p}..."
         local saved_p="$TARGET_PORT"
         TARGET_PORT="$custom_p"
-        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-8}"; then
+        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}"; then
             log_warn "Host is already hardened and listening on custom port ${custom_p}, but configured port is ${saved_p}."
             log_info "Update ${ACTIVE_CONFIG_FILE} or use -p ${custom_p}."
             TARGET_PORT="$saved_p"
@@ -319,6 +319,7 @@ case "$COMMAND" in
         sync_project_files
         configure_target_env
         start_target_stack
+        update_config_deployed_flag "$TARGET_ENV" "true"
         ;;
     start|up)
         upstream_run start "$@"
@@ -404,7 +405,7 @@ case "$COMMAND" in
     security-check)
         log_step "Running security check on ${TARGET_HOST} (Environment: ${TARGET_ENV})"
         default_ssh_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
-        custom_ssh_p="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+        custom_ssh_p="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
         http_p="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
         https_p="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
         check_script="

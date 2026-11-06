@@ -22,7 +22,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 configure_target_firewall() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local target_ssh_port="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
     local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
     local vm_port="${VM_PORT:-${DEFAULT_VM_PORT}}"
@@ -184,7 +184,7 @@ fi
 
 # Safely close old SSH port after verified migration
 close_old_ssh_port() {
-    local target_ssh_port="${TARGET_SSH_PORT:-${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}}"
+    local target_ssh_port="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     local std_ssh_port="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
     if [[ "$target_ssh_port" != "$std_ssh_port" ]]; then
         local drop_cmd="

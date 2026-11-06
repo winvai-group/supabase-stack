@@ -97,13 +97,30 @@ if CENTRAL_JUMP_HOST:
 else:
     DEFAULT_JUMP_SPEC = ""
 
+def is_env_deployed(env_name: str) -> bool:
+    prefix = env_name.upper()
+    val = os.environ.get(f"{prefix}_DEPLOYED", CONFIG.get(f"{prefix}_DEPLOYED", "false")).strip().lower()
+    return val in ("true", "1", "yes")
+
+def resolve_target_port(env_name: str) -> str:
+    prefix = env_name.upper()
+    default_p = os.environ.get(f"{prefix}_SSH_DEFAULT_PORT", CONFIG.get(f"{prefix}_SSH_DEFAULT_PORT", DEFAULT_SSH_PORT)).strip()
+    custom_p = os.environ.get(f"{prefix}_SSH_CUSTOM_PORT", CONFIG.get(f"{prefix}_SSH_CUSTOM_PORT", DEFAULT_HARDENED_PORT)).strip()
+    if is_env_deployed(env_name):
+        return custom_p
+    legacy_p = os.environ.get(f"{prefix}_PORT", CONFIG.get(f"{prefix}_PORT", "")).strip()
+    if legacy_p:
+        return legacy_p
+    return default_p
+
 # Configured Environments Metadata
 ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     "dev": {
         "host": os.environ.get("DEV_HOST", CONFIG.get("DEV_HOST", "")).strip(),
         "ssh_default_port": os.environ.get("DEV_SSH_DEFAULT_PORT", CONFIG.get("DEV_SSH_DEFAULT_PORT", DEFAULT_SSH_PORT)).strip(),
         "ssh_custom_port": os.environ.get("DEV_SSH_CUSTOM_PORT", CONFIG.get("DEV_SSH_CUSTOM_PORT", DEFAULT_HARDENED_PORT)).strip(),
-        "port": os.environ.get("DEV_PORT", CONFIG.get("DEV_PORT", CONFIG.get("DEV_SSH_DEFAULT_PORT", DEFAULT_PORT))).strip(),
+        "deployed": is_env_deployed("dev"),
+        "port": resolve_target_port("dev"),
         "user": os.environ.get("DEV_USER", CONFIG.get("DEV_USER", "")).strip(),
         "domain": os.environ.get("DEV_DOMAIN", CONFIG.get("DEV_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("DEV_AUTH_METHOD", CONFIG.get("DEV_AUTH_METHOD", "password")).strip(),
@@ -116,7 +133,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "host": os.environ.get("STAGE_HOST", CONFIG.get("STAGE_HOST", "")).strip(),
         "ssh_default_port": os.environ.get("STAGE_SSH_DEFAULT_PORT", CONFIG.get("STAGE_SSH_DEFAULT_PORT", DEFAULT_SSH_PORT)).strip(),
         "ssh_custom_port": os.environ.get("STAGE_SSH_CUSTOM_PORT", CONFIG.get("STAGE_SSH_CUSTOM_PORT", DEFAULT_HARDENED_PORT)).strip(),
-        "port": os.environ.get("STAGE_PORT", CONFIG.get("STAGE_PORT", CONFIG.get("STAGE_SSH_DEFAULT_PORT", DEFAULT_PORT))).strip(),
+        "deployed": is_env_deployed("stage"),
+        "port": resolve_target_port("stage"),
         "user": os.environ.get("STAGE_USER", CONFIG.get("STAGE_USER", "")).strip(),
         "domain": os.environ.get("STAGE_DOMAIN", CONFIG.get("STAGE_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("STAGE_AUTH_METHOD", CONFIG.get("STAGE_AUTH_METHOD", "key")).strip(),
@@ -129,7 +147,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "host": os.environ.get("PROD_HOST", CONFIG.get("PROD_HOST", "")).strip(),
         "ssh_default_port": os.environ.get("PROD_SSH_DEFAULT_PORT", CONFIG.get("PROD_SSH_DEFAULT_PORT", DEFAULT_SSH_PORT)).strip(),
         "ssh_custom_port": os.environ.get("PROD_SSH_CUSTOM_PORT", CONFIG.get("PROD_SSH_CUSTOM_PORT", DEFAULT_HARDENED_PORT)).strip(),
-        "port": os.environ.get("PROD_PORT", CONFIG.get("PROD_PORT", CONFIG.get("PROD_SSH_DEFAULT_PORT", DEFAULT_PORT))).strip(),
+        "deployed": is_env_deployed("prod"),
+        "port": resolve_target_port("prod"),
         "user": os.environ.get("PROD_USER", CONFIG.get("PROD_USER", "")).strip(),
         "domain": os.environ.get("PROD_DOMAIN", CONFIG.get("PROD_DOMAIN", "")).strip(),
         "auth_method": os.environ.get("PROD_AUTH_METHOD", CONFIG.get("PROD_AUTH_METHOD", "key")).strip(),

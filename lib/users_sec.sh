@@ -87,10 +87,13 @@ if [ -z \"\$USER_HOME\" ] || [ ! -d \"\$USER_HOME\" ]; then
     chown \"\${TARGET_U}:\${TARGET_U}\" \"\$USER_HOME\"
 fi
 
-# 2. Add to sudo and docker groups
+# 2. Add to sudo and docker groups, enable user linger
 usermod -aG sudo \"\$TARGET_U\" 2>/dev/null || true
 if getent group docker >/dev/null 2>&1; then
     usermod -aG docker \"\$TARGET_U\" 2>/dev/null || true
+fi
+if command -v loginctl >/dev/null 2>&1; then
+    loginctl enable-linger \"\$TARGET_U\" 2>/dev/null || true
 fi
 
 # 3. Configure passwordless sudo for non-interactive automation

@@ -198,11 +198,7 @@ sync_project_files() {
 
     # Transfer upstream files from local copy
     log_info "Transferring upstream Supabase docker files..."
-    if command -v tar >/dev/null 2>&1; then
-        tar -czf - -C "${LOCAL_DOCKER_DIR}" . | remote_stream_in "tar -xzf - -C '${INSTALL_DIR}'" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
-    else
-        remote_copy "${LOCAL_DOCKER_DIR}/." "${INSTALL_DIR}/" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
-    fi
+    remote_copy "${LOCAL_DOCKER_DIR}/." "${INSTALL_DIR}/" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
 
     # Transfer custom compose override
     log_info "Transferring custom compose overlays..."
