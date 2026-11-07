@@ -292,7 +292,7 @@ if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-sec
     sh utils/add-new-auth-keys.sh --update-env | ${REMOTE_MASK_FILTER}
 fi
 "
-    remote_exec "$env_config_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    remote_exec "$env_config_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
 
     # Deploy templates and SSL
     deploy_email_templates
