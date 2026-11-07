@@ -320,7 +320,7 @@ start_target_stack() {
         remote_exec "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
     fi
 
-    remote_exec "cd '${INSTALL_DIR}' && docker compose up -d --wait" "${DEFAULT_START_TIMEOUT_SEC:-600}"
+    remote_exec "cd '${INSTALL_DIR}' && docker compose up -d --wait --wait-timeout 300" "${DEFAULT_START_TIMEOUT_SEC:-600}"
 
     if [[ "$REMOVE_SUPERUSER" == "true" ]]; then
         enforce_remove_superuser
