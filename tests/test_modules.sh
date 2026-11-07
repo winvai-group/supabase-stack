@@ -271,9 +271,14 @@ echo -n "Test 11: harden.sh master entrypoint orchestration mock... "
     remote_sudo() {
         return 0
     }
+    mock_cfg=$(mktemp /tmp/supa_mod_cfg_XXXXXX)
+    echo "DEV_SSH_CUSTOM_PORT=\"22\"" > "$mock_cfg"
+    echo "DEV_USER=\"deployer\"" >> "$mock_cfg"
+    ACTIVE_CONFIG_FILE="$mock_cfg"
     prepare_system_security_baseline >/dev/null 2>&1
     update_config_ssh_port "dev" "22222" >/dev/null 2>&1
     update_config_access_user "dev" "dev-user-2204" >/dev/null 2>&1
+    rm -f "$mock_cfg" "${mock_cfg}.bak."*
     exit 0
 )
 echo "PASS"

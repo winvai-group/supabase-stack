@@ -179,7 +179,7 @@ curl -s -m ${tg_timeout} -X POST '${tg_api_url}/bot${token}/sendMessage' \
     fi
 }
 
-# Deploy multi-host interactive Telegram bot onto dev host
+# Deploy multi-host interactive Telegram bot onto configured runner host
 deploy_multihost_bot() {
     local runner="${TELEGRAM_BOT_RUNNER:-dev}"
     local token="${TELEGRAM_BOT_TOKEN:-}"
@@ -191,9 +191,9 @@ deploy_multihost_bot() {
         return 1
     fi
 
-    if [[ "$runner" == "dev" ]]; then
-        resolve_env "dev"
-        log_step "Deploying multi-host Telegram bot onto dev host (${TARGET_HOST})..."
+    if [[ "$runner" =~ ^(dev|stage|prod)$ ]]; then
+        resolve_env "$runner"
+        log_step "Deploying multi-host Telegram bot onto ${runner} host (${TARGET_HOST})..."
 
         # 1. Transfer code package (services/supabase-tg-bot.py, services/tg_bot/, config/supabase-stack.conf)
         local tmp_pkg
@@ -208,8 +208,9 @@ deploy_multihost_bot() {
 
         # Also copy SSH keys for access to stage and prod if available
         remote_sudo "mkdir -p /home/${TARGET_USER}/.ssh && chmod 700 /home/${TARGET_USER}/.ssh" 15
-        if [[ -f "/home/antigravity/.ssh/id_ed25519" ]]; then
-            cat "/home/antigravity/.ssh/id_ed25519" | remote_stream_in "cat > /home/${TARGET_USER}/.ssh/id_ed25519 && chmod 600 /home/${TARGET_USER}/.ssh/id_ed25519 && chown ${TARGET_USER}:${TARGET_USER} /home/${TARGET_USER}/.ssh/id_ed25519" 30
+        local ssh_key_file="${STAGE_SSH_KEY:-${PROD_SSH_KEY:-${DEV_SSH_KEY:-${HOME}/.ssh/id_ed25519}}}"
+        if [[ -f "$ssh_key_file" ]]; then
+            cat "$ssh_key_file" | remote_stream_in "cat > /home/${TARGET_USER}/.ssh/id_ed25519 && chmod 600 /home/${TARGET_USER}/.ssh/id_ed25519 && chown ${TARGET_USER}:${TARGET_USER} /home/${TARGET_USER}/.ssh/id_ed25519" 30
         fi
 
         # 2. Setup Python environment and install python-telegram-bot
@@ -256,7 +257,7 @@ systemctl enable supabase-tg-bot
 systemctl restart supabase-tg-bot
 "
         remote_sudo "$setup_script" 180
-        log_success "Multi-host Telegram bot deployed and started on dev host (${TARGET_HOST})."
+        log_success "Multi-host Telegram bot deployed and started on ${runner} host (${TARGET_HOST})."
     fi
 }
 
@@ -267,17 +268,20 @@ manage_multihost_bot() {
     local exec_timeout="${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
     local probe_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
 
-    if [[ "$runner" == "dev" ]]; then
-        resolve_env "dev"
+    # Test alert notification routes to the environment selected via -e flag
+    if [[ "$action" == "test" ]]; then
+        test_telegram_alert
+        return $?
+    fi
+
+    if [[ "$runner" =~ ^(dev|stage|prod)$ ]]; then
+        resolve_env "$runner"
         case "$action" in
             deploy)
                 deploy_multihost_bot
                 ;;
-            test)
-                test_telegram_alert
-                ;;
             start)
-                log_step "Starting multi-host interactive Telegram bot service on dev host (${TARGET_HOST})..."
+                log_step "Starting multi-host interactive Telegram bot service on ${runner} host (${TARGET_HOST})..."
                 if ! remote_exec "systemctl list-unit-files 2>/dev/null | grep -q '^supabase-tg-bot\.service'" "$probe_timeout" >/dev/null 2>&1; then
                     deploy_multihost_bot
                 else
@@ -286,12 +290,12 @@ manage_multihost_bot() {
                 log_success "Telegram bot service started on ${TARGET_HOST}."
                 ;;
             stop)
-                log_step "Stopping Telegram bot service on dev host (${TARGET_HOST})..."
+                log_step "Stopping Telegram bot service on ${runner} host (${TARGET_HOST})..."
                 remote_sudo "systemctl stop supabase-tg-bot" "$exec_timeout"
                 log_success "Telegram bot service stopped on ${TARGET_HOST}."
                 ;;
             restart)
-                log_step "Restarting multi-host interactive Telegram bot service on dev host (${TARGET_HOST})..."
+                log_step "Restarting multi-host interactive Telegram bot service on ${runner} host (${TARGET_HOST})..."
                 if ! remote_exec "systemctl list-unit-files 2>/dev/null | grep -q '^supabase-tg-bot\.service'" "$probe_timeout" >/dev/null 2>&1; then
                     deploy_multihost_bot
                 else
@@ -301,9 +305,9 @@ manage_multihost_bot() {
                 ;;
             status)
                 if remote_exec "systemctl is-active --quiet supabase-tg-bot" "$probe_timeout" >/dev/null 2>&1; then
-                    log_success "Telegram bot is running on dev host (${TARGET_HOST}) as systemd service supabase-tg-bot."
+                    log_success "Telegram bot is running on ${runner} host (${TARGET_HOST}) as systemd service supabase-tg-bot."
                 else
-                    log_info "Telegram bot service is inactive on dev host (${TARGET_HOST})."
+                    log_info "Telegram bot service is inactive on ${runner} host (${TARGET_HOST})."
                 fi
                 ;;
             *)
@@ -312,9 +316,6 @@ manage_multihost_bot() {
         esac
     else
         case "$action" in
-            test)
-                test_telegram_alert
-                ;;
             start)
                 log_step "Starting multi-host interactive Telegram bot daemon in background..."
                 python3 "${PROJECT_ROOT}/services/supabase-tg-bot.py" >/dev/null 2>&1 &
