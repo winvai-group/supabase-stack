@@ -161,5 +161,7 @@ def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> T
         clean_err = "No route to host"
     elif "timed out" in clean_err.lower():
         clean_err = f"Port {port} connection timed out"
+    elif "kex_exchange_identification" in clean_err or "Connection closed by remote host" in clean_err:
+        clean_err = f"Port {port} closed during SSH handshake (sshd inactive or early reset)"
 
     return 255, "", clean_err

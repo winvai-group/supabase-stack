@@ -105,28 +105,38 @@ else
     exit 1
 fi
 
-# 3. Check if SSH is already listening on target port with matching config
-if [ -f \"\$dropin_file\" ] && grep -q \"Port \${SSH_PORT_NUM}\" \"\$dropin_file\" && ss -tln | grep -qE \":\${SSH_PORT_NUM}\b\"; then
-    echo \"SSH daemon is already active on port \${SSH_PORT_NUM}.\"
+# 3. Configure systemd service / socket activation with reboot persistence
+use_socket_activation=0
+if [ -x /usr/lib/systemd/system-generators/sshd-socket-generator ] || systemctl is-active --quiet ssh.socket 2>/dev/null || systemctl is-enabled ssh.socket 2>/dev/null | grep -q '^enabled'; then
+    use_socket_activation=1
+fi
+
+if [ "\$use_socket_activation" -eq 1 ]; then
+    systemctl unmask ssh.socket 2>/dev/null || true
+    mkdir -p /etc/systemd/system/ssh.socket.d
+    cat << EOF_SOCK > /etc/systemd/system/ssh.socket.d/override.conf
+[Socket]
+ListenStream=
+ListenStream=0.0.0.0:\${SSH_PORT_NUM}
+TriggerLimitIntervalSec=0
+EOF_SOCK
+    systemctl daemon-reload
+    systemctl enable ssh.socket 2>/dev/null || true
+    (sleep "\$DELAY_SEC" && systemctl restart ssh.socket && systemctl restart ssh.service 2>/dev/null || true) >/dev/null 2>&1 &
 else
-    # Standardize on standalone ssh.service / sshd.service to prevent socket activation conflicts
-    if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.socket'; then
-        systemctl stop ssh.socket 2>/dev/null || true
-        systemctl disable ssh.socket 2>/dev/null || true
-        systemctl mask ssh.socket 2>/dev/null || true
-        rm -rf /etc/systemd/system/ssh.socket.d 2>/dev/null || true
-    fi
+    # Standalone service mode (Ubuntu 22.04, Debian, RHEL)
+    systemctl unmask ssh.socket 2>/dev/null || true
     systemctl daemon-reload
     if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.service'; then
         systemctl unmask ssh.service 2>/dev/null || true
         systemctl enable ssh.service 2>/dev/null || true
-        (sleep \"\$DELAY_SEC\" && systemctl restart ssh.service) >/dev/null 2>&1 &
+        (sleep "\$DELAY_SEC" && systemctl restart ssh.service) >/dev/null 2>&1 &
     elif systemctl list-unit-files 2>/dev/null | grep -q '^sshd\.service'; then
         systemctl unmask sshd.service 2>/dev/null || true
         systemctl enable sshd.service 2>/dev/null || true
-        (sleep \"\$DELAY_SEC\" && systemctl restart sshd.service) >/dev/null 2>&1 &
+        (sleep "\$DELAY_SEC" && systemctl restart sshd.service) >/dev/null 2>&1 &
     else
-        (sleep \"\$DELAY_SEC\" && systemctl restart ssh) >/dev/null 2>&1 &
+        (sleep "\$DELAY_SEC" && systemctl restart ssh) >/dev/null 2>&1 &
     fi
 fi
 "
