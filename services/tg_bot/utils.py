@@ -7,7 +7,7 @@ from typing import Optional
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
-from telegram.error import BadRequest
+from telegram.error import BadRequest, NetworkError, TelegramError, TimedOut
 
 logger = logging.getLogger("supabase-tg-bot")
 
@@ -55,17 +55,12 @@ def get_main_keyboard(active_env: str = "dev") -> InlineKeyboardMarkup:
 
 
 def get_reboot_confirm_keyboard(env: str) -> InlineKeyboardMarkup:
-    """Confirmation keyboard for host reboot or stack restart options."""
+    """Confirmation keyboard specifically for host OS reboot."""
     keyboard = [
         [
-            InlineKeyboardButton("🔄 Restart Supabase Stack", callback_data=f"restart_exec_{env}"),
-        ],
-        [
-            InlineKeyboardButton(f"🔴 Safe Reboot Host OS", callback_data=f"reboot_exec_{env}"),
-        ],
-        [
+            InlineKeyboardButton(f"🔴 Safe Reboot Host OS ({env.upper()})", callback_data=f"reboot_exec_{env}"),
             InlineKeyboardButton("❌ Cancel", callback_data=f"status_{env}"),
-        ],
+        ]
     ]
     return InlineKeyboardMarkup(keyboard)
 
@@ -94,16 +89,21 @@ async def safe_reply(update: Update, text: str, reply_markup: Optional[InlineKey
         )
     except BadRequest as e:
         logger.warning("Markdown formatting failed (%s), delivering as plain text.", e)
-        await update.message.reply_text(
-            text=text,
-            reply_markup=reply_markup,
-            parse_mode=None,
-            disable_web_page_preview=True,
-        )
+        try:
+            await update.message.reply_text(
+                text=text,
+                reply_markup=reply_markup,
+                parse_mode=None,
+                disable_web_page_preview=True,
+            )
+        except Exception as ex:
+            logger.debug("Failed delivering plain text reply: %s", ex)
+    except (TimedOut, NetworkError, TelegramError) as e:
+        logger.warning("Network or Telegram delivery glitch in safe_reply: %s", e)
 
 
 async def safe_edit(query, text: str, reply_markup: Optional[InlineKeyboardMarkup] = None) -> None:
-    """Safely edit message with Markdown, ignoring unmodified errors."""
+    """Safely edit message with Markdown, ignoring unmodified errors and network glitches."""
     try:
         await query.edit_message_text(
             text=text,
@@ -123,3 +123,5 @@ async def safe_edit(query, text: str, reply_markup: Optional[InlineKeyboardMarku
                 )
             except Exception:
                 pass
+    except (TimedOut, NetworkError, TelegramError) as e:
+        logger.warning("Network or Telegram edit glitch in safe_edit: %s", e)

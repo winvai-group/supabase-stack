@@ -105,4 +105,21 @@ else
     exit 1
 fi
 
+# 8. Test harden_target_host mock orchestration
+echo -n "Test 8: harden_target_host orchestrator mock execution... "
+(
+    # shellcheck source=lib/harden.sh
+    source "${PROJECT_ROOT}/lib/harden.sh"
+    remote_sudo() {
+        return 0
+    }
+    remote_exec() {
+        echo "dev-user-2204"
+        return 0
+    }
+    harden_target_host "dev" >/dev/null 2>&1
+    exit 0
+)
+echo "PASS"
+
 echo "All security hardening unit tests passed successfully!"

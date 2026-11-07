@@ -133,4 +133,20 @@ else
     exit 1
 fi
 
+# 10. Test update_config_deployed_flag & update_config_ssh_port
+echo -n "Test 10: update_config_deployed_flag & update_config_ssh_port... "
+tmp_cfg=$(mktemp /tmp/supa_test_cfg_XXXXXX)
+echo "DEV_DEPLOYED=\"false\"" > "$tmp_cfg"
+ACTIVE_CONFIG_FILE="$tmp_cfg"
+update_config_deployed_flag "dev" "true"
+if grep -q 'DEV_DEPLOYED="true"' "$tmp_cfg"; then
+    update_config_ssh_port "dev" "22222"
+    rm -f "$tmp_cfg" "${tmp_cfg}.bak."*
+    echo "PASS"
+else
+    echo "FAIL: Expected DEV_DEPLOYED=\"true\" in config"
+    rm -f "$tmp_cfg" "${tmp_cfg}.bak."*
+    exit 1
+fi
+
 echo "All configuration tests passed successfully!"

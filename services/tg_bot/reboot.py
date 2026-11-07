@@ -28,7 +28,7 @@ logger = logging.getLogger("supabase-tg-bot")
 def execute_host_reboot(env: str) -> Tuple[int, str, str]:
     """Trigger graceful host reboot via systemd with a brief 2-second sleep delay."""
     logger.info("Executing host reboot on environment: %s", env)
-    cmd = "sudo nohup bash -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 &"
+    cmd = "if command -v systemd-run >/dev/null 2>&1; then sudo systemd-run --no-block bash -c 'sleep 2 && systemctl reboot'; else sudo nohup bash -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 & fi"
     return execute_env_command(env, cmd, timeout_sec=10)
 
 
@@ -40,13 +40,13 @@ def execute_stack_restart(env: str) -> Tuple[int, str, str]:
 
 
 async def handle_reboot_confirm_callback(query, env: str) -> None:
-    """Prompt owner to select either a stack restart or a full host reboot."""
+    """Prompt owner for explicit host OS reboot confirmation."""
     text = (
-        f"🔌 *System Management: [{env.upper()}]*\n"
+        f"🔌 *Host Reboot Confirmation: [{env.upper()}]*\n"
         f"{DIVIDER}\n"
-        f"Select an operation for `{env.upper()}`:\n\n"
-        f"• *Restart Stack:* Gracefully restarts all 14 Supabase Docker containers (~20s).\n"
-        f"• *Safe Reboot Host OS:* Reboots the underlying operating system.\n"
+        f"⚠️ Are you sure you want to reboot the host operating system for `{env.upper()}`?\n\n"
+        f"• All host services and Docker containers will reboot.\n"
+        f"• Watchdog will report when the system comes back online (~30–60s).\n"
         f"{DIVIDER}"
     )
     await safe_edit(query, text, get_reboot_confirm_keyboard(env))
@@ -65,7 +65,7 @@ async def handle_restart_confirm_callback(query, env: str) -> None:
 
 
 async def handle_reboot_execute_callback(query, env: str) -> None:
-    """Execute graceful host reboot asynchronously."""
+    """Execute graceful host reboot reliably on single click."""
     text = (
         f"🔌 *Host Reboot Initiated: [{env.upper()}]*\n"
         f"{DIVIDER}\n"
@@ -74,10 +74,15 @@ async def handle_reboot_execute_callback(query, env: str) -> None:
         f"Supabase Watchdog will report back when the system is online.\n"
         f"{DIVIDER}"
     )
-    await safe_edit(query, text, get_main_keyboard(env))
-
+    # Schedule reboot in executor immediately to guarantee dispatch regardless of network latency
     loop = asyncio.get_running_loop()
-    await loop.run_in_executor(None, execute_host_reboot, env)
+    reboot_future = loop.run_in_executor(None, execute_host_reboot, env)
+
+    await safe_edit(query, text, get_main_keyboard(env))
+    try:
+        await reboot_future
+    except Exception as e:
+        logger.error("Error executing reboot for %s: %s", env, e)
 
 
 async def handle_restart_execute_callback(query, env: str) -> None:

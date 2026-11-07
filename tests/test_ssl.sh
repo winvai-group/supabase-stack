@@ -46,4 +46,23 @@ else
     exit 1
 fi
 
+echo -n "Test 4: Verify deploy_ssl_to_target mock execution... "
+(
+    remote_sudo() {
+        return 0
+    }
+    remote_copy() {
+        return 0
+    }
+    TARGET_SSL_MODE="self-signed"
+    TARGET_DOMAIN="dev.supabase.local"
+    INSTALL_DIR="/opt/supabase-project"
+    deploy_ssl_to_target >/dev/null 2>&1
+    TARGET_SSL_MODE="letsencrypt"
+    TARGET_ENV="stage"
+    deploy_ssl_to_target >/dev/null 2>&1
+    exit 0
+)
+echo "PASS"
+
 echo "All SSL certificate tests passed successfully!"

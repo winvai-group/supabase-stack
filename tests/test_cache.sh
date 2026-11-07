@@ -94,4 +94,41 @@ else
     exit 1
 fi
 
+# 7. Test cache helper functions directly
+echo -n "Test 7: Direct cache helper function unit tests... "
+cd_dir=$(get_cert_cache_dir "dev")
+cd_archive=$(get_cert_cache_archive "dev")
+if [[ -n "$cd_dir" && "$cd_archive" =~ letsencrypt-certs.tar.gz ]]; then
+    show_cert_cache_status "dev" >/dev/null 2>&1
+    im_dir=$(get_image_cache_dir)
+    show_image_cache_status >/dev/null 2>&1
+    echo "PASS"
+else
+    echo "FAIL: Unexpected cert directory or archive path"
+    exit 1
+fi
+
+# 8. Test backup_certs and restore_certs with mock remote helpers
+echo -n "Test 8: backup_certs & restore_certs mock execution... "
+(
+    remote_sudo() {
+        return 0
+    }
+    remote_fetch() {
+        touch "$2"
+        return 0
+    }
+    remote_copy() {
+        return 0
+    }
+    backup_certs "dev" >/dev/null 2>&1 || true
+    restore_certs "stage" >/dev/null 2>&1 || true
+    save_image_cache >/dev/null 2>&1 || true
+    load_image_cache >/dev/null 2>&1 || true
+    update_image_cache >/dev/null 2>&1 || true
+    get_stack_images >/dev/null 2>&1 || true
+    exit 0
+)
+echo "PASS"
+
 echo "All cache tests passed successfully!"

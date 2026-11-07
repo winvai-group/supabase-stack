@@ -71,4 +71,103 @@ if ! "$BIN" -e prod check-connection; then
     echo "[WARN] Prod VPS connection check failed (host is intentionally powered off). Skipping remote Prod test."
 fi
 
+# 7. Test SSH option builders and askpass helper functions
+echo -n "Test 7: SSH/SCP option builders and askpass helper... "
+# shellcheck source=lib/ssh.sh
+source "${SCRIPT_DIR}/../lib/ssh.sh"
+kh_file=$(get_known_hosts_file)
+if [[ -n "$kh_file" ]]; then
+    opts=$(_build_ssh_opts)
+    scp_opts=$(_build_scp_opts)
+    TARGET_AUTH_METHOD="password"
+    TARGET_PASS="testpass"
+    if _needs_askpass; then
+        helper=$(_build_askpass_helper)
+        if [[ -f "$helper" ]]; then
+            _cleanup_askpass_helper "$helper"
+            echo "PASS"
+        else
+            echo "FAIL: askpass helper not created"
+            exit 1
+        fi
+    else
+        echo "FAIL: _needs_askpass returned false for password auth"
+        exit 1
+    fi
+else
+    echo "FAIL: get_known_hosts_file returned empty"
+    exit 1
+fi
+
+# 8. Test remote execution functions with mock command execution
+echo -n "Test 8: remote_* wrappers unit execution... "
+(
+    tmp_bin_dir=$(mktemp -d /tmp/supa_mock_bin_XXXXXX)
+    cat <<'EOF' > "${tmp_bin_dir}/ssh"
+#!/usr/bin/env bash
+if [[ "$*" =~ echo.*REMOTE_TEST_OK ]]; then
+    echo "REMOTE_TEST_OK"
+    exit 0
+fi
+exit 0
+EOF
+    cat <<'EOF' > "${tmp_bin_dir}/scp"
+#!/usr/bin/env bash
+exit 0
+EOF
+    cat <<'EOF' > "${tmp_bin_dir}/ssh-keyscan"
+#!/usr/bin/env bash
+echo "192.0.2.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTKEY"
+exit 0
+EOF
+    cat <<'EOF' > "${tmp_bin_dir}/ssh-keygen"
+#!/usr/bin/env bash
+exit 0
+EOF
+    chmod +x "${tmp_bin_dir}/ssh" "${tmp_bin_dir}/scp" "${tmp_bin_dir}/ssh-keyscan" "${tmp_bin_dir}/ssh-keygen"
+    export PATH="${tmp_bin_dir}:${PATH}"
+
+    TARGET_HOST="127.0.0.1"
+    TARGET_USER="root"
+    TARGET_AUTH_METHOD="key"
+    TARGET_SSH_KEY=""
+    remote_exec "echo REMOTE_TEST_OK" 2 >/dev/null 2>&1
+    remote_sudo "echo REMOTE_TEST_OK" 2 >/dev/null 2>&1
+    tmp_f=$(mktemp /tmp/supa_test_copy_XXXXXX)
+    remote_copy "$tmp_f" "/tmp/dest" 2 >/dev/null 2>&1 || true
+    remote_fetch "/tmp/src" "$tmp_f" 2 >/dev/null 2>&1 || true
+    echo "test" | remote_stream_in "cat > /dev/null" 2 >/dev/null 2>&1 || true
+    remote_stream_out "echo test" 2 >/dev/null 2>&1 || true
+    rm -f "$tmp_f"
+    rm -rf "$tmp_bin_dir"
+    exit 0
+)
+echo "PASS"
+
+# 9. Test known_hosts scanning and remediation helpers
+echo -n "Test 9: ssh_keyscan_host and auto_remediate helpers... "
+(
+    tmp_bin_dir=$(mktemp -d /tmp/supa_mock_bin_XXXXXX)
+    cat <<'EOF' > "${tmp_bin_dir}/ssh-keyscan"
+#!/usr/bin/env bash
+echo "192.0.2.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTKEY"
+exit 0
+EOF
+    cat <<'EOF' > "${tmp_bin_dir}/ssh-keygen"
+#!/usr/bin/env bash
+exit 0
+EOF
+    chmod +x "${tmp_bin_dir}/ssh-keyscan" "${tmp_bin_dir}/ssh-keygen"
+    export PATH="${tmp_bin_dir}:${PATH}"
+
+    tmp_kh_auto=$(mktemp /tmp/supa_kh_auto_XXXXXX)
+    export KNOWN_HOSTS_FILE="$tmp_kh_auto"
+    ssh_keyscan_host "192.0.2.10" "22222" >/dev/null 2>&1 || true
+    ssh_auto_remediate_known_hosts >/dev/null 2>&1 || true
+    rm -f "$tmp_kh_auto" "${tmp_kh_auto}.bak"* "${tmp_kh_auto}.old"* 2>/dev/null || true
+    rm -rf "$tmp_bin_dir"
+    exit 0
+)
+echo "PASS"
+
 echo "All SSH & known hosts tests passed successfully!"

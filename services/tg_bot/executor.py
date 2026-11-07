@@ -59,12 +59,12 @@ def build_ssh_base_args(
         "-o", "ControlMaster=auto",
         "-o", f"ControlPath={ctrl_path}",
         "-o", "ControlPersist=120s",
-        "-o", "ServerAliveInterval=3",
-        "-o", "ServerAliveCountMax=2",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=4",
         "-p", str(port),
     ]
     if ssh_key and os.path.isfile(ssh_key):
-        args.extend(["-i", ssh_key])
+        args.extend(["-i", ssh_key, "-o", "IdentitiesOnly=yes"])
     return args
 
 

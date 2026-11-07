@@ -60,7 +60,10 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await query.answer("Access denied.", show_alert=False)
         return
 
-    await query.answer()
+    try:
+        await query.answer()
+    except Exception as e:
+        logger.debug("Non-fatal callback query.answer exception: %s", e)
     data = query.data or ""
 
     if data.startswith("env_"):

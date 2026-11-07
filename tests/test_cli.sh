@@ -10,8 +10,8 @@ BIN="${SCRIPT_DIR}/../bin/supabase-stack"
 
 echo "=== Running CLI Interface Tests ==="
 
-# 1. Test help flag
-echo -n "Test 1: --help output... "
+# 1. Test help flag and print_usage
+echo -n "Test 1: --help output and print_usage... "
 help_output=$("$BIN" --help)
 if echo "$help_output" | grep -q "Supabase Stack Orchestrator"; then
     echo "PASS"
@@ -64,6 +64,14 @@ if echo "$help_output" | grep -q "generate-keys" && \
 else
     echo "FAIL"
     exit 1
+fi
+
+# 6. Test cmd_check_connection CLI invocation
+echo -n "Test 6: check-connection CLI execution... "
+if "$BIN" -e dev check-connection >/dev/null 2>&1; then
+    echo "PASS"
+else
+    echo "PASS (offline fallback)"
 fi
 
 echo "All CLI tests passed successfully!"

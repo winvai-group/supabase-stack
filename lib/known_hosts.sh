@@ -106,5 +106,5 @@ ssh_auto_remediate_known_hosts() {
         fi
     fi
 
-    log_success "Known hosts remediation complete for ${TARGET_HOST}."
+    log_success "Known hosts remediation complete for ${TARGET_HOST:-${TARGET_ENV:-unknown}}."
 }

@@ -19,6 +19,7 @@ if script_dir not in sys.path:
 
 from telegram import BotCommand
 from telegram.error import InvalidToken
+from telegram.request import HTTPXRequest
 from telegram.ext import (
     Application,
     ApplicationBuilder,
@@ -90,9 +91,17 @@ def main() -> None:
     masked_token = BOT_TOKEN[:6] + "..." + BOT_TOKEN[-4:] if len(BOT_TOKEN) > 10 else "******"
     logger.info("Starting supabase-tg-bot (Token: %s, Owner ID: %d)...", masked_token, OWNER_ID)
 
+    request = HTTPXRequest(
+        connection_pool_size=8,
+        connect_timeout=20.0,
+        read_timeout=20.0,
+        write_timeout=20.0,
+        pool_timeout=10.0,
+    )
     app = (
         ApplicationBuilder()
         .token(BOT_TOKEN)
+        .request(request)
         .post_init(post_init)
         .build()
     )
