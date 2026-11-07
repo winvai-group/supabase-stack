@@ -150,76 +150,69 @@ JUMP_PASS=""                        # Bastion password (if password authenticati
 
 # --- [ Environment: dev (Local VMware / Dev Machine) ] ------------------------
 # Combination Example: Non-root user with password, direct connection, self-signed SAN SSL
-DEV_HOST="192.0.2.10"
-DEV_SSH_DEFAULT_PORT="22"           # Default SSH port (clean server initial access)
-DEV_SSH_CUSTOM_PORT="22222"         # Custom SSH port (target hardened port to migrate to)
-DEV_DEPLOYED="false"                # Deployment flag: "false" connects via DEFAULT_PORT; "true" connects via CUSTOM_PORT
-DEV_USER="developer"                # Standard interactive user or "root"
-DEV_AUTH_METHOD="password"          # Options: "password" | "key" | "both"
-DEV_PASS="dev_password_placeholder" # Password for SSH login (used if AUTH_METHOD is "password" or "both")
-DEV_SSH_KEY=""                      # Path to private key e.g. "~/.ssh/id_ed25519" (or empty)
-# Local domain name for dev Studio & API
-# Examples of popular local development domain naming conventions:
-#   - "dev.supabase.local"       (Standard mDNS / local resolution)
-#   - "supabase.internal"         (Internal team network / corporate LAN)
-#   - "dev.mycompany.lan"         (Enterprise local DNS)
-#   - "local.dev"                 (Short local development domain)
-#   - "dev.localhost"             (Direct browser localhost-compatible alias)
-DEV_DOMAIN="dev.supabase.local"
-DEV_SSL_MODE="self-signed"          # Options: "self-signed" (creates X.509 SAN certificate) | "letsencrypt"
-DEV_CERTBOT_EMAIL="admin@dev.local" # Contact email for certificate generation
-DEV_SUDO_PASS="dev_password_placeholder" # Password for 'sudo -S' (leave empty if USER is "root" or passwordless)
+DEV_HOST="192.0.2.10"               # Target server IP address or FQDN
+DEV_SSH_DEFAULT_PORT="22"           # Default SSH port (clean server initial access, default: "22")
+DEV_SSH_CUSTOM_PORT="22222"         # Custom SSH port (target hardened port to migrate to, default: "22222")
+DEV_DEPLOYED="false"                # Deployment status. Options: "false" (connects via DEFAULT_PORT) | "true" (connects via CUSTOM_PORT)
+DEV_USER="developer"                # SSH username. Options: non-root user (e.g. "developer", "ubuntu") | "root"
+DEV_AUTH_METHOD="password"          # SSH authentication method. Options: "password" | "key" | "both"
+DEV_PASS="dev_password_placeholder" # SSH password (used if AUTH_METHOD is "password" or "both"; leave empty "" if key-only)
+DEV_SSH_KEY=""                      # Path to private SSH key (e.g. "~/.ssh/id_ed25519"; leave empty "" if using password/agent)
+DEV_DOMAIN="dev.supabase.local"     # Domain for Studio & API. Options: local domain (e.g. "dev.supabase.local", "dev.localhost") or public FQDN
+DEV_SSL_MODE="self-signed"          # SSL certificate mode. Options: "self-signed" (X.509 SAN certificate) | "letsencrypt" (ACME HTTP-01)
+DEV_CERTBOT_EMAIL="admin@dev.local" # Contact email for certificate generation & Let's Encrypt renewal notices
+DEV_SUDO_PASS="dev_password_placeholder" # Password for 'sudo -S' (leave empty "" if USER is "root" or has passwordless sudo)
 
-# Optional dev-specific SMTP overrides (e.g. local or Yandex SMTPS on port 465)
-DEV_SMTP_HOST=""                    # Overrides SMTP_HOST if non-empty (e.g. "smtp.yandex.ru")
-DEV_SMTP_PORT=""                    # e.g. "465"
-DEV_SMTP_USER=""
-DEV_SMTP_PASS=""
-DEV_SMTP_ADMIN_EMAIL=""
-DEV_SMTP_SENDER_NAME=""
+# Optional dev-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 5)
+DEV_SMTP_HOST=""                    # Overrides SMTP_HOST if non-empty (e.g. "smtp.example.com", "smtp.yandex.ru")
+DEV_SMTP_PORT=""                    # Overrides SMTP_PORT if non-empty. Options: "587" (STARTTLS) | "465" (SMTPS)
+DEV_SMTP_USER=""                    # Overrides SMTP_USER if non-empty (e.g. "user@example.com")
+DEV_SMTP_PASS=""                    # Overrides SMTP_PASS if non-empty
+DEV_SMTP_ADMIN_EMAIL=""             # Overrides SMTP_ADMIN_EMAIL if non-empty (e.g. "admin@example.com")
+DEV_SMTP_SENDER_NAME=""             # Overrides SMTP_SENDER_NAME if non-empty (e.g. "Supabase Stack Dev")
 
 # --- [ Environment: stage (Cloud Staging VPS) ] -------------------------------
 # Combination Example: Direct root access with password, standard port 22, Let's Encrypt SSL
-STAGE_HOST="198.51.100.25"          # Staging server IP address or FQDN
-STAGE_SSH_DEFAULT_PORT="22"         # Default SSH port (clean server initial access)
-STAGE_SSH_CUSTOM_PORT="22222"       # Custom SSH port (target hardened port to migrate to)
-STAGE_DEPLOYED="false"              # Deployment flag: "false" connects via DEFAULT_PORT; "true" connects via CUSTOM_PORT
-STAGE_USER="root"                   # Root user or standard user (e.g. "ubuntu", "stage-user")
-STAGE_AUTH_METHOD="password"        # Options: "password" | "key" | "both"
-STAGE_PASS="stage_password_placeholder" # Password for root login (or empty if key-only)
-STAGE_SSH_KEY=""                    # Path to private key e.g. "/home/antigravity/.ssh/id_ed25519"
-STAGE_DOMAIN="stage.example.com"    # Public domain pointing to STAGE_HOST
-STAGE_SSL_MODE="letsencrypt"        # Options: "letsencrypt" | "self-signed"
-STAGE_CERTBOT_EMAIL="admin@example.com" # Email used for Let's Encrypt ACME registration & renewal notices
-STAGE_SUDO_PASS=""                  # Leave empty when STAGE_USER is "root" or has NOPASSWD sudo
+STAGE_HOST="198.51.100.25"          # Target server IP address or FQDN
+STAGE_SSH_DEFAULT_PORT="22"         # Default SSH port (clean server initial access, default: "22")
+STAGE_SSH_CUSTOM_PORT="22222"       # Custom SSH port (target hardened port to migrate to, default: "22222")
+STAGE_DEPLOYED="false"              # Deployment status. Options: "false" (connects via DEFAULT_PORT) | "true" (connects via CUSTOM_PORT)
+STAGE_USER="root"                   # SSH username. Options: non-root user (e.g. "developer", "ubuntu") | "root"
+STAGE_AUTH_METHOD="password"        # SSH authentication method. Options: "password" | "key" | "both"
+STAGE_PASS="stage_password_placeholder" # SSH password (used if AUTH_METHOD is "password" or "both"; leave empty "" if key-only)
+STAGE_SSH_KEY=""                    # Path to private SSH key (e.g. "~/.ssh/id_ed25519"; leave empty "" if using password/agent)
+STAGE_DOMAIN="stage.example.com"    # Domain for Studio & API. Options: public FQDN (e.g. "stage.example.com") or local domain
+STAGE_SSL_MODE="letsencrypt"        # SSL certificate mode. Options: "self-signed" (X.509 SAN certificate) | "letsencrypt" (ACME HTTP-01)
+STAGE_CERTBOT_EMAIL="admin@example.com" # Contact email for certificate generation & Let's Encrypt renewal notices
+STAGE_SUDO_PASS=""                  # Password for 'sudo -S' (leave empty "" if USER is "root" or has passwordless sudo)
 
-# Optional stage-specific SMTP overrides
-STAGE_SMTP_HOST=""
-STAGE_SMTP_PORT=""
-STAGE_SMTP_USER=""
-STAGE_SMTP_PASS=""
-STAGE_SMTP_ADMIN_EMAIL=""
-STAGE_SMTP_SENDER_NAME=""
+# Optional stage-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 5)
+STAGE_SMTP_HOST=""                  # Overrides SMTP_HOST if non-empty (e.g. "smtp.example.com", "smtp.yandex.ru")
+STAGE_SMTP_PORT=""                  # Overrides SMTP_PORT if non-empty. Options: "587" (STARTTLS) | "465" (SMTPS)
+STAGE_SMTP_USER=""                  # Overrides SMTP_USER if non-empty (e.g. "user@example.com")
+STAGE_SMTP_PASS=""                  # Overrides SMTP_PASS if non-empty
+STAGE_SMTP_ADMIN_EMAIL=""           # Overrides SMTP_ADMIN_EMAIL if non-empty (e.g. "admin@example.com")
+STAGE_SMTP_SENDER_NAME=""           # Overrides SMTP_SENDER_NAME if non-empty (e.g. "Supabase Stack Stage")
 
 # --- [ Environment: prod (Production Cloud VPS) ] -----------------------------
 # Combination Example: Hardened SSH port, key-based auth via Jump Host, passwordless sudo
-PROD_HOST="203.0.113.50"            # Production server IP address or FQDN
-PROD_SSH_DEFAULT_PORT="22"          # Default SSH port (clean server initial access)
-PROD_SSH_CUSTOM_PORT="22222"        # Custom SSH port (target hardened port to migrate to)
-PROD_DEPLOYED="false"               # Deployment flag: "false" connects via DEFAULT_PORT; "true" connects via CUSTOM_PORT
-PROD_USER="deployer"                # Non-root dedicated deployment user
-PROD_AUTH_METHOD="key"              # Options: "key" | "password" | "both"
-PROD_PASS=""                        # Empty for key-based authentication
-PROD_SSH_KEY="~/.ssh/id_ed25519"    # Path to private SSH key
-PROD_DOMAIN="prod.example.com"      # Production public domain pointing to PROD_HOST
-PROD_SSL_MODE="letsencrypt"         # Options: "letsencrypt" | "self-signed"
-PROD_CERTBOT_EMAIL="admin@example.com" # Email for Let's Encrypt ACME notices
-PROD_SUDO_PASS=""                   # Empty for passwordless sudo, or password if prompted
+PROD_HOST="203.0.113.50"            # Target server IP address or FQDN
+PROD_SSH_DEFAULT_PORT="22"          # Default SSH port (clean server initial access, default: "22")
+PROD_SSH_CUSTOM_PORT="22222"        # Custom SSH port (target hardened port to migrate to, default: "22222")
+PROD_DEPLOYED="false"               # Deployment status. Options: "false" (connects via DEFAULT_PORT) | "true" (connects via CUSTOM_PORT)
+PROD_USER="deployer"                # SSH username. Options: non-root user (e.g. "developer", "ubuntu") | "root"
+PROD_AUTH_METHOD="key"              # SSH authentication method. Options: "password" | "key" | "both"
+PROD_PASS=""                        # SSH password (used if AUTH_METHOD is "password" or "both"; leave empty "" if key-only)
+PROD_SSH_KEY="~/.ssh/id_ed25519"    # Path to private SSH key (e.g. "~/.ssh/id_ed25519"; leave empty "" if using password/agent)
+PROD_DOMAIN="prod.example.com"      # Domain for Studio & API. Options: public FQDN (e.g. "prod.example.com") or local domain
+PROD_SSL_MODE="letsencrypt"         # SSL certificate mode. Options: "self-signed" (X.509 SAN certificate) | "letsencrypt" (ACME HTTP-01)
+PROD_CERTBOT_EMAIL="admin@example.com" # Contact email for certificate generation & Let's Encrypt renewal notices
+PROD_SUDO_PASS=""                   # Password for 'sudo -S' (leave empty "" if USER is "root" or has passwordless sudo)
 
-# Optional prod-specific SMTP overrides
-PROD_SMTP_HOST=""
-PROD_SMTP_PORT=""
-PROD_SMTP_USER=""
-PROD_SMTP_PASS=""
-PROD_SMTP_ADMIN_EMAIL=""
-PROD_SMTP_SENDER_NAME=""
+# Optional prod-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 5)
+PROD_SMTP_HOST=""                   # Overrides SMTP_HOST if non-empty (e.g. "smtp.example.com", "smtp.yandex.ru")
+PROD_SMTP_PORT=""                   # Overrides SMTP_PORT if non-empty. Options: "587" (STARTTLS) | "465" (SMTPS)
+PROD_SMTP_USER=""                   # Overrides SMTP_USER if non-empty (e.g. "user@example.com")
+PROD_SMTP_PASS=""                   # Overrides SMTP_PASS if non-empty
+PROD_SMTP_ADMIN_EMAIL=""            # Overrides SMTP_ADMIN_EMAIL if non-empty (e.g. "admin@example.com")
+PROD_SMTP_SENDER_NAME=""            # Overrides SMTP_SENDER_NAME if non-empty (e.g. "Supabase Stack Prod")
