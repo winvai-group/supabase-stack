@@ -198,7 +198,7 @@ deploy_multihost_bot() {
         # 1. Transfer code package (services/supabase-tg-bot.py, services/tg_bot/, config/supabase-stack.conf)
         local tmp_pkg
         tmp_pkg=$(mktemp)
-        tar -czf "$tmp_pkg" -C "${project_root}" services/supabase-tg-bot.py services/tg_bot config/supabase-stack.conf
+        tar -czhf "$tmp_pkg" -C "${project_root}" services/supabase-tg-bot.py services/tg_bot config/supabase-stack.conf
         remote_sudo "mkdir -p /opt/supabase-tg-bot /etc/supabase-stack && chown -R ${TARGET_USER}:${TARGET_USER} /opt/supabase-tg-bot" 30
         cat "$tmp_pkg" | remote_stream_in "tar -xzf - -C /opt/supabase-tg-bot" 60
         rm -f "$tmp_pkg"
