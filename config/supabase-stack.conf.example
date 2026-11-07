@@ -93,6 +93,15 @@ ALERT_COOLDOWN_SEC="900"
 # Options: "dev" | "stage" | "prod" | "disabled"
 TELEGRAM_BOT_RUNNER="dev"
 
+# Optional proxy URL for Telegram API when direct access is blocked (e.g. STAGE in RU)
+# If empty (""), Watchdog automatically falls back to DEV host (http://${DEV_HOST}:${DEV_PROXY_PORT})
+# Format: "http://<proxy_host>:<proxy_port>" or "socks5://<proxy_host>:<proxy_port>"
+# Example: "http://proxy.example.com:8080"
+TELEGRAM_PROXY_URL=""
+
+# Port on DEV host used for fallback Telegram proxy (default: 8080)
+DEV_PROXY_PORT="8080"
+
 # ------------------------------------------------------------------------------
 # 5. Global SMTP Relay Configuration (Default)
 # ------------------------------------------------------------------------------

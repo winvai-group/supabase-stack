@@ -34,6 +34,9 @@ RAM_THRESHOLD = float(os.environ.get("ALERT_RAM_THRESHOLD", "90.0"))
 DISK_THRESHOLD = float(os.environ.get("ALERT_DISK_THRESHOLD", "85.0"))
 CHECK_INTERVAL = int(os.environ.get("ALERT_CHECK_INTERVAL", "30"))
 COOLDOWN_SEC = int(os.environ.get("ALERT_COOLDOWN_SEC", "900"))
+TELEGRAM_PROXY_URL = os.environ.get("TELEGRAM_PROXY_URL", "").strip()
+DEV_HOST = os.environ.get("DEV_HOST", "").strip()
+DEV_PROXY_PORT = os.environ.get("DEV_PROXY_PORT", "8080").strip()
 
 DEFAULT_HTTP_TIMEOUT_SEC = 10
 HTTP_STATUS_OK = 200
@@ -42,8 +45,17 @@ LAST_ALERT_TIMES = {"cpu": 0.0, "ram": 0.0, "disk": 0.0, "container": 0.0, "f2b"
 KNOWN_BANNED_IPS = set()
 
 
+def resolve_telegram_proxy():
+    """Resolve Telegram proxy: explicit TELEGRAM_PROXY_URL or fallback via DEV."""
+    if TELEGRAM_PROXY_URL:
+        return TELEGRAM_PROXY_URL
+    if DEV_HOST and ENV_NAME.lower() != "dev":
+        return f"http://{DEV_HOST}:{DEV_PROXY_PORT}"
+    return None
+
+
 def send_telegram_alert(text: str) -> bool:
-    """Send alert directly to Telegram via outbound HTTPS POST."""
+    """Send alert to Telegram: tries direct connection first; if blocked, falls back to DEV proxy."""
     if not BOT_TOKEN or not OWNER_ID:
         logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_OWNER_ID not configured; alert suppressed.")
         return False
@@ -56,20 +68,60 @@ def send_telegram_alert(text: str) -> bool:
         "disable_web_page_preview": True,
     }
 
+    data = json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+
+    # 1. Attempt direct connection first (no proxy)
+    direct_err = None
     try:
-        data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             url,
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=DEFAULT_HTTP_TIMEOUT_SEC) as resp:
+        direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct_opener.open(req, timeout=DEFAULT_HTTP_TIMEOUT_SEC) as resp:
             if resp.status == HTTP_STATUS_OK:
-                logger.info("Telegram alert sent successfully.")
+                logger.info("Telegram alert sent successfully (direct connection).")
                 return True
     except Exception as e:
-        logger.error("Failed to dispatch Telegram alert: %s", e)
+        direct_err = e
+        logger.warning("Direct Telegram dispatch failed: %s", e)
+
+    # 2. Attempt fallback proxy through DEV (or configured proxy) if direct access failed
+    proxy_url = resolve_telegram_proxy()
+    if proxy_url:
+        logger.info("Attempting fallback Telegram dispatch via proxy: %s", proxy_url)
+        try:
+            proxy_handler = urllib.request.ProxyHandler({
+                "http": proxy_url,
+                "https": proxy_url,
+            })
+            proxy_opener = urllib.request.build_opener(proxy_handler)
+            req = urllib.request.Request(
+                url,
+                data=data,
+                headers=headers,
+                method="POST",
+            )
+            with proxy_opener.open(req, timeout=DEFAULT_HTTP_TIMEOUT_SEC) as resp:
+                if resp.status == HTTP_STATUS_OK:
+                    logger.info("Telegram alert sent successfully via proxy (%s).", proxy_url)
+                    return True
+        except Exception as proxy_err:
+            logger.error(
+                "Fallback proxy (%s) failed: %s (direct access also failed: %s). Alert not delivered.",
+                proxy_url,
+                proxy_err,
+                direct_err,
+            )
+    else:
+        logger.error(
+            "Direct Telegram dispatch failed (%s) and no DEV proxy is available or configured. Alert not delivered.",
+            direct_err,
+        )
+
     return False
 
 

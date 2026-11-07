@@ -42,6 +42,10 @@ load_config() {
     JUMP_AUTH_METHOD="${JUMP_AUTH_METHOD:-key}"
     JUMP_SSH_KEY="${JUMP_SSH_KEY:-}"
     JUMP_PASS="${JUMP_PASS:-}"
+
+    # Telegram Proxy parameters
+    TELEGRAM_PROXY_URL="${TELEGRAM_PROXY_URL:-}"
+    DEV_PROXY_PORT="${DEV_PROXY_PORT:-${DEFAULT_DEV_PROXY_PORT}}"
 }
 
 # Resolve active profile variables based on environment

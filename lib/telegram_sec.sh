@@ -37,6 +37,7 @@ configure_target_telegram_watchdog() {
         b64_watchdog="$(base64 -w0 "$local_watchdog_script" 2>/dev/null || base64 "$local_watchdog_script" | tr -d '\n')"
     fi
 
+    local proxy_port="${DEV_PROXY_PORT:-${DEFAULT_DEV_PROXY_PORT:-8080}}"
     local tg_script="
 set -Eeuo pipefail
 
@@ -78,6 +79,9 @@ ALERT_RAM_THRESHOLD=${TARGET_ALERT_RAM:-90.0}
 ALERT_DISK_THRESHOLD=${TARGET_ALERT_DISK:-85.0}
 ALERT_CHECK_INTERVAL=${TARGET_ALERT_INTERVAL:-30}
 ALERT_COOLDOWN_SEC=${TARGET_ALERT_COOLDOWN:-900}
+TELEGRAM_PROXY_URL=${TELEGRAM_PROXY_URL:-}
+DEV_HOST=${DEV_HOST:-}
+DEV_PROXY_PORT=${proxy_port}
 EOF
 
 chown root:tg-monitor \"\${env_file}\"
@@ -133,8 +137,18 @@ test_telegram_alert() {
     local loopback_ip="${DEFAULT_LOOPBACK_IP:-127.0.0.1}"
     local vm_port="${VM_PORT:-${DEFAULT_VM_PORT}}"
     local tg_api_url="${URL_TELEGRAM_API:-https://api.telegram.org}"
-    local tg_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-10}"
-    local exec_timeout="${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
+    local tg_timeout=6
+    local exec_timeout=20
+
+    local dev_host="${DEV_HOST:-}"
+    local dev_proxy_p="${DEV_PROXY_PORT:-${DEFAULT_DEV_PROXY_PORT:-8080}}"
+    local custom_proxy="${TELEGRAM_PROXY_URL:-}"
+    local fallback_proxy=""
+    if [[ -n "$custom_proxy" ]]; then
+        fallback_proxy="$custom_proxy"
+    elif [[ -n "$dev_host" && "$target_env" != "dev" ]]; then
+        fallback_proxy="http://${dev_host}:${dev_proxy_p}"
+    fi
 
     if [[ -z "$token" || -z "$owner_id" ]]; then
         log_warn "Cannot send test alert: TELEGRAM_BOT_TOKEN or TELEGRAM_OWNER_ID is empty."
@@ -156,25 +170,97 @@ test_telegram_alert() {
 ━━━━━━━━━━━━━━━━━━━━
 _Host watchdog & bot synchronization active._"
 
-    # Send from target host to ensure valid egress routing
-    local send_cmd="
-curl -s -m ${tg_timeout} -X POST '${tg_api_url}/bot${token}/sendMessage' \
-    --data-urlencode 'chat_id=${owner_id}' \
-    --data-urlencode 'text=${msg}' \
-    --data-urlencode 'parse_mode=Markdown' 2>&1 || true
-"
-    local resp
-    resp="$(remote_exec "$send_cmd" "$exec_timeout" || true)"
+    local b64_msg
+    b64_msg="$(printf '%s' "$msg" | base64 | tr -d '\r\n')"
 
-    if echo "$resp" | grep -q '"ok":true'; then
-        log_success "Telegram test notification delivered successfully!"
+    local test_script="
+set -Eeuo pipefail
+msg=\$(echo '${b64_msg}' | base64 -d)
+
+# 1. Attempt direct connection (show error with -sS)
+direct_rc=0
+direct_out=\$(curl -sS -m ${tg_timeout} -X POST '${tg_api_url}/bot${token}/sendMessage' \
+    --data-urlencode 'chat_id=${owner_id}' \
+    --data-urlencode \"text=\${msg}\" \
+    --data-urlencode 'parse_mode=Markdown' 2>&1) || direct_rc=\$?
+
+if [ \"\$direct_rc\" -eq 0 ] && echo \"\$direct_out\" | grep -q '\"ok\":true'; then
+    echo '===RESULT:DIRECT_OK==='
+    exit 0
+fi
+
+if echo \"\$direct_out\" | grep -q 'chat not found'; then
+    echo '===RESULT:CHAT_NOT_FOUND==='
+    exit 0
+fi
+
+# 2. Direct connection failed. Try fallback proxy via DEV (or configured proxy)
+if [ -n '${fallback_proxy}' ]; then
+    proxy_rc=0
+    proxy_out=\$(curl -sS -m ${tg_timeout} -x '${fallback_proxy}' -X POST '${tg_api_url}/bot${token}/sendMessage' \
+        --data-urlencode 'chat_id=${owner_id}' \
+        --data-urlencode \"text=\${msg}\" \
+        --data-urlencode 'parse_mode=Markdown' 2>&1) || proxy_rc=\$?
+
+    if [ \"\$proxy_rc\" -eq 0 ] && echo \"\$proxy_out\" | grep -q '\"ok\":true'; then
+        echo '===RESULT:PROXY_OK==='
+        exit 0
+    fi
+
+    if echo \"\$proxy_out\" | grep -q 'chat not found'; then
+        echo '===RESULT:CHAT_NOT_FOUND==='
+        exit 0
+    fi
+
+    echo '===RESULT:FAIL_BOTH==='
+    echo \"DIRECT_ERR:\${direct_out}\"
+    echo \"PROXY_ERR:\${proxy_out}\"
+    exit 1
+fi
+
+echo '===RESULT:FAIL_DIRECT==='
+echo \"DIRECT_ERR:\${direct_out}\"
+exit 1
+"
+
+    local resp
+    resp="$(remote_exec "$test_script" "$exec_timeout" 2>&1 || true)"
+
+    if echo "$resp" | grep -q '===RESULT:DIRECT_OK===' || echo "$resp" | grep -q '"ok":true'; then
+        log_success "Telegram test notification delivered successfully (direct connection)!"
         return 0
-    elif echo "$resp" | grep -q 'chat not found'; then
+    elif echo "$resp" | grep -q '===RESULT:PROXY_OK==='; then
+        log_success "Telegram test notification delivered successfully via DEV proxy (${fallback_proxy})!"
+        return 0
+    elif echo "$resp" | grep -q '===RESULT:CHAT_NOT_FOUND==='; then
         log_warn "Telegram test notification: Bot returned 'chat not found'."
         log_info "NOTE: You must first open @supabase_stack_bot in Telegram and send /start to activate communication with owner ID ${owner_id}!"
         return 0
+    elif echo "$resp" | grep -q '===RESULT:FAIL_BOTH==='; then
+        local direct_err proxy_err
+        direct_err="$(echo "$resp" | grep '^DIRECT_ERR:' | sed 's/^DIRECT_ERR://' | head -n 1)"
+        proxy_err="$(echo "$resp" | grep '^PROXY_ERR:' | sed 's/^PROXY_ERR://' | head -n 1)"
+
+        log_warn "Telegram test notification failed for [${target_env^^}] ${target_host}:"
+        log_error "  • Direct access failed: ${direct_err:-Connection failed}"
+        log_error "  • Fallback proxy via DEV (${fallback_proxy}) failed: ${proxy_err:-Connection failed}"
+
+        if [[ "$dev_host" =~ ^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.) ]]; then
+            log_info "  • Diagnostic: DEV host (${dev_host}) uses a private RFC1918 IP address not routable from public VPS ${target_host} without an active VPN tunnel or reverse SSH proxy."
+            log_info "  • Remediation: If direct access is blocked in this region (e.g. by ISP/TSPU), configure a reachable TELEGRAM_PROXY_URL in config/supabase-stack.conf or establish a VPN/reverse tunnel between DEV and ${target_host}."
+        else
+            log_info "  • Diagnostic: DEV proxy host (${fallback_proxy}) could not be reached from ${target_host} (connection refused, route unreachable, or timeout)."
+            log_info "  • Remediation: Ensure DEV proxy daemon is active and listening on ${dev_proxy_p}, or configure TELEGRAM_PROXY_URL in config/supabase-stack.conf."
+        fi
+        return 1
     else
-        log_warn "Telegram test notification failed. API response: ${resp}"
+        local direct_err
+        direct_err="$(echo "$resp" | grep '^DIRECT_ERR:' | sed 's/^DIRECT_ERR://' | head -n 1)"
+        [[ -z "$direct_err" ]] && direct_err="$resp"
+
+        log_warn "Telegram test notification failed for [${target_env^^}] ${target_host}:"
+        log_error "  • Direct access failed: ${direct_err}"
+        log_info "  • Fallback proxy: DEV proxy is not configured or target is DEV host."
         return 1
     fi
 }
