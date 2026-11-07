@@ -5,63 +5,57 @@ A production-grade, modular orchestration and management service for self-hostin
 ---
 
 ## Table of Contents
-1. [Overview](#overview)
-2. [Key Architecture & Features](#key-architecture--features)
-3. [Repository Structure](#repository-structure)
-4. [Prerequisites & Supported Systems](#prerequisites--supported-systems)
-5. [Configuration Guide](#configuration-guide)
-6. [Centralized Jump Host / Bastion Proxying](#centralized-jump-host--bastion-proxying)
-7. [Automated SSH Host Key & Known Hosts Remediation](#automated-ssh-host-key--known-hosts-remediation)
-8. [CLI Command & Upstream Flags Reference](#cli-command--upstream-flags-reference)
-9. [Zero Terminal Secret Exposure (Masking)](#zero-terminal-secret-exposure-masking)
-10. [Supabase Studio Access from Windows 11](#supabase-studio-access-from-windows-11)
-11. [Studio Credentials Retrieval](#studio-credentials-retrieval)
-12. [Step-by-Step Manual Server Preparation & Deployment Guide](#step-by-step-manual-server-preparation--deployment-guide)
-    - [Phase 1: Operating System & Container Runtime Setup](#phase-1-operating-system--container-runtime-setup)
-    - [Phase 2: Security & Perimeter Hardening (Standalone 3-Port Firewall)](#phase-2-security--perimeter-hardening-standalone-3-port-firewall)
-    - [Phase 3: Directory Structure & Vendor Sources Setup](#phase-3-directory-structure--vendor-sources-setup)
-    - [Phase 4: SSL/TLS Certificate Generation (Dev, Stage, Prod)](#phase-4-ssltls-certificate-generation-dev-stage-prod)
-    - [Phase 5: Environment Variables & Secret Configuration (.env)](#phase-5-environment-variables--secret-configuration-env)
-    - [Phase 6: Stack Startup & Container Orchestration](#phase-6-stack-startup--container-orchestration)
-    - [Phase 7: Database Schema Ownership Reassignment](#phase-7-database-schema-ownership-reassignment)
-    - [Phase 8: Monitoring & Watchdog Daemons Setup](#phase-8-monitoring--watchdog-daemons-setup)
-13. [Automated CLI Deployment & Verification (Dev, Stage, Prod)](#automated-cli-deployment--verification-dev-stage-prod)
-14. [Security & Non-Superuser Model](#security--non-superuser-model)
-15. [Custom Email Templates](#custom-email-templates)
-16. [S3 Protocol Endpoint](#s3-protocol-endpoint)
-17. [Local Caching & Performance Optimization](#local-caching--performance-optimization)
-18. [Verification & Testing](#verification--testing)
-19. [Translations](#translations)
+1. [Overview](#1-overview)
+2. [Key Architecture & Features](#2-key-architecture--features)
+3. [Repository Structure](#3-repository-structure)
+4. [Prerequisites & Supported Systems](#4-prerequisites--supported-systems)
+5. [Configuration Guide](#5-configuration-guide)
+6. [Centralized Jump Host / Bastion Proxying](#6-centralized-jump-host--bastion-proxying)
+7. [Automated SSH Host Key & Known Hosts Remediation](#7-automated-ssh-host-key--known-hosts-remediation)
+8. [CLI Command & Working Flags Reference](#8-cli-command--working-flags-reference)
+9. [Zero Terminal Secret Exposure (Masking)](#9-zero-terminal-secret-exposure-masking)
+10. [Supabase Studio Access from Windows 11](#10-supabase-studio-access-from-windows-11)
+11. [Studio Credentials Retrieval](#11-studio-credentials-retrieval)
+12. [Multi-Host Preparation, Deployment & Telegram Bot Automation](#12-multi-host-preparation-deployment--telegram-bot-automation)
+    - [Architecture & Multi-Host Topology](#architecture--multi-host-topology)
+    - [Step 1: Configuration (`config/supabase-stack.conf`)](#step-1-configuration-configsupabase-stackconf)
+    - [Step 2: Pre-Flight Mirror & Network Sweep](#step-2-pre-flight-mirror--network-sweep)
+    - [Step 3: Connectivity & Known Hosts Clean](#step-3-connectivity--known-hosts-clean)
+    - [Step 4: Machine Security Hardening (All Machines)](#step-4-machine-security-hardening-all-machines)
+    - [Step 5: Testing Autonomous Watchdog Alerts](#step-5-testing-autonomous-watchdog-alerts)
+    - [Step 6: Deploying Supabase Stack (Dev, Stage, Prod)](#step-6-deploying-supabase-stack-dev-stage-prod)
+    - [Step 7: Deploying and Launching the Multi-Host Telegram Bot](#step-7-deploying-and-launching-the-multi-host-telegram-bot)
+    - [Step 8: Comprehensive Verification & Security Audit](#step-8-comprehensive-verification--security-audit)
+13. [Security & Non-Superuser Model](#13-security--non-superuser-model)
+14. [Custom Email Templates](#14-custom-email-templates)
+15. [S3 Protocol Endpoint (SigV4)](#15-s3-protocol-endpoint-sigv4)
+16. [Local Caching & Performance Optimization](#16-local-caching--performance-optimization)
+17. [Verification & Testing](#17-verification--testing)
+18. [Translations](#18-translations)
 
 ---
 
-## Overview
+## 1. Overview
 
 Supabase Stack delivers an automated, reproducible deployment framework built on official Supabase self-hosted Docker components. It maintains complete immutability of upstream vendor files (`supabase-master/docker/*`) while providing a configuration-driven control plane for multi-environment lifecycles.
 
 ### Supported Environments
-| Environment | Target Infrastructure | Domain | TLS / SSL Certificate | API Gateway |
+| Environment | Target Infrastructure | Domain Policy | TLS / SSL Certificate | API Gateway |
 |:---|:---|:---|:---|:---|
-| **dev** | Local Machine / VM | Configured in `supabase-stack.conf` (e.g. `<DEV_DOMAIN>`) | Self-Signed / Local CA (OpenSSL SAN) | Envoy (8000) via Nginx (443) |
-| **stage** | Cloud Staging VPS | Configured in `supabase-stack.conf` | Let's Encrypt (ACME HTTP-01) | Envoy (8000) via Nginx (443) |
-| **prod** | Production Cloud VPS | Configured in `supabase-stack.conf` | Let's Encrypt (ACME HTTP-01) | Envoy (8000) via Nginx (443) |
+| **dev** | Local Machine / VM | Configured in `supabase-stack.conf` (e.g. `<DEV_DOMAIN>`) | Self-Signed / Local CA (OpenSSL SAN) | Envoy via Nginx (443) |
+| **stage** | Cloud Staging VPS | Configured in `supabase-stack.conf` (e.g. `<STAGE_DOMAIN>`) | Let's Encrypt (ACME HTTP-01) | Envoy via Nginx (443) |
+| **prod** | Production Cloud VPS | Configured in `supabase-stack.conf` (e.g. `<PROD_DOMAIN>`) | Let's Encrypt (ACME HTTP-01) | Envoy via Nginx (443) |
 
 ---
 
-## Key Architecture & Features
+## 2. Key Architecture & Features
 
-- **Upstream Immutability**: All original files in `supabase-master/docker/*` are preserved untouched. Enhancements are injected dynamically through Docker Compose overlay layers (`COMPOSE_FILE`) and modular wrapper utilities.
-- **Zero Terminal Secret Exposure**: Passwords, JWT secrets, database credentials, and API keys generated during deployment and key rotation are automatically masked in console output (`**************** [MASKED]`).
-- **Complete Upstream Flag Support**: The orchestrator surfaces all operational flags from upstream scripts:
-  - `run.sh`: `start`, `stop`, `restart`, `recreate`, `status`, `logs`, `inspect`, `printenv`, `pull`, `config`, `compose-config`, `secrets`.
-  - `setup.sh`: `--skip-deps`, `--with-aws`, `-p|--project-dir`, `--ref`, `--head`, `-y|--yes`.
-  - `update.sh`: `--dry-run`, `--to`, `--from`, `-y|--yes`.
-  - `reset.sh`: `-y`.
-  - `utils/generate-keys.sh`: `--update-env`, `--unmask`.
-  - `utils/add-new-auth-keys.sh`: `--update-env`, `--unmask`.
-  - `utils/rotate-new-api-keys.sh`: `--update-env`, `--unmask`.
-  - `utils/upgrade-pg17.sh`: `--yes`.
-  - `utils/db-passwd.sh`, `utils/reassign-owner.sh`.
+- **Upstream Immutability**: All original files in `supabase-master/docker/*` are strictly read-only and preserved untouched. Enhancements are injected dynamically through Docker Compose overlay layers (`COMPOSE_FILE`) and modular wrapper utilities.
+- **Zero Terminal Secret Exposure**: Passwords, JWT secrets, database credentials, and API keys generated during deployment and key rotation are automatically intercepted and masked in console output (`**************** [MASKED]`).
+- **Complete Working Flags Implementation**: The orchestrator exposes all operational flags from upstream vendor scripts (`run.sh`, `setup.sh`, `update.sh`, `reset.sh`, `utils/*.sh`) along with specialized flags for hardening, caching, certificate management, Jump Host routing, and Windows 11 host integration.
+- **Autonomous Watchdog & Multi-Host Telegram Bot**:
+  - A lightweight autonomous watchdog daemon (`supabase-watchdog.py`) runs on **every** target host under unprivileged user `tg-monitor`, sending proactive HTTPS POST alerts to Telegram when CPU > 90%, RAM > 90%, Disk > 85%, or containers exit abnormally.
+  - An interactive multi-host Telegram bot (`supabase-tg-bot.py`) deployed on the dev machine (or runner) manages all cluster machines (`dev`, `stage`, `prod`) via non-blocking async event polling and interactive buttons (`/status`, `/containers`, `/restart`, `/reboot`, `/fail2ban`, `/logs`).
 - **Local SSL Certificate Caching (Stage & Prod)**: Automated local caching of Let's Encrypt certificates, accounts, and DH parameters (gitignored in `cache/certs/`) to prevent ACME rate limit exhaustion (`too many certificates issued`) during frequent redeployments.
 - **Local Container Image Caching (Dev)**: Automated caching and streaming of stack container image tarballs (gitignored in `cache/images/`) directly over SSH to accelerate repeated clean-state dev testing, with on-demand refresh (`--update-images`).
 - **Windows 11 Studio Integration**: Built-in helpers to configure Windows 11 host resolution (`C:\Windows\System32\drivers\etc\hosts`) and export the Dev Root CA for instant browser trust.
@@ -76,15 +70,17 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
 
 ---
 
-## Repository Structure
+## 3. Repository Structure
 
 ```text
 supabase-stack/
 ├── bin/
-│   └── supabase-stack            # Primary orchestrator CLI entrypoint (< 300 lines)
+│   └── supabase-stack            # Primary orchestrator CLI entrypoint
 ├── lib/
 │   ├── common.sh                 # Shared utilities, logging, millisecond backup, timeouts
+│   ├── constants.sh              # Single Source of Truth for ports, timeouts, URLs, and limits
 │   ├── config.sh                 # Configuration loader and environment profile resolver
+│   ├── known_hosts.sh            # Safe targeted known_hosts entry removal & ssh-keyscan
 │   ├── ssh.sh                    # SSH / SCP wrapper with askpass and jump-host support
 │   ├── docker.sh                 # Docker Compose and upstream run.sh dispatcher
 │   ├── ssl.sh                    # OpenSSL self-signed and Let's Encrypt certificate manager
@@ -98,44 +94,23 @@ supabase-stack/
 │   ├── hosts.sh                  # Client /etc/hosts & Windows 11 hosts helper
 │   ├── cache_certs.sh            # SSL certificate local cache manager (Stage & Prod)
 │   ├── cache_images.sh           # Container image local cache manager (Dev)
-│   ├── harden.sh                 # Host security hardening orchestrator
+│   ├── users_sec.sh              # Non-superuser administration policy enforcer
 │   ├── sshd_sec.sh               # SSH daemon hardening and port 22222 migration
 │   ├── firewall_sec.sh           # Standalone 3-port firewall & DOCKER-USER isolation
-│   ├── monitoring_sec.sh         # VictoriaMetrics monitoring setup
-│   ├── telegram_sec.sh           # Multi-host Telegram watchdog bot installer
-│   └── users_sec.sh              # Non-superuser administration policy enforcer
+│   ├── monitoring_sec.sh         # VictoriaMetrics monitoring setup & metrics exporter
+│   ├── telegram_sec.sh           # Multi-host Telegram watchdog & bot installer
+│   ├── harden.sh                 # Master host security hardening orchestrator
+│   └── preflight.sh              # Pre-flight upstream mirror and network validation
 ├── AGENTS.md                     # Antigravity agent operational guidelines & invariants
 ├── .agents/                      # Antigravity workspace customization catalog
 │   ├── AGENTS.md                 # Rules applicable within the customization catalog
-│   ├── rules/                    # Modular constraint rules (always_on / model_decision)
-│   │   ├── upstream-invariance.md
-│   │   ├── zero-hardcoded-config.md
-│   │   ├── anti-hang-timeouts.md
-│   │   ├── backup-invariant.md
-│   │   ├── modular-architecture.md
-│   │   ├── secret-masking.md
-│   │   ├── network-routing.md
-│   │   ├── studio-security.md
-│   │   └── multi-distro-support.md
+│   ├── rules/                    # Modular constraint rules (YAML frontmatter)
 │   ├── skills/                   # Reusable operational & engineering workflows
-│   │   ├── deploy-environment/   # Multi-tier provisioning & deployment
-│   │   ├── verify-stack/         # Health probes & endpoint verification
-│   │   ├── manage-secrets/       # Secret generation, masking & key rotation
-│   │   ├── studio-windows-access/# Windows 11 browser integration & hosts management
-│   │   └── server-hardening/     # Standalone security hardening & monitoring
 │   ├── agents/                   # Custom specialized subagents
-│   │   ├── supabase-architect.md # Systems topology & Compose overlays advisor
-│   │   ├── deployment-verifier.md# Endpoint verification & health probe executor
-│   │   └── security-auditor.md   # Security, secret masking & compliance auditor
-│   ├── hooks.json                # PreToolUse and PostToolUse lifecycle event hooks
+│   ├── hooks.json                # PreToolUse, PostToolUse and Stop event hooks
 │   ├── mcp_config.json           # Workspace Model Context Protocol server definitions
 │   ├── scripts/                  # Automated helper & audit scripts
-│   │   ├── audit-secrets.sh
-│   │   ├── pre-tool-audit.sh
-│   │   └── post-tool-audit.sh
 │   └── plugins/                  # Workspace bundled plugins
-│       └── supabase-stack-ops/
-│           └── plugin.json
 ├── cache/                        # Local untracked storage for certs & container images
 │   ├── certs/                    # Let's Encrypt archives (stage, prod)
 │   └── images/                   # Exported container image archives (*.tar) & manifest
@@ -157,23 +132,35 @@ supabase-stack/
 ├── services/                     # Background services & daemons
 │   ├── supabase-exporter.sh      # Supabase Docker container Prometheus metrics exporter
 │   ├── supabase-watchdog.py      # Host resource & container health watchdog daemon
-│   ├── supabase-tg-bot.py        # Multi-host Telegram interactive bot
+│   ├── supabase-tg-bot.py        # Multi-host Telegram interactive bot entrypoint
 │   └── tg_bot/                   # Modular Telegram bot package
+│       ├── cache.py              # Background non-blocking telemetry worker
+│       ├── config.py             # Bot token and owner configuration
+│       ├── containers.py         # Container inspection commands
+│       ├── executor.py           # Remote SSH execution wrapper
+│       ├── fail2ban.py           # Intrusion defense status
+│       ├── logs.py               # Security events log reader
+│       ├── probe.py              # Remote metrics prober
+│       ├── reboot.py             # Safe host reboot & restart dialogs
+│       ├── router.py             # Interactive callback router & help menu
+│       ├── status.py             # Cluster health presenter
+│       └── utils.py              # Formatting & helper routines
 ├── templates/
 │   └── email/                    # Responsive HTML transactional email templates
-│       ├── confirmation.html
-│       ├── recovery.html
-│       ├── magic_link.html
-│       ├── invite.html
-│       └── email_change.html
 ├── tests/
 │   ├── test_cli.sh               # CLI parser and flag interface tests
+│   ├── test_common.sh            # lib/common.sh unit tests
 │   ├── test_mask.sh              # Secret masking filter tests
 │   ├── test_config.sh            # Configuration loader and profile switch tests
 │   ├── test_ssl.sh               # OpenSSL SAN certificate generation tests
-│   ├── test_ssh.sh               # Remote connectivity and jump-host tests
 │   ├── test_cache.sh             # SSL certificate & image cache tests
+│   ├── test_hosts.sh             # lib/hosts.sh unit tests
+│   ├── test_docker.sh            # lib/docker.sh unit tests
+│   ├── test_core_modules.sh      # Core modules unit & mock tests
 │   ├── test_harden.sh            # Security hardening & monitoring unit tests
+│   ├── test_agents.sh            # Antigravity catalog & agents tests
+│   ├── test_constants.sh         # Constants & pre-flight tests
+│   ├── test_ssh.sh               # Remote connectivity and jump-host tests
 │   └── run_all.sh                # Test suite master runner
 ├── supabase-master/              # Official upstream Supabase repository (read-only)
 │   └── docker/                   # Upstream compose files and utility scripts
@@ -186,13 +173,13 @@ supabase-stack/
 
 ---
 
-## Prerequisites & Supported Systems
+## 4. Prerequisites & Supported Systems
 
 ### Operating System Support
 Any modern Linux distribution with systemd and Docker Engine support:
-- **Debian / Ubuntu and derivatives**: Debian 11+, Ubuntu LTS releases, etc.
+- **Debian / Ubuntu and derivatives**: Debian 11+, modern Ubuntu LTS releases, etc.
 - **RHEL / Fedora and derivatives**: RHEL 8+, CentOS Stream, Rocky Linux, AlmaLinux, Fedora, etc.
-- **Other distributions**: Any distribution compatible with Docker Engine and systemd.
+- **Other distributions**: Any POSIX-compatible distribution with Docker Engine and systemd.
 
 ### Local Machine Dependencies
 - `bash` (v4.4+)
@@ -202,13 +189,14 @@ Any modern Linux distribution with systemd and Docker Engine support:
 
 ---
 
-## Configuration Guide
+## 5. Configuration Guide
 
 1. Copy the tracked template:
    ```bash
    cp config/supabase-stack.conf.example config/supabase-stack.conf
+   chmod 600 config/supabase-stack.conf
    ```
-2. Populate host, domain, and credential parameters in `config/supabase-stack.conf`:
+2. Populate host, domain, credentials, and Telegram parameters in `config/supabase-stack.conf`:
 
 ```ini
 # Global stack defaults
@@ -231,6 +219,8 @@ TELEGRAM_OWNER_ID="123456789"
 ALERT_CPU_THRESHOLD="90.0"
 ALERT_RAM_THRESHOLD="90.0"
 ALERT_DISK_THRESHOLD="85.0"
+ALERT_CHECK_INTERVAL="30"
+ALERT_COOLDOWN_SEC="900"
 TELEGRAM_BOT_RUNNER="dev"
 
 # Global SMTP Relay Configuration
@@ -241,12 +231,7 @@ SMTP_PASS="your_smtp_password"
 SMTP_ADMIN_EMAIL="<SMTP_ADMIN_EMAIL>"
 SMTP_SENDER_NAME="Supabase Stack"
 
-# ------------------------------------------------------------------------------
 # Centralized Jump Host / Bastion Gateway Configuration (Optional)
-# ------------------------------------------------------------------------------
-# Single centralized template shared across dev, stage, and prod environments.
-# Activated via CLI flag '--jump' (or '--use-jump'), or by setting USE_JUMP_HOST="true".
-# When disabled (or with '--no-jump'), direct connections are used.
 USE_JUMP_HOST="false"
 JUMP_HOST="<JUMP_HOST_IP>"
 JUMP_PORT="22"
@@ -255,10 +240,7 @@ JUMP_AUTH_METHOD="key"              # "key" | "password" | "both"
 JUMP_SSH_KEY="~/.ssh/id_ed25519"
 JUMP_PASS=""
 
-# ------------------------------------------------------------------------------
-# Target Environment Profiles
-# ------------------------------------------------------------------------------
-# Dev (Local Machine / VMware)
+# Dev Environment (Local Machine / VMware Linux)
 DEV_HOST="<DEV_HOST_IP>"
 DEV_SSH_DEFAULT_PORT="22"
 DEV_SSH_CUSTOM_PORT="22222"
@@ -271,7 +253,7 @@ DEV_SSL_MODE="self-signed"
 DEV_CERTBOT_EMAIL="admin@<DEV_DOMAIN>"
 DEV_SUDO_PASS="<DEV_PASSWORD>"
 
-# Stage (Cloud Staging VPS)
+# Stage Environment (Cloud Staging VPS)
 STAGE_HOST="<STAGE_HOST_IP>"
 STAGE_SSH_DEFAULT_PORT="22"
 STAGE_SSH_CUSTOM_PORT="22222"
@@ -284,7 +266,7 @@ STAGE_SSL_MODE="letsencrypt"
 STAGE_CERTBOT_EMAIL="admin@<STAGE_DOMAIN>"
 STAGE_SUDO_PASS=""
 
-# Prod (Production Cloud VPS)
+# Prod Environment (Production Cloud VPS)
 PROD_HOST="<PROD_HOST_IP>"
 PROD_SSH_DEFAULT_PORT="22"
 PROD_SSH_CUSTOM_PORT="22222"
@@ -301,13 +283,13 @@ PROD_SUDO_PASS=""
 
 ---
 
-## Centralized Jump Host / Bastion Proxying
+## 6. Centralized Jump Host / Bastion Proxying
 
-When target environments reside in private subnets, behind corporate firewalls, or in environments where direct outbound TCP egress is restricted, deployment and management traffic can be proxied through a centralized Jump Host (SSH Bastion).
+When target environments reside in private subnets or environments where direct outbound public TCP routing is restricted, deployment and management traffic can be proxied through a centralized Jump Host (SSH Bastion).
 
 ### Centralized Template
-Rather than duplicating bastion IP, port, and credentials across every environment section, all Jump Host parameters are defined once under Section 6 of `config/supabase-stack.conf`:
-- `USE_JUMP_HOST`: Sets the default routing behavior (`true` for jump host, `false` for direct).
+All Jump Host parameters are defined once in `config/supabase-stack.conf`:
+- `USE_JUMP_HOST`: Default routing policy (`true` for jump host, `false` for direct).
 - `JUMP_HOST`: Bastion IP or FQDN.
 - `JUMP_PORT`: Bastion SSH port (default: `22`).
 - `JUMP_USER`: Bastion SSH username.
@@ -316,144 +298,443 @@ Rather than duplicating bastion IP, port, and credentials across every environme
 - `JUMP_PASS`: Password for bastion access (handled via headless `SSH_ASKPASS`).
 
 ### Dynamic CLI Flag Activation
-Jump host routing can be explicitly enabled or disabled for any command on any environment (`dev`, `stage`, `prod`):
-
+Jump host routing can be explicitly forced or bypassed for any command:
 ```bash
-# Explicitly enable Jump Host routing for a specific command
+# Force connection routing through Jump Host
 ./bin/supabase-stack -e stage --jump check-connection
-./bin/supabase-stack -e prod --jump setup
-./bin/supabase-stack -e stage -j verify
+./bin/supabase-stack -e prod -j setup
+./bin/supabase-stack -e stage --use-jump verify
 
-# Explicitly bypass Jump Host routing and connect directly
+# Bypass Jump Host and connect directly
 ./bin/supabase-stack -e stage --no-jump check-connection
 ./bin/supabase-stack -e prod --direct setup
 ```
 
 ---
 
-## Automated SSH Host Key & Known Hosts Remediation
+## 7. Automated SSH Host Key & Known Hosts Remediation
 
 ### The Problem
-When a virtual machine or VPS is reinstalled, destroyed and recreated, or reset to a fresh OS image, the OpenSSH server generates a brand new cryptographic host keypair (`/etc/ssh/ssh_host_*_key`).
+When a server or VM is reinstalled or recreated, the OpenSSH server generates fresh host keys. The client workstation's `~/.ssh/known_hosts` retains the old key, causing subsequent connections to fail with `REMOTE HOST IDENTIFICATION HAS CHANGED!`.
 
-Even if the IP address or domain name remains identical, the client workstation's `~/.ssh/known_hosts` file still holds the fingerprint of the previous installation. Consequently, any subsequent connection attempt fails immediately with OpenSSH's security warning:
-```text
-@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
-@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
-Host key verification failed.
-```
-
-### Why Manual Blanket Deletion is Harmful
-A common workaround is manually deleting the entire known hosts file (`rm ~/.ssh/known_hosts`). **This is dangerous and strongly discouraged**:
-- It wipes verified fingerprints for all other servers, workstations, and production machines.
-- It destroys trusted host keys for third-party git hosts (GitHub, GitLab, Bitbucket), exposing future connections to genuine man-in-the-middle risks.
-
-### The Automated, Safe Solution (`lib/known_hosts.sh`)
-Supabase Stack automates host key remediation safely, non-destructively, and transparently:
-1. **Targeted Entry Removal**: Uses `ssh-keygen -R <host>` and `ssh-keygen -R [<host>]:<port>` to prune *only* the specific entries matching the reinstalled server and its port. All other known hosts remain untouched.
-2. **Millisecond-Precision Backup**: Before modifying `known_hosts`, an automated timestamped backup is generated (e.g. `known_hosts.bak.YYYYMMDD_HHMMSS_mmm`).
-3. **Accept-New Policy**: Connections use `-o StrictHostKeyChecking=accept-new` to automatically record newly encountered legitimate host keys without requiring interactive stdin prompts.
-4. **Automatic Connection Error Interception**: If an SSH or SCP command fails due to a host key mismatch, the runner intercepts the error in real-time, extracts the conflicting host specification, purges the stale entry, fetches the new public key via non-blocking `ssh-keyscan`, and automatically retries the operation synchronously.
-5. **Jump Host Support**: Remediation handles both target servers and the centralized Jump Host bastion.
-
-### Dedicated CLI Commands
-You can also inspect and remediate host keys explicitly:
-
+### The Non-Destructive Automated Solution (`lib/known_hosts.sh`)
+Unlike dangerous manual blanket deletions (`rm ~/.ssh/known_hosts`), Supabase Stack remediates keys non-destructively:
+1. **Targeted Pruning**: Executes `ssh-keygen -R <host>` and `ssh-keygen -R [<host>]:<port>` strictly for the specified target and jump host ports. All unrelated servers remain completely intact.
+2. **Millisecond-Precision Backup**: Generates an automated backup (`known_hosts.bak.YYYYMMDD_HHMMSS_mmm`) before modifying the file.
+3. **Accept-New Policy**: Employs `-o StrictHostKeyChecking=accept-new` to record legitimate new keys without interactive prompts.
+4. **CLI Flag & Commands**:
 ```bash
-# Safely remove existing known_hosts entry for the target host without affecting other hosts
+# Clean stale host keys for target host
 ./bin/supabase-stack -e dev clean-known-hosts
 ./bin/supabase-stack -e stage clean-known-hosts
-./bin/supabase-stack -e prod clean-known-hosts
 
-# Safely refresh host keys via targeted removal and fresh keyscan
-./bin/supabase-stack -e dev refresh-known-hosts
-./bin/supabase-stack -e stage refresh-known-hosts
+# Clean stale keys and scan fresh host keys
 ./bin/supabase-stack -e prod refresh-known-hosts
 
-# Clean known_hosts automatically before running setup
+# Clean known_hosts automatically as part of setup
 ./bin/supabase-stack -e stage setup --clean-known-hosts
 ```
 
 ---
 
-## CLI Command & Upstream Flags Reference
+## 8. CLI Command & Working Flags Reference
 
 ### Global CLI Options
-All commands support the following global options:
+Every command accepts the following global options:
 
-| Flag | Short | Description |
-|:---|:---|:---|
-| `--env <dev\|stage\|prod>` | `-e` | Target environment profile (default: `dev`) |
-| `--config <file>` | `-c` | Path to custom configuration file (default: `config/supabase-stack.conf`) |
-| `--jump` / `--use-jump` | `-j` | Force connection routing through centralized Jump Host bastion |
-| `--no-jump` / `--direct` | | Bypass Jump Host and connect directly to target IP |
-| `--clean-known-hosts` | | Safely prune stale `known_hosts` entry before executing command |
-| `--studio-credentials` | `-s` | Display Studio URL, HTTP Basic Auth credentials, and access guide |
-| `--help` | `-h` | Display usage instructions and available subcommands |
-| `--version` | `-v` | Display orchestrator version |
-
-### Deployment & Lifecycle
-| Command | Description | Supported Flags |
-|:---|:---|:---|
-| `setup` | Prepares target, syncs files, sets `.env`, and starts stack | `--skip-deps`, `--with-aws`, `-p\|--project-dir <dir>`, `-y\|--yes`, `--jump`, `--no-jump`, `--clean-known-hosts`, `--force-renewal`, `--update-images`, `--skip-image-cache` |
-| `start` / `up` | Starts all services (`docker compose up -d --wait`) | None |
-| `stop` / `down` | Stops the stack (`docker compose down`) | None |
-| `restart` | Restarts the stack or specific services | `[services...]`, `--except <svc>...` |
-| `recreate` | Force-recreates services | `[services...]`, `--except <svc>...` |
-| `status` / `ps` | Displays running containers and ports | None |
-| `logs` | Follows service logs | `[service]` |
-| `pull` | Pulls all container images | None |
-| `update` | Updates deployment in-place using upstream `update.sh` | `--dry-run`, `--to <tag>`, `--from <ref>`, `-y\|--yes` |
-| `reset` | Wipes data and containers via upstream `reset.sh` | `-y` |
-
-### Security Hardening, Monitoring & Known Hosts
-| Command | Description | Supported Flags |
-|:---|:---|:---|
-| `harden` | Migrates SSH to port 22222, applies 3-port firewall, sets `DOCKER-USER` isolation | None |
-| `setup-monitoring` | Deploys VictoriaMetrics TSDB & Supabase container metrics exporter | None |
-| `setup-tg-bot` | Deploys autonomous multi-host Telegram watchdog alert bot | None |
-| `clean-known-hosts` | Safely removes target host from client `~/.ssh/known_hosts` | None |
-| `refresh-known-hosts` | Prunes target host and fetches fresh host keys via `ssh-keyscan` | None |
-| `check-urls` | Verifies external upstream download links and mirror availability | None |
-
-### Cryptographic Keys & Upstream Utilities
-| Command | Description | Supported Flags |
-|:---|:---|:---|
-| `generate-keys` | Generates secrets and legacy symmetric keys | `--update-env`, `--unmask` |
-| `add-new-auth-keys` | Generates EC P-256 keypair and opaque API keys | `--update-env`, `--unmask` |
-| `rotate-new-api-keys` | Rotates opaque API keys (`sb_publishable_`, `sb_secret_`) | `--update-env`, `--unmask` |
-| `upgrade-pg17` | Upgrades PostgreSQL from 15 to 17 in-place | `--yes` |
-| `db-passwd` | Changes PostgreSQL database passwords | Interactive / `.env` driven |
-| `reassign-owner` | Reassigns `public` schema ownership to `postgres` role | None |
-
-### Studio & Access Helpers
-| Command | Description | Supported Flags |
-|:---|:---|:---|
-| `-s, --studio-credentials` | Displays Studio URL, username, and password | Global flag |
-| `studio-credentials` | Displays Studio credentials and access instructions | Subcommand |
-| `hosts` | Displays domain resolution mapping | `--windows` / `-w`, `--apply` |
-| `export-dev-ca` | Exports Dev Root CA for Windows 11 certificate store | `[target_file]` |
-| `verify` | Runs end-to-end integration health checks | None |
-| `check-connection` | Validates SSH reachability and authentication | None |
-
-### Local Caching & Performance Optimization
-| Command | Description | Supported Flags |
-|:---|:---|:---|
-| `backup-certs` | Backs up remote SSL certificates to local cache | `[env]` |
-| `restore-certs` | Restores cached SSL certificates to target volume | `[env]` |
-| `cert-status` | Displays SSL certificate cache status and expiration | `[env]` |
-| `cache-images` | Saves target container images to local image cache | `[--force]` |
-| `load-images` | Loads locally cached container images to target host | None |
-| `update-images` | Pulls latest images from registry and refreshes local cache | None |
-| `image-status` | Displays container image cache details & manifest | None |
+| Flag | Short | Argument | Description |
+|:---|:---|:---|:---|
+| `--env` | `-e` | `<dev\|stage\|prod>` | Target environment profile (default: `dev`) |
+| `--config` | `-c` | `<file>` | Path to custom config file (default: `config/supabase-stack.conf`) |
+| `--jump`, `--use-jump` | `-j` | None | Force connection routing through centralized Jump Host bastion |
+| `--no-jump`, `--direct` | | None | Bypass Jump Host and connect directly to target IP |
+| `--clean-known-hosts` | | None | Safely prune stale `known_hosts` entry before executing command |
+| `--studio-credentials` | `-s` | None | Display Studio URL, login, and password (can run standalone) |
+| `--help` | `-h` | None | Show usage instructions and available subcommands |
+| `--version` | `-v` | None | Show version information (`v1.1.0`) |
 
 ---
 
-## Zero Terminal Secret Exposure (Masking)
+### Deployment & Lifecycle Commands
 
-During stack deployment (`setup`) and key generation (`generate-keys`, `add-new-auth-keys`, `rotate-new-api-keys`), all secrets written to the console are automatically intercepted and masked:
+#### `harden`
+Hardens the target host: applies kernel sysctl tuning, provisions a dedicated non-root access user, migrates SSH to port 22222, sets up the standalone 3-port firewall (HTTP 80, HTTPS 443, SSH 22222) with `DOCKER-USER` isolation, deploys VictoriaMetrics TSDB & node_exporter, and installs the autonomous Telegram Watchdog daemon (`supabase-watchdog.service`).
+```bash
+./bin/supabase-stack -e dev harden
+./bin/supabase-stack -e stage -j harden
+./bin/supabase-stack -e prod -j harden
+```
+
+#### `setup` (alias: `init`)
+Bootstraps dependencies, synchronizes vendor files, configures `.env`, deploys SSL certificates, applies custom Compose overlays, starts the container stack, and reassigns database permissions.
+- **Supported Flags**:
+  - `--harden`: Execute full host security hardening baseline before deploying the stack.
+  - `--skip-deps`: Skip installing OS packages and Docker Engine (if already provisioned).
+  - `--with-aws`: Install AWS CLI v2 bundle on target host.
+  - `-p`, `--project-dir <dir>`: Custom installation directory on remote host (defaults to `STACK_INSTALL_DIR` or `/opt/supabase-project`).
+  - `-y`, `--yes`: Assume non-interactive confirmation.
+  - `-j`, `--jump`, `--use-jump`: Force Jump Host routing.
+  - `--no-jump`, `--direct`: Direct connection (bypass Jump Host).
+  - `--clean-known-hosts`: Safely prune stale known_hosts keys before connecting.
+  - `--update-images`: Pull latest images from Docker registry and refresh local image cache.
+  - `--skip-image-cache`, `--no-image-cache`: Bypass local container image cache during deployment.
+  - `--force-renewal`: Force fresh Let's Encrypt SSL certificate issuance, bypassing cached certificates.
+
+```bash
+# Development setup with image caching
+./bin/supabase-stack -e dev setup
+
+# Staging setup via Jump Host with security hardening
+./bin/supabase-stack -e stage setup --harden -j
+
+# Production setup via Jump Host with clean known_hosts and forced certificate renewal
+./bin/supabase-stack -e prod setup --clean-known-hosts --force-renewal -j
+```
+
+#### `start` (alias: `up`)
+Starts all services using `docker compose up -d --wait --wait-timeout 300`. Accepts additional arguments passed directly to Compose.
+```bash
+./bin/supabase-stack -e dev start
+```
+
+#### `stop` (alias: `down`)
+Stops all services using `docker compose down`. Accepts additional Compose arguments.
+```bash
+./bin/supabase-stack -e dev stop
+```
+
+#### `restart [service...]`
+Restarts all services or specific containers. Supports `--except` to exclude specific services from restarting.
+```bash
+# Restart entire stack
+./bin/supabase-stack -e dev restart
+
+# Restart specific services
+./bin/supabase-stack -e dev restart kong auth
+
+# Restart all services except database and kong
+./bin/supabase-stack -e dev restart --except db kong
+```
+
+#### `recreate [service...]`
+Force-recreates all containers or specific services. Supports `--except`.
+```bash
+./bin/supabase-stack -e dev recreate
+./bin/supabase-stack -e dev recreate studio
+./bin/supabase-stack -e dev recreate --except db
+```
+
+#### `status` (alias: `ps`)
+Displays running container status, container health, and published ports.
+```bash
+./bin/supabase-stack -e dev status
+./bin/supabase-stack -e stage -j ps
+```
+
+#### `logs [service]`
+Streams logs for the entire stack or a specific container.
+```bash
+./bin/supabase-stack -e dev logs
+./bin/supabase-stack -e dev logs auth
+./bin/supabase-stack -e stage -j logs rest
+```
+
+#### `pull`
+Pulls updated container images from registry according to active compose files.
+```bash
+./bin/supabase-stack -e dev pull
+```
+
+#### `update [options]`
+Executes upstream `update.sh` to update Supabase Stack in-place.
+- **Supported Flags**:
+  - `--dry-run`: Preview updates without modifying containers or configurations.
+  - `--to <tag>`: Target git tag or release.
+  - `--from <ref>`: Starting release reference.
+  - `-y`, `--yes`: Skip confirmation prompts.
+```bash
+./bin/supabase-stack -e stage -j update --dry-run
+./bin/supabase-stack -e prod -j update -y
+```
+
+#### `reset [-y]`
+Resets stack containers and wipes persistent data volumes via upstream `reset.sh`.
+- **Supported Flags**:
+  - `-y`: Skip interactive confirmation prompt.
+```bash
+./bin/supabase-stack -e dev reset -y
+```
+
+#### `upstream-setup [args...]`
+Invokes upstream `setup.sh` directly, forwarding arguments:
+`-p <dir>`, `--skip-deps`, `--with-aws`, `--ref <ref>`, `--head`, `-y`.
+```bash
+./bin/supabase-stack -e dev upstream-setup --skip-deps -y
+```
+
+---
+
+### Cryptographic & Key Management Commands
+
+#### `generate-keys`
+Generates JWT secrets and cryptographic keys using upstream `utils/generate-keys.sh` with masked console output.
+- **Supported Flags**:
+  - `--update-env`: Automatically updates keys in remote `.env` file.
+  - `--unmask`: Reveals raw secrets in terminal output.
+```bash
+./bin/supabase-stack -e dev generate-keys --update-env
+```
+
+#### `add-new-auth-keys`
+Generates EC P-256 keypair and opaque API keys using upstream `utils/add-new-auth-keys.sh` with masked output.
+- **Supported Flags**:
+  - `--update-env`: Updates `.env` with new public/secret keypair and JWKS.
+  - `--unmask`: Reveals raw generated keys in terminal output.
+```bash
+./bin/supabase-stack -e dev add-new-auth-keys --update-env
+```
+
+#### `rotate-new-api-keys` (alias: `rotate-keys`)
+Rotates opaque API keys (`sb_publishable_`, `sb_secret_`) with masked console output.
+- **Supported Flags**:
+  - `--update-env`: Writes rotated keys to remote `.env`.
+  - `--unmask`: Displays unmasked keys in console output.
+```bash
+./bin/supabase-stack -e prod -j rotate-new-api-keys --update-env
+```
+
+#### `upgrade-pg17`
+Upgrades PostgreSQL container and database cluster from version 15 to 17 via upstream `utils/upgrade-pg17.sh`.
+- **Supported Flags**:
+  - `--yes`: Skip interactive confirmation prompt.
+```bash
+./bin/supabase-stack -e dev upgrade-pg17 --yes
+```
+
+#### `db-passwd`
+Updates database user passwords via upstream `utils/db-passwd.sh`.
+```bash
+./bin/supabase-stack -e dev db-passwd
+```
+
+#### `reassign-owner`
+Reassigns all relations, sequences, functions, and types in the `public` schema from `supabase_admin` to `postgres`.
+```bash
+./bin/supabase-stack -e dev reassign-owner
+```
+
+#### `remove-superuser`
+Enforces the non-superuser security model: revokes superuser role from `postgres`, reassigns public schema ownership, and adjusts privileges.
+```bash
+./bin/supabase-stack -e dev remove-superuser
+```
+
+---
+
+### Configuration, Inspection & Secrets Commands
+
+#### `config`
+Displays the list of active Compose files layered in `COMPOSE_FILE`.
+- **Subcommands**:
+  - `config add <name>...`: Adds one or more Compose override layers (e.g. `logs`, `nginx`, `pg17`).
+  - `config remove <name>...`: Removes Compose override layers.
+```bash
+# View active layers
+./bin/supabase-stack -e dev config
+
+# Add override layer
+./bin/supabase-stack -e dev config add pg17
+
+# Remove override layer
+./bin/supabase-stack -e dev config remove pg17
+```
+
+#### `compose-config`
+Dumps the fully-resolved, merged Docker Compose configuration YAML.
+```bash
+./bin/supabase-stack -e dev compose-config
+```
+
+#### `secrets`
+Displays database passwords, JWT secrets, and API keys with masked console output.
+- **Supported Flags**:
+  - `--unmask`: Displays raw unmasked secret values in the terminal.
+```bash
+# Masked output (safe for transcripts)
+./bin/supabase-stack -e dev secrets
+
+# Unmasked output (when explicitly authorized)
+./bin/supabase-stack -e dev secrets --unmask
+```
+
+#### `inspect <service>`
+Executes `docker inspect` on the target container.
+```bash
+./bin/supabase-stack -e dev inspect db
+./bin/supabase-stack -e dev inspect kong
+```
+
+#### `printenv <service>`
+Prints environment variables configured inside a running container.
+```bash
+./bin/supabase-stack -e dev printenv auth
+```
+
+#### `studio-credentials` (alias: `studio-creds`, flag: `-s`)
+Retrieves Supabase Studio URL, HTTP Basic Auth username, and password.
+```bash
+./bin/supabase-stack -e dev studio-credentials
+./bin/supabase-stack -e stage -j --studio-credentials
+```
+
+---
+
+### Verification, Connectivity & Host Helpers
+
+#### `check-urls`
+Performs a pre-flight network validation sweep checking external mirrors and endpoints (Docker GPG repositories, AWS CLI v2 bundle, VictoriaMetrics releases, Telegram Bot API, Supabase GitHub repository).
+```bash
+./bin/supabase-stack check-urls
+```
+
+#### `check-connection`
+Validates SSH reachability and authentication to target host with smart port probe fallback (checks configured port, default port 22, and custom hardened port 22222).
+```bash
+./bin/supabase-stack -e dev check-connection
+./bin/supabase-stack -e stage -j check-connection
+```
+
+#### `clean-known-hosts` / `refresh-known-hosts`
+Safely purges stale host keys for the target server, domain, and Jump Host from client `~/.ssh/known_hosts` (with millisecond backup) and scans fresh keys.
+```bash
+./bin/supabase-stack -e dev clean-known-hosts
+./bin/supabase-stack -e stage refresh-known-hosts
+```
+
+#### `verify`
+Runs end-to-end integration health checks: container status, authenticated Studio HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, Storage S3 SigV4 gateway `/storage/v1/s3`, Logflare analytics `/health`, Vector collector `/health`, email templates provider, database non-superuser ownership count, and Studio MCP Server `/mcp`.
+```bash
+./bin/supabase-stack -e dev verify
+./bin/supabase-stack -e stage -j verify
+./bin/supabase-stack -e prod -j verify
+```
+
+#### `security-check`
+Audits host security posture: active listening external ports, netfilter/iptables INPUT rules, interactive user accounts, and status of VictoriaMetrics and watchdog daemons.
+```bash
+./bin/supabase-stack -e dev security-check
+./bin/supabase-stack -e stage -j security-check
+./bin/supabase-stack -e prod -j security-check
+```
+
+#### `hosts [options]`
+Displays or configures local domain resolution entries for `/etc/hosts` and Windows 11.
+- **Supported Flags**:
+  - *(no flags)*: Displays hosts entry instructions for Linux/macOS and Windows.
+  - `-w`, `--windows`: Displays Windows 11 PowerShell automation commands for `Manage-HostsFile.ps1`.
+  - `--apply`: Automatically adds or updates the entry in `/etc/hosts` with an automated backup copy.
+```bash
+# View domain mapping
+./bin/supabase-stack -e dev hosts
+
+# View Windows 11 PowerShell commands
+./bin/supabase-stack -e dev hosts --windows
+
+# Apply entry to /etc/hosts (requires sudo if non-root)
+sudo ./bin/supabase-stack -e dev hosts --apply
+```
+
+#### `export-dev-ca [target_file]`
+Exports the generated Dev Root CA certificate (`dev-root-ca.crt`) from the dev machine to the local workstation for import into the Windows 11 Trusted Root store.
+```bash
+./bin/supabase-stack -e dev export-dev-ca
+```
+
+---
+
+### Telegram Bot & Autonomous Watchdog Commands
+
+#### `tg-bot <subcommand>`
+Manages the autonomous host watchdog daemons and the interactive multi-host Telegram bot.
+- **Supported Subcommands**:
+  - `deploy`: Packages bot code (`services/supabase-tg-bot.py`, `services/tg_bot/`, `config/supabase-stack.conf`), copies to dev host, provisions Python virtual environment, installs dependencies (`python-telegram-bot>=21.0`, `httpx>=0.27.0`), registers and starts systemd service `supabase-tg-bot.service`.
+  - `start`: Starts the Telegram bot systemd service on the dev host.
+  - `stop`: Stops the Telegram bot systemd service.
+  - `restart`: Restarts the Telegram bot service.
+  - `status`: Checks active status of the Telegram bot service.
+  - `test`: Sends a real-time Markdown test security notification to `TELEGRAM_OWNER_ID` via the Telegram Bot API.
+
+```bash
+# Deploy interactive bot onto dev runner host
+./bin/supabase-stack tg-bot deploy
+
+# Start or restart bot service
+./bin/supabase-stack tg-bot start
+./bin/supabase-stack tg-bot restart
+
+# Check bot running status
+./bin/supabase-stack tg-bot status
+
+# Send test notification to authorized Telegram owner
+./bin/supabase-stack -e dev tg-bot test
+./bin/supabase-stack -e stage -j tg-bot test
+./bin/supabase-stack -e prod -j tg-bot test
+```
+
+---
+
+### Certificate & Container Image Caching Commands
+
+#### `backup-certs [env]`
+Archives remote Let's Encrypt certificates, accounts, and DH parameters from `supabase_nginx_letsencrypt` volume to local cache `cache/certs/<env>/letsencrypt-certs.tar.gz`.
+```bash
+./bin/supabase-stack -e stage -j backup-certs
+./bin/supabase-stack -e prod -j backup-certs
+```
+
+#### `restore-certs [env]`
+Restores locally cached Let's Encrypt certificates into target host Docker volume, bypassing ACME rate limits.
+```bash
+./bin/supabase-stack -e stage -j restore-certs
+```
+
+#### `cert-status [env]`
+Displays SSL certificate cache status, validity, domain verification, and expiration date.
+```bash
+./bin/supabase-stack -e stage cert-status
+./bin/supabase-stack -e prod cert-status
+```
+
+#### `cache-images [force]`
+Exports remote container images to local image cache `cache/images/*.tar` via SSH streaming. Pass `1` to force re-exporting existing tar archives.
+```bash
+./bin/supabase-stack -e dev cache-images
+./bin/supabase-stack -e dev cache-images 1
+```
+
+#### `load-images`
+Loads locally cached container images into the target host Docker daemon via direct SSH streaming.
+```bash
+./bin/supabase-stack -e dev load-images
+```
+
+#### `update-images`
+Pulls latest container images from registry and updates the local image cache.
+```bash
+./bin/supabase-stack -e dev update-images
+```
+
+#### `image-status`
+Displays container image cache file sizes, total volume, and manifest details.
+```bash
+./bin/supabase-stack image-status
+```
+
+---
+
+## 9. Zero Terminal Secret Exposure (Masking)
+
+During stack deployment (`setup`) and cryptographic key operations (`generate-keys`, `add-new-auth-keys`, `rotate-new-api-keys`), all secrets written to the console are automatically intercepted and masked:
 
 ```text
 ===> Configuring target environment variables (.env)
@@ -480,14 +761,14 @@ JWT_KEYS=**************** [MASKED]
 JWT_JWKS=**************** [MASKED]
 ```
 
-The actual generated secrets are securely written to the remote `.env` file via upstream `sed` routines without modifying upstream vendor scripts. To inspect raw keys when explicitly authorized, use `--unmask`:
+The actual generated secrets are securely written to the remote `.env` file via upstream `sed` routines without altering upstream vendor sources. To inspect raw keys when explicitly authorized, use `--unmask`:
 ```bash
-./supabase-stack.sh -e dev generate-keys --unmask
+./bin/supabase-stack -e dev generate-keys --unmask
 ```
 
 ---
 
-## Supabase Studio Access from Windows 11
+## 10. Supabase Studio Access from Windows 11
 
 ### 1. Configure Host Resolution
 Configure the Windows 11 `hosts` file (`C:\Windows\System32\drivers\etc\hosts`) using the dedicated PowerShell script `scripts/Manage-HostsFile.ps1` which automatically creates timestamped backups prior to any modifications and flushes the DNS client cache.
@@ -496,12 +777,12 @@ Run PowerShell as **Administrator**:
 
 **Add / Update domain mapping (with automated pre-modification backup):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Add -IpAddress <DEV_HOST_IP> -HostNames <DEV_DOMAIN>, dev.localhost
 ```
 
 **Cancel / Remove domain mapping (with pre-modification backup):**
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, <DEV_LOCALHOST>
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Remove -HostNames <DEV_DOMAIN>, dev.localhost
 ```
 
 **Restore hosts file from latest backup:**
@@ -511,7 +792,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\Manage-HostsFile.ps1 -Res
 
 *Quick One-Line Fallback:*
 ```powershell
-Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> <DEV_DOMAIN> <DEV_LOCALHOST>"
+Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n<DEV_HOST_IP> <DEV_DOMAIN> dev.localhost"
 ```
 
 Verify connection:
@@ -519,10 +800,10 @@ Verify connection:
 Test-NetConnection -ComputerName <DEV_DOMAIN> -Port 443
 ```
 
-### 2. Install Dev Root CA (Optional - Eliminates Browser Warnings)
+### 2. Install Dev Root CA (Eliminates Browser Warnings)
 Export the Dev Root CA from the dev machine:
 ```bash
-./supabase-stack.sh -e dev export-dev-ca
+./bin/supabase-stack -e dev export-dev-ca
 ```
 
 Install into the Windows 11 Trusted Root Certification Authorities store (PowerShell as Administrator):
@@ -541,15 +822,15 @@ When prompted by the HTTP Basic Auth dialog, enter the credentials retrieved in 
 
 ---
 
-## Studio Credentials Retrieval
+## 11. Studio Credentials Retrieval
 
 Retrieve the target environment's Studio URL, login, and password using the global flag:
 ```bash
-./supabase-stack.sh -e dev --studio-credentials
+./bin/supabase-stack -e dev --studio-credentials
 ```
 Or via the command:
 ```bash
-./supabase-stack.sh -e dev studio-credentials
+./bin/supabase-stack -e dev studio-credentials
 ```
 
 Output:
@@ -566,407 +847,245 @@ Password:       <GENERATED_STUDIO_PASSWORD>
 ================================================================================
 ```
 
-For the stage VPS:
+For the staging VPS:
 ```bash
-./bin/supabase-stack -e stage --studio-credentials
+./bin/supabase-stack -e stage -j --studio-credentials
 ```
 
-For the prod VPS:
+For the production VPS:
 ```bash
-./bin/supabase-stack -e prod --studio-credentials
-```
-
----
-
-## Step-by-Step Manual Server Preparation & Deployment Guide
-
-This section provides complete, reproducible, manual instructions to prepare the operating system, harden security perimeters, configure SSL/TLS certificates, populate environment variables, and launch the Supabase Stack manually on **any** target machine (`dev`, `stage`, or `prod`) without relying on automated runner scripts.
-
-All three environments receive equal priority and follow the exact same architectural standards.
-
----
-
-### Phase 1: Operating System & Container Runtime Setup
-
-Applicable to **Dev**, **Stage**, and **Prod** servers.
-
-#### 1. Update Packages & Install Base Utilities
-**For Debian / Ubuntu systems:**
-```bash
-sudo apt-get update -y && sudo apt-get upgrade -y
-sudo apt-get install -y curl wget git openssl jq tar iptables ufw coreutils
-```
-
-**For RHEL / CentOS / Rocky Linux / Fedora systems:**
-```bash
-sudo dnf update -y
-sudo dnf install -y curl wget git openssl jq tar iptables ufw coreutils
-```
-
-#### 2. Install Docker Engine & Docker Compose Plugin
-```bash
-# Remove outdated packages
-sudo apt-get remove -y docker docker-engine docker.io containerd runc 2>/dev/null || true
-
-# Install official Docker repository and packages
-curl -fsSL https://get.docker.com | sudo sh
-
-# Enable and start Docker daemon
-sudo systemctl enable --now docker
-
-# Add your user to the docker group (avoids needing sudo for docker commands)
-sudo usermod -aG docker "$USER"
-newgrp docker
+./bin/supabase-stack -e prod -j --studio-credentials
 ```
 
 ---
 
-### Phase 2: Security & Perimeter Hardening (Standalone 3-Port Firewall)
+## 12. Multi-Host Preparation, Deployment & Telegram Bot Automation
 
-Enforces the standalone perimeter policy across **Dev**, **Stage**, and **Prod**:
+This section covers complete, reproducible commands to prepare, harden, deploy, and verify Supabase Stack across all three machines (**Dev**, **Stage**, **Prod**) with autonomous Telegram Watchdog monitoring on each host and an interactive multi-host Telegram management bot.
 
-#### 1. Create Dedicated Automation User
-```bash
-# Dev: developer | Stage: stage-user | Prod: deployer
-TARGET_USER="deployer"
+### Architecture & Multi-Host Topology
 
-sudo useradd -m -s /bin/bash "$TARGET_USER"
-sudo usermod -aG docker,sudo "$TARGET_USER" 2>/dev/null || sudo usermod -aG docker,wheel "$TARGET_USER"
-
-# Install authorized public SSH key
-sudo mkdir -p "/home/$TARGET_USER/.ssh"
-echo "ssh-ed25519 AAAAC3NzaC... your_workstation_key" | sudo tee -a "/home/$TARGET_USER/.ssh/authorized_keys"
-sudo chmod 700 "/home/$TARGET_USER/.ssh"
-sudo chmod 600 "/home/$TARGET_USER/.ssh/authorized_keys"
-sudo chown -R "$TARGET_USER:$TARGET_USER" "/home/$TARGET_USER/.ssh"
+```
+                  ┌──────────────────────────────────────────────┐
+                  │          Administrator / Workstation         │
+                  │              (./bin/supabase-stack)          │
+                  └──────────────┬───────────────────────────────┘
+                                 │
+           ┌─────────────────────┼─────────────────────┐
+           │ (Direct SSH)        │ (SSH via Bastion)   │ (SSH via Bastion)
+           ▼                     ▼                     ▼
+┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐
+│       DEV HOST       │ │      STAGE HOST      │ │      PROD HOST       │
+│  (VMware / Linux)    │ │   (Cloud VPS #1)     │ │   (Cloud VPS #2)     │
+├──────────────────────┤ ├──────────────────────┤ ├──────────────────────┤
+│ • Supabase Stack     │ │ • Supabase Stack     │ │ • Supabase Stack     │
+│ • VictoriaMetrics    │ │ • VictoriaMetrics    │ │ • VictoriaMetrics    │
+│ • Watchdog Service   │ │ • Watchdog Service   │ │ • Watchdog Service   │
+│ • Multi-Host TG Bot  │ │                      │ │                      │
+│   (systemd runner)   │ │                      │ │                      │
+└──────────┬───────────┘ └──────────┬───────────┘ └──────────┬───────────┘
+           │                        │                        │
+           │ (Outbound HTTPS POST)  │ (Outbound HTTPS POST)  │ (Outbound HTTPS POST)
+           ▼                        ▼                        ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                   Telegram Bot API (api.telegram.org)                  │
+│                                   │                                    │
+│                                   ▼                                    │
+│             Administrator Device (TELEGRAM_OWNER_ID)                   │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
-#### 2. Migrate SSH Daemon to Hardened Port 22222
-```bash
-# Create drop-in configuration for SSH daemon
-sudo mkdir -p /etc/ssh/sshd_config.d
-sudo tee /etc/ssh/sshd_config.d/99-hardened.conf << 'EOF'
-Port 22222
-PermitRootLogin prohibit-password
-PasswordAuthentication no
-PubkeyAuthentication yes
-MaxAuthTries 5
-ClientAliveInterval 300
-ClientAliveCountMax 2
-EOF
-
-# Validate syntax and restart SSH daemon
-sudo sshd -t && sudo systemctl restart ssh || sudo systemctl restart sshd
-```
-
-#### 3. Configure Standalone 3-Port Firewall Perimeter
-Only three network ports are permitted publicly: SSH (`22222`), HTTP (`80`), and HTTPS (`443`). All others are rejected.
-
-```bash
-# Allow essential ports
-sudo ufw default deny incoming
-sudo ufw default allow outgoing
-sudo ufw allow 22222/tcp comment 'Hardened SSH'
-sudo ufw allow 80/tcp comment 'HTTP (ACME challenge & HTTPS redirect)'
-sudo ufw allow 443/tcp comment 'HTTPS (Nginx Edge Proxy)'
-
-# Enable firewall
-sudo ufw --force enable
-```
-
-#### 4. Critical `DOCKER-USER` Isolation Chain
-> [!IMPORTANT]
-> By default, Docker manipulates `iptables` rules directly, routing incoming traffic to exposed container ports (such as PostgreSQL `5432`, Kong `8000`, Studio `3000`) before UFW or OS firewall rules can inspect them. The `DOCKER-USER` chain must be configured to enforce perimeter isolation:
-
-```bash
-# Ensure DOCKER-USER chain filters incoming external packets
-sudo iptables -I DOCKER-USER -i lo -j ACCEPT
-sudo iptables -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-# Drop direct external connections to internal Docker containers
-sudo iptables -A DOCKER-USER -j RETURN
-```
+1. **Every target machine** (`dev`, `stage`, `prod`) runs an autonomous `supabase-watchdog.service` daemon that directly evaluates local host resources (CPU, RAM, Disk, Docker health, Fail2ban bans) and dispatches real-time alerts with diagnostic top-processes to `TELEGRAM_OWNER_ID`.
+2. **The `dev` machine** (or runner) additionally runs the interactive multi-host `supabase-tg-bot.service` daemon. It periodically polls telemetry across all nodes in the cluster and presents interactive control buttons in Telegram (`/status`, `/containers`, `/restart`, `/reboot`, `/fail2ban`, `/logs`).
 
 ---
 
-### Phase 3: Directory Structure & Vendor Sources Setup
+### Step 1: Configuration (`config/supabase-stack.conf`)
 
-```bash
-# Create project root directory
-sudo mkdir -p /opt/supabase-project
-sudo chown -R "$USER:$USER" /opt/supabase-project
-cd /opt/supabase-project
-
-# Copy or clone supabase-stack assets into /opt/supabase-project
-# NOTE: Upstream files in supabase-master/docker/* are strictly read-only!
-mkdir -p overlays volumes/db/data volumes/storage volumes/nginx/ssl cache/certs cache/images
-```
+Ensure `config/supabase-stack.conf` is populated with credentials and server parameters:
+- `TELEGRAM_BOT_TOKEN`: Token obtained from `@BotFather`.
+- `TELEGRAM_OWNER_ID`: Your numerical Telegram ID obtained from `@userinfobot`.
+- `TELEGRAM_BOT_RUNNER="dev"`: Specifies the host responsible for executing the interactive bot service.
+- `USE_JUMP_HOST="true"` (or pass `--jump` via CLI) if staging and production VPS require proxying through your bastion gateway.
 
 ---
 
-### Phase 4: SSL/TLS Certificate Generation (Dev, Stage, Prod)
+### Step 2: Pre-Flight Mirror & Network Sweep
 
-#### Option A: Dev Environment (Local Machine / VMware) - Self-Signed OpenSSL SAN
-```bash
-TARGET_IP="<DEV_HOST_IP>"
-TARGET_DOMAIN="<DEV_DOMAIN>"
-
-# 1. Generate Dev Root CA
-openssl genrsa -out dev-root-ca.key 4096
-openssl req -x509 -new -nodes -key dev-root-ca.key -sha256 -days 3650 \
-  -subj "/C=US/ST=DevState/L=DevCity/O=SupabaseDev/CN=Supabase Dev Root CA" \
-  -out dev-root-ca.crt
-
-# 2. Generate Server Key & CSR with Subject Alternative Names (SAN)
-openssl genrsa -out server.key 2048
-cat > san.cnf << EOF
-[req]
-distinguished_name = req_distinguished_name
-req_extensions = v3_req
-prompt = no
-[req_distinguished_name]
-CN = ${TARGET_DOMAIN}
-[v3_req]
-keyUsage = keyEncipherment, dataEncipherment
-extendedKeyUsage = serverAuth
-subjectAltName = @alt_names
-[alt_names]
-DNS.1 = ${TARGET_DOMAIN}
-DNS.2 = dev.localhost
-DNS.3 = localhost
-IP.1 = ${TARGET_IP}
-IP.2 = 127.0.0.1
-EOF
-
-openssl req -new -key server.key -out server.csr -config san.cnf
-openssl x509 -req -in server.csr -CA dev-root-ca.crt -CAkey dev-root-ca.key \
-  -CAcreateserial -out server.crt -days 825 -sha256 -extfile san.cnf -extensions v3_req
-
-# Move certificates to Nginx volume
-mv server.crt volumes/nginx/ssl/
-mv server.key volumes/nginx/ssl/
-```
-
-#### Option B: Stage & Prod Environments - Automated Let's Encrypt
-```bash
-TARGET_DOMAIN="<STAGE_DOMAIN_OR_PROD_DOMAIN>"
-ADMIN_EMAIL="admin@<STAGE_DOMAIN_OR_PROD_DOMAIN>"
-
-# 1. Generate Diffie-Hellman parameters (improves forward secrecy)
-openssl dhparam -out volumes/nginx/ssl/dhparam.pem 2048
-
-# 2. Let's Encrypt certificates are acquired automatically by the Nginx-Certbot container
-# upon launching the stack, using HTTP-01 challenge on port 80.
-```
-
----
-
-### Phase 5: Environment Variables & Secret Configuration (`.env`)
-
-Generate cryptographically strong secrets and configure `/opt/supabase-project/docker/.env`:
-
-```bash
-cd /opt/supabase-project/docker
-cp .env.example .env
-
-# Generate secure cryptographic random strings
-POSTGRES_PASS=$(openssl rand -base64 32 | tr -dc 'a-zA-Z0-9' | head -c 32)
-JWT_SECRET=$(openssl rand -base64 32 | tr -dc 'a-zA-Z0-9' | head -c 40)
-DASHBOARD_PASS=$(openssl rand -base64 24 | tr -dc 'a-zA-Z0-9' | head -c 24)
-VAULT_KEY=$(openssl rand -hex 16)
-PG_META_KEY=$(openssl rand -hex 16)
-SECRET_BASE=$(openssl rand -base64 32 | tr -dc 'a-zA-Z0-9' | head -c 64)
-
-# Set passwords and secrets in .env
-sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${POSTGRES_PASS}|" .env
-sed -i "s|^JWT_SECRET=.*|JWT_SECRET=${JWT_SECRET}|" .env
-sed -i "s|^DASHBOARD_PASSWORD=.*|DASHBOARD_PASSWORD=${DASHBOARD_PASS}|" .env
-sed -i "s|^VAULT_ENC_KEY=.*|VAULT_ENC_KEY=${VAULT_KEY}|" .env
-sed -i "s|^PG_META_CRYPTO_KEY=.*|PG_META_CRYPTO_KEY=${PG_META_KEY}|" .env
-sed -i "s|^SECRET_KEY_BASE=.*|SECRET_KEY_BASE=${SECRET_BASE}|" .env
-
-# Configure Non-Superuser Studio & Meta settings
-sed -i "s|^POSTGRES_USER_READ_WRITE=.*|POSTGRES_USER_READ_WRITE=postgres|" .env
-sed -i "s|^PG_META_DB_USER=.*|PG_META_DB_USER=postgres|" .env
-
-# Configure Public Domain & URLs
-DOMAIN="<TARGET_DOMAIN>"
-sed -i "s|^API_EXTERNAL_URL=.*|API_EXTERNAL_URL=https://${DOMAIN}:443|" .env
-sed -i "s|^SUPABASE_PUBLIC_URL=.*|SUPABASE_PUBLIC_URL=https://${DOMAIN}|" .env
-sed -i "s|^SITE_URL=.*|SITE_URL=https://${DOMAIN}|" .env
-
-# Configure SMTP Relay
-sed -i "s|^SMTP_ADMIN_EMAIL=.*|SMTP_ADMIN_EMAIL=admin@${DOMAIN}|" .env
-sed -i "s|^SMTP_HOST=.*|SMTP_HOST=<SMTP_HOST>|" .env
-sed -i "s|^SMTP_PORT=.*|SMTP_PORT=587|" .env
-sed -i "s|^SMTP_USER=.*|SMTP_USER=<SMTP_USER>|" .env
-sed -i "s|^SMTP_PASS=.*|SMTP_PASS=<SMTP_PASS>|" .env
-```
-
----
-
-### Phase 6: Stack Startup & Container Orchestration
-
-Launch the full Supabase Stack with custom Compose overlays:
-
-```bash
-cd /opt/supabase-project/docker
-
-# Run Docker Compose with overlay
-docker compose \
-  -f docker-compose.yml \
-  -f ../overlays/docker-compose.custom.yml \
-  up -d --wait
-
-# Verify container health
-docker compose ps
-```
-
----
-
-### Phase 7: Database Schema Ownership Reassignment
-
-Enforce the **Non-Superuser Model** by migrating schema ownership in PostgreSQL:
-
-```bash
-# Execute object reassignment SQL inside the PostgreSQL container
-docker compose exec -T db psql -U supabase_admin -d postgres << 'EOF'
--- Reassign public schema ownership to 'postgres'
-ALTER SCHEMA public OWNER TO postgres;
-
--- Reassign all tables in public schema
-DO $$
-DECLARE
-    r RECORD;
-BEGIN
-    FOR r IN (SELECT tablename FROM pg_tables WHERE schemaname = 'public') LOOP
-        EXECUTE 'ALTER TABLE public.' || quote_ident(r.tablename) || ' OWNER TO postgres';
-    END LOOP;
-END $$;
-
--- Reassign all views, routines, and sequences
-DO $$
-DECLARE
-    r RECORD;
-BEGIN
-    FOR r IN (SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = 'public') LOOP
-        EXECUTE 'ALTER SEQUENCE public.' || quote_ident(r.sequence_name) || ' OWNER TO postgres';
-    END LOOP;
-END $$;
-EOF
-
-# Verify that supabase_admin owns 0 objects in public schema
-docker compose exec -T db psql -U supabase_admin -d postgres -t -c \
-  "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_owner = 'supabase_admin';"
-# Expected output: 0
-```
-
----
-
-### Phase 8: Monitoring & Watchdog Daemons Setup
-
-```bash
-# Deploy VictoriaMetrics monitoring container
-docker run -d \
-  --name victoriametrics \
-  --restart unless-stopped \
-  -p 127.0.0.1:8428:8428 \
-  -v /opt/supabase-project/volumes/victoriametrics:/victoria-metrics-data \
-  victoriametrics/victoria-metrics:v1.96.0 \
-  -retentionPeriod=1m
-
-# Start autonomous watchdog service
-sudo cp services/supabase-watchdog.py /opt/supabase-project/services/
-sudo tee /etc/systemd/system/supabase-watchdog.service << 'EOF'
-[Unit]
-Description=Supabase Stack Resource & Container Watchdog
-After=docker.service
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/python3 /opt/supabase-project/services/supabase-watchdog.py
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl daemon-reload
-sudo systemctl enable --now supabase-watchdog
-```
-
----
-
-## Automated CLI Deployment & Verification (Dev, Stage, Prod)
-
-The orchestrator `bin/supabase-stack` automates all phases above with a single unified command per environment.
-
-### 1. Pre-Flight Verification
-Verify external mirrors and upstream asset URLs before starting:
+Before making any modifications, verify external mirror reachability and upstream API endpoints:
 ```bash
 ./bin/supabase-stack check-urls
 ```
 
-### 2. Development Environment (`dev`)
+---
+
+### Step 3: Connectivity & Known Hosts Clean
+
+Safely purge stale keys from previous OS installations and confirm SSH authentication to all machines:
+
 ```bash
-# Validate connectivity
+# 1. Dev Machine
+./bin/supabase-stack -e dev clean-known-hosts
 ./bin/supabase-stack -e dev check-connection
 
-# Deploy stack (bootstrap, generate keys, apply overlays, start services)
-./bin/supabase-stack -e dev setup
+# 2. Staging VPS (via Jump Host)
+./bin/supabase-stack -e stage clean-known-hosts -j
+./bin/supabase-stack -e stage check-connection -j
 
-# Run end-to-end integration health checks
-./bin/supabase-stack -e dev verify
-
-# Retrieve Studio credentials & access URL
-./bin/supabase-stack -e dev --studio-credentials
-
-# Export Dev Root CA for Windows 11 browser trust
-./bin/supabase-stack -e dev export-dev-ca
-```
-
-### 3. Staging Environment (`stage`)
-```bash
-# Validate connectivity (with optional Jump Host)
-./bin/supabase-stack -e stage check-connection --jump
-
-# Apply standalone security hardening (SSH migration to port 22222, 3-port firewall)
-./bin/supabase-stack -e stage harden --jump
-
-# Deploy stack (with Jump Host routing & automated Let's Encrypt)
-./bin/supabase-stack -e stage setup --jump
-
-# Run end-to-end integration health checks
-./bin/supabase-stack -e stage verify --jump
-
-# Retrieve Studio credentials
-./bin/supabase-stack -e stage --studio-credentials
-```
-
-### 4. Production Environment (`prod`)
-```bash
-# Validate connectivity (with optional Jump Host)
-./bin/supabase-stack -e prod check-connection --jump
-
-# Apply standalone security hardening (port 22222, 3-port firewall, DOCKER-USER isolation)
-./bin/supabase-stack -e prod harden --jump
-
-# Deploy production stack (with Let's Encrypt SSL, non-superuser Studio, SMTP relay)
-./bin/supabase-stack -e prod setup --jump
-
-# Run end-to-end integration health checks
-./bin/supabase-stack -e prod verify --jump
-
-# Retrieve Studio credentials
-./bin/supabase-stack -e prod --studio-credentials
-
-# Backup Let's Encrypt certificates locally
-./bin/supabase-stack -e prod backup-certs
+# 3. Production VPS (via Jump Host)
+./bin/supabase-stack -e prod clean-known-hosts -j
+./bin/supabase-stack -e prod check-connection -j
 ```
 
 ---
 
-## Security & Non-Superuser Model
+### Step 4: Machine Security Hardening (All Machines)
+
+Harden all three servers to apply uniform security baselines:
+- Applies sysctl kernel tuning (`net.ipv4.ip_forward=1`, `tcp_syncookies=1`, inotify limits).
+- Provisions unprivileged access users and disables root SSH login.
+- Migrates SSH daemon port to custom port `22222`.
+- Sets up the standalone 3-port netfilter/iptables perimeter (HTTP 80, HTTPS 443, SSH 22222) with `DOCKER-USER` isolation.
+- Installs VictoriaMetrics TSDB (`http://127.0.0.1:8428`), node_exporter, and Supabase Prometheus metrics exporter.
+- Deploys and activates the autonomous host Watchdog daemon (`supabase-watchdog.service`).
+
+Execute on all nodes:
+```bash
+# Harden Dev Host
+./bin/supabase-stack -e dev harden
+
+# Harden Staging VPS (via Jump Host)
+./bin/supabase-stack -e stage -j harden
+
+# Harden Production VPS (via Jump Host)
+./bin/supabase-stack -e prod -j harden
+```
+
+*(Note: Alternatively, `--harden` can be passed directly to `setup`).*
+
+---
+
+### Step 5: Testing Autonomous Watchdog Alerts
+
+Send a test security alert from each server to verify outbound routing to the Telegram API:
+```bash
+# Test alert from Dev
+./bin/supabase-stack -e dev tg-bot test
+
+# Test alert from Staging
+./bin/supabase-stack -e stage -j tg-bot test
+
+# Test alert from Production
+./bin/supabase-stack -e prod -j tg-bot test
+```
+*Verify that notifications arrive in your Telegram client from each server with host information, environment tags, and active security profiles.*
+
+---
+
+### Step 6: Deploying Supabase Stack (Dev, Stage, Prod)
+
+Deploy the complete container stack, cryptographic keys, SSL certificates, and database privileges:
+
+#### A. Development Machine (`dev`)
+```bash
+# Deploy stack (bootstrap, generate keys, OpenSSL SAN SSL, start containers)
+./bin/supabase-stack -e dev setup
+
+# Configure domain resolution in client /etc/hosts
+sudo ./bin/supabase-stack -e dev hosts --apply
+
+# Export Dev Root CA for Windows 11 browser trust store
+./bin/supabase-stack -e dev export-dev-ca
+
+# Run end-to-end integration health checks
+./bin/supabase-stack -e dev verify
+
+# Retrieve Studio credentials
+./bin/supabase-stack -e dev --studio-credentials
+```
+
+#### B. Staging Environment (`stage`)
+```bash
+# Deploy stack via Jump Host (automated Let's Encrypt SSL, Compose overlays)
+./bin/supabase-stack -e stage -j setup
+
+# Run end-to-end integration health checks
+./bin/supabase-stack -e stage -j verify
+
+# Retrieve Studio credentials
+./bin/supabase-stack -e stage -j --studio-credentials
+
+# Backup issued Let's Encrypt certificates to local cache
+./bin/supabase-stack -e stage -j backup-certs
+```
+
+#### C. Production Environment (`prod`)
+```bash
+# Deploy production stack via Jump Host (non-superuser model, Let's Encrypt, SMTP)
+./bin/supabase-stack -e prod -j setup
+
+# Run end-to-end integration health checks
+./bin/supabase-stack -e prod -j verify
+
+# Retrieve Studio credentials
+./bin/supabase-stack -e prod -j --studio-credentials
+
+# Backup issued Let's Encrypt certificates to local cache
+./bin/supabase-stack -e prod -j backup-certs
+```
+
+---
+
+### Step 7: Deploying and Launching the Multi-Host Telegram Bot
+
+Deploy the interactive multi-host Telegram bot onto the `dev` machine (or designated runner):
+
+```bash
+# 1. Package, deploy, configure Python venv, and install systemd unit on dev host
+./bin/supabase-stack tg-bot deploy
+
+# 2. Start the interactive bot service
+./bin/supabase-stack tg-bot start
+
+# 3. Verify running service status
+./bin/supabase-stack tg-bot status
+```
+
+#### Interactive Commands in Telegram:
+Open your bot in Telegram and use the following commands:
+- `/start` or `/help`: Displays the interactive command menu and cluster capabilities.
+- `/status`: Displays real-time cluster health across **all three environments** (`DEV`, `STAGE`, `PROD`): CPU load, RAM usage, root disk space, and system uptime.
+- `/containers`: Inspects status and health of all Supabase Docker containers across environments.
+- `/restart`: Presents an inline menu to choose an environment and restart its Supabase Stack.
+- `/reboot`: Safe operating system reboot with confirmation dialog.
+- `/fail2ban`: Displays intrusion defense jail status and active banned attacker IPs.
+- `/logs`: Inspects recent security and authentication event logs.
+
+---
+
+### Step 8: Comprehensive Verification & Security Audit
+
+Validate security hardening, firewall isolation, and running daemons across all cluster hosts:
+
+```bash
+# Audit Dev Machine
+./bin/supabase-stack -e dev security-check
+
+# Audit Staging VPS
+./bin/supabase-stack -e stage -j security-check
+
+# Audit Production VPS
+./bin/supabase-stack -e prod -j security-check
+```
+
+Each check confirms:
+1. Only the 3 authorized ports (HTTP 80, HTTPS 443, and SSH 22222) are listening externally.
+2. Netfilter/iptables default policy drops unauthorized ingress traffic.
+3. VictoriaMetrics, node_exporter, and `supabase-watchdog` are active.
+
+---
+
+## 13. Security & Non-Superuser Model
 
 In accordance with official Supabase security standards:
 1. Supabase Studio and Postgres-Meta connect using the standard `postgres` user role instead of `supabase_admin`:
@@ -981,7 +1100,7 @@ In accordance with official Supabase security standards:
 
 ---
 
-## Custom Email Templates
+## 14. Custom Email Templates
 
 Pre-configured responsive HTML templates are served through an internal Nginx endpoint (`http://nginx:8088/email-templates/`) and bound to GoTrue mailer settings:
 - **Confirmation**: `confirmation.html`
@@ -992,7 +1111,7 @@ Pre-configured responsive HTML templates are served through an internal Nginx en
 
 ---
 
-## S3 Protocol Endpoint
+## 15. S3 Protocol Endpoint (SigV4)
 
 Supabase Storage provides an AWS S3-compatible protocol gateway at `/storage/v1/s3` with SigV4 authentication.
 
@@ -1007,16 +1126,7 @@ aws --endpoint-url https://<DEV_DOMAIN>/storage/v1/s3 s3 ls
 
 ---
 
-## Verification & Testing
-
-Execute the automated test suite covering CLI parsing, secret masking, configuration loading, SSL generation, and SSH connectivity:
-```bash
-./tests/run_all.sh
-```
-
----
-
-## Local Caching & Performance Optimization
+## 16. Local Caching & Performance Optimization
 
 To protect against external rate limits and accelerate development iteration cycles, `supabase-stack` includes local caching systems for SSL certificates and container images. Both cache directories are strictly excluded from version control (`.gitignore`).
 
@@ -1030,47 +1140,56 @@ Let's Encrypt enforces a strict limit of 5 duplicate certificates per week per d
 - **Manual Commands**:
   ```bash
   # Check certificate cache status and expiration
-  ./supabase-stack.sh -e stage cert-status
+  ./bin/supabase-stack -e stage cert-status
 
   # Explicitly backup certificates from target to local cache
-  ./supabase-stack.sh -e stage backup-certs
+  ./bin/supabase-stack -e stage backup-certs -j
 
   # Explicitly restore cached certificates to target host volume
-  ./supabase-stack.sh -e stage restore-certs
+  ./bin/supabase-stack -e stage restore-certs -j
 
   # Bypass cache and force fresh certificate issuance
-  ./supabase-stack.sh -e stage setup --force-renewal
+  ./bin/supabase-stack -e stage setup --force-renewal -j
   ```
 
 ### 2. Container Image Caching (Dev)
-Downloading the full 14-container stack (~3.5 GB) from public registries on every clean-state test cycle consumes substantial time and bandwidth.
+Downloading the full container stack (~3.5 GB) from public registries on every clean-state test cycle consumes substantial time and bandwidth.
 
 `supabase-stack` streams container images directly over SSH between Docker and the local `cache/images/` directory:
 
-- **Fast Dev Deployment**: When running `setup` on `dev`, images found in `cache/images/` are loaded via direct SSH streaming into the Docker daemon. Transferring over local virtual networks takes seconds rather than minutes.
+- **Fast Dev Deployment**: When running `setup` on `dev`, images found in `cache/images/` are loaded via direct SSH streaming into the Docker daemon.
 - **On-Demand Update**: Update images in the cache whenever new versions are needed:
   ```bash
   # Check image cache status and manifest
-  ./supabase-stack.sh -e dev image-status
+  ./bin/supabase-stack -e dev image-status
 
   # Save/export stack images from dev machine to local cache
-  ./supabase-stack.sh -e dev cache-images
+  ./bin/supabase-stack -e dev cache-images
 
   # Load cached images onto dev machine
-  ./supabase-stack.sh -e dev load-images
+  ./bin/supabase-stack -e dev load-images
 
   # Pull latest images from registries and update local cache
-  ./supabase-stack.sh -e dev update-images
+  ./bin/supabase-stack -e dev update-images
 
   # Deploy to dev while updating images in cache
-  ./supabase-stack.sh -e dev setup --update-images
+  ./bin/supabase-stack -e dev setup --update-images
 
   # Deploy to dev while skipping local cache
-  ./supabase-stack.sh -e dev setup --skip-image-cache
+  ./bin/supabase-stack -e dev setup --skip-image-cache
   ```
 
 ---
 
-## Translations
+## 17. Verification & Testing
+
+Execute the automated test suite covering CLI parsing, secret masking, configuration loading, SSL generation, Docker Compose dispatching, and SSH connectivity:
+```bash
+./tests/run_all.sh
+```
+
+---
+
+## 18. Translations
 
 - Russian documentation: [README_RU.md](README_RU.md)
