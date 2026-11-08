@@ -314,13 +314,13 @@ start_target_stack() {
             log_info "Loading container images from local cache to accelerate deployment..."
             load_image_cache || true
         else
-            remote_exec "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
+            remote_exec_live "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
         fi
     else
-        remote_exec "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
+        remote_exec_live "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
     fi
 
-    remote_exec "cd '${INSTALL_DIR}' && docker compose up -d --wait --wait-timeout 300" "${DEFAULT_START_TIMEOUT_SEC:-600}"
+    remote_exec_live "cd '${INSTALL_DIR}' && docker compose up -d --wait --wait-timeout 300" "${DEFAULT_START_TIMEOUT_SEC:-600}"
 
     if [[ "$REMOVE_SUPERUSER" == "true" ]]; then
         enforce_remove_superuser

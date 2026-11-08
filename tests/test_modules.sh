@@ -243,6 +243,10 @@ echo -n "Test 10: deploy.sh & verify.sh orchestration workflow mock... "
         echo "DEPLOY_OK"
         return 0
     }
+    remote_exec_live() {
+        echo "DEPLOY_OK"
+        return 0
+    }
     remote_sudo() {
         return 0
     }

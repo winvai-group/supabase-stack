@@ -200,7 +200,7 @@ update_image_cache() {
 
     # Pull fresh images on target host
     log_info "Executing 'docker compose pull' on ${TARGET_HOST}..."
-    if ! remote_exec "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"; then
+    if ! remote_exec_live "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"; then
         log_error "Failed to pull latest container images on ${TARGET_HOST}."
         return 1
     fi

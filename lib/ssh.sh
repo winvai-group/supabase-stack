@@ -212,6 +212,31 @@ remote_exec() {
     return "$exit_code"
 }
 
+# Execute remote command with real-time stdout/stderr streaming (for long operations like pull/up)
+remote_exec_live() {
+    local cmd="$1"
+    local timeout_secs="${2:-${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}}"
+
+    local helper_path=""
+    if _needs_askpass; then
+        helper_path=$(_build_askpass_helper)
+    fi
+
+    local -a ssh_opts
+    read -r -a ssh_opts <<< "$(_build_ssh_opts)"
+
+    local exit_code=0
+    if [[ -n "$helper_path" ]]; then
+        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+            timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    else
+        timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    fi
+
+    _cleanup_askpass_helper "$helper_path"
+    return "$exit_code"
+}
+
 # Copy files to remote host via SCP with automatic known_hosts auto-remediation
 remote_copy() {
     local src="$1"
