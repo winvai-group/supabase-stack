@@ -65,8 +65,14 @@ else
     echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-supabase-stack.conf
 fi
 
-# 2. Install iptables-persistent non-interactively if missing
-if ! command -v netfilter-persistent >/dev/null 2>&1; then
+# 2. Disable conflicting firewall managers (e.g. UFW) to prevent rule flushing on boot
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl disable --now ufw >/dev/null 2>&1 || true
+    systemctl mask ufw >/dev/null 2>&1 || true
+fi
+
+# 2.1 Install iptables-persistent & netfilter-persistent non-interactively if missing
+if [ ! -f /usr/share/netfilter-persistent/plugins.d/15-ip4tables ] || ! command -v netfilter-persistent >/dev/null 2>&1; then
     if command -v apt-get >/dev/null 2>&1; then
         if command -v debconf-set-selections >/dev/null 2>&1; then
             echo iptables-persistent iptables-persistent/autosave_v4 boolean false | debconf-set-selections || true

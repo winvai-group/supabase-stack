@@ -87,6 +87,13 @@ else
     echo 'precedence ::ffff:0:0/96 100' > /etc/gai.conf
 fi
 sysctl -w net.ipv6.conf.all.disable_ipv6=1 -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
+if [ -f /etc/sysctl.d/99-supabase-stack.conf ]; then
+    grep -q 'net.ipv6.conf.all.disable_ipv6' /etc/sysctl.d/99-supabase-stack.conf || cat << 'EOF_SYSCTL' >> /etc/sysctl.d/99-supabase-stack.conf
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.ipv6.conf.lo.disable_ipv6 = 1
+EOF_SYSCTL
+fi
 
 # Ensure reliable DNS resolution by disabling default DNS routing on interfaces lacking a default gateway
 if command -v resolvectl >/dev/null 2>&1; then

@@ -42,6 +42,9 @@ set -Eeuo pipefail
 cat << 'EOF' > /etc/sysctl.d/99-supabase-stack.conf
 # Supabase Stack Hardened Baseline
 net.ipv4.ip_forward = 1
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.ipv6.conf.lo.disable_ipv6 = 1
 net.ipv4.conf.all.rp_filter = 2
 net.ipv4.conf.default.rp_filter = 2
 fs.file-max = 2097152
@@ -67,7 +70,7 @@ if command -v apt-get >/dev/null 2>&1; then
     apt-get update -qq >/dev/null 2>&1 || true
     apt-get install -y -qq \
         curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release \
-        fail2ban iptables netfilter-persistent python3 python3-pip unattended-upgrades \
+        fail2ban iptables iptables-persistent netfilter-persistent python3 python3-pip unattended-upgrades \
         >/dev/null 2>&1 || true
 elif command -v dnf >/dev/null 2>&1; then
     dnf install -y -q curl git openssl jq ca-certificates fail2ban iptables iptables-services python3 python3-pip >/dev/null 2>&1 || true
