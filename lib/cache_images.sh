@@ -67,7 +67,67 @@ get_stack_images() {
         return 1
     fi
 
-    echo "$images"
+    echo "$images" | tr ' ' '\n' | grep -v '^$' | sort -u
+}
+
+# Ensure all required stack images are present on target host (sequential, resilient pulls with retries)
+ensure_stack_images_ready() {
+    local force_pull="${1:-0}"
+    log_step "Verifying container images on ${TARGET_HOST}"
+
+    local images
+    if ! images=$(get_stack_images); then
+        log_error "Could not retrieve stack images list."
+        return 1
+    fi
+
+    local total=0
+    for img in $images; do
+        [ -n "$img" ] && total=$((total + 1))
+    done
+
+    local current=0
+    local pulled=0
+    local present=0
+    local max_retries="${IMAGE_PULL_RETRIES:-${DEFAULT_IMAGE_PULL_RETRIES:-5}}"
+    local pull_timeout="${IMAGE_PULL_TIMEOUT_SEC:-${DEFAULT_IMAGE_PULL_TIMEOUT_SEC:-1800}}"
+
+    for img in $images; do
+        [ -z "$img" ] && continue
+        current=$((current + 1))
+
+        # Check if already present on target host
+        if [[ "$force_pull" != "1" ]]; then
+            if remote_exec "docker image inspect '${img}' >/dev/null 2>&1" "${DEFAULT_COMMAND_TIMEOUT_SEC:-20}"; then
+                log_info "[${current}/${total}] Image already present: ${img}"
+                present=$((present + 1))
+                continue
+            fi
+        fi
+
+        log_step "[${current}/${total}] Pulling missing image: ${img}"
+        local success=0
+        for attempt in $(seq 1 "$max_retries"); do
+            log_info "Downloading ${img} (attempt ${attempt}/${max_retries}, timeout: ${pull_timeout}s)..."
+            if remote_exec_live "docker pull '${img}'" "$pull_timeout"; then
+                success=1
+                pulled=$((pulled + 1))
+                break
+            fi
+            log_warn "Failed to pull ${img} on attempt ${attempt}/${max_retries}."
+            if [[ "$attempt" -lt "$max_retries" ]]; then
+                log_info "Retrying in 5 seconds..."
+                sleep 5
+            fi
+        done
+
+        if [[ "$success" -ne 1 ]]; then
+            die "Failed to download image ${img} after ${max_retries} attempts on ${TARGET_HOST}. Check internet connection / Docker Hub availability."
+        fi
+    done
+
+    log_success "All ${total} container images verified and ready on ${TARGET_HOST} (${present} present, ${pulled} pulled)."
+    return 0
 }
 
 # Save stack images from target host to local cache directory via streaming SSH
@@ -198,12 +258,8 @@ load_image_cache() {
 update_image_cache() {
     log_step "Updating container images from registries and refreshing cache for ${TARGET_HOST}"
 
-    # Pull fresh images on target host
-    log_info "Executing 'docker compose pull' on ${TARGET_HOST}..."
-    if ! remote_exec_live "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"; then
-        log_error "Failed to pull latest container images on ${TARGET_HOST}."
-        return 1
-    fi
+    # Pull fresh images on target host using resilient sequential puller
+    ensure_stack_images_ready 1
 
     # Export updated images to local cache with force flag
     save_image_cache 1

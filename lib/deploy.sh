@@ -178,6 +178,21 @@ if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
     rm -rf \"\$tmp_aws\"
 fi
 
+# Configure Docker daemon defaults (concurrency throttling & log rotation)
+if [ ! -f /etc/docker/daemon.json ]; then
+    install -m "\$DIR_MODE" -d /etc/docker
+    cat << 'EOF_DOCKER' > /etc/docker/daemon.json
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "50m",
+    "max-file": "3"
+  },
+  "max-concurrent-downloads": 2
+}
+EOF_DOCKER
+fi
+
 # Start docker and configure group
 systemctl enable --now docker
 usermod -aG docker '${TARGET_USER}' || true
@@ -304,20 +319,26 @@ fi
 start_target_stack() {
     log_step "Preparing container images and starting Supabase Stack on ${TARGET_HOST}"
 
-    # Container image cache handling for dev machine
-    if [[ "${UPDATE_IMAGES:-0}" == "1" ]]; then
-        update_image_cache
-    elif [[ "${TARGET_ENV}" == "dev" && "${SKIP_IMAGE_CACHE:-0}" != "1" ]]; then
+    # Load local image cache archives for dev environment if available
+    if [[ "${TARGET_ENV}" == "dev" && "${SKIP_IMAGE_CACHE:-0}" != "1" && "${UPDATE_IMAGES:-0}" != "1" ]]; then
         local img_cache_dir
         img_cache_dir="$(get_image_cache_dir)"
         if find "$img_cache_dir" -maxdepth 1 -name "*.tar" -size +0c 2>/dev/null | grep -q .; then
             log_info "Loading container images from local cache to accelerate deployment..."
             load_image_cache || true
-        else
-            remote_exec_live "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
         fi
-    else
-        remote_exec_live "cd '${INSTALL_DIR}' && docker compose pull" "${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
+    fi
+
+    # Ensure all required stack images are present locally (sequential, resilient pulls with retries)
+    local force_pull=0
+    if [[ "${UPDATE_IMAGES:-0}" == "1" ]]; then
+        force_pull=1
+    fi
+    ensure_stack_images_ready "$force_pull"
+
+    # Persist any newly pulled images on dev to local image cache for subsequent instant boots
+    if [[ "${TARGET_ENV}" == "dev" && "${SKIP_IMAGE_CACHE:-0}" != "1" ]]; then
+        save_image_cache 0 || true
     fi
 
     remote_exec_live "cd '${INSTALL_DIR}' && docker compose up -d --wait --wait-timeout 300" "${DEFAULT_START_TIMEOUT_SEC:-600}"

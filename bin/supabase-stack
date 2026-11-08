@@ -346,7 +346,7 @@ case "$COMMAND" in
         upstream_run printenv "$@"
         ;;
     pull)
-        upstream_run pull "$@"
+        ensure_stack_images_ready 1
         ;;
     compose-config)
         upstream_run compose-config "$@"
