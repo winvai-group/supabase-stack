@@ -253,6 +253,11 @@ echo -n "Test 10: deploy.sh & verify.sh orchestration workflow mock... "
     remote_copy() {
         return 0
     }
+    remote_stream_in() {
+        cat > /dev/null
+        return 0
+    }
+    export SKIP_IMAGE_CACHE=1
     v_dir=$(resolve_local_vendor_dir)
     if [[ -d "$v_dir" ]]; then
         prepare_target_host 1 0 >/dev/null 2>&1

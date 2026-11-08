@@ -17,3 +17,15 @@ services:
     depends_on:
       nginx:
         condition: service_started
+
+  realtime:
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sSfL --head -o /dev/null -H \"Authorization: Bearer ${ANON_KEY}\" http://localhost:4000/api/tenants/realtime-dev/health"
+        ]
+      timeout: 5s
+      interval: 10s
+      retries: 10
+      start_period: 90s

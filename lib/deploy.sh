@@ -193,8 +193,8 @@ chmod 666 /var/run/docker.sock 2>/dev/null || true
 sync_project_files() {
     log_step "Synchronizing vendor files to ${TARGET_HOST}:${INSTALL_DIR}"
 
-    # Ensure install dir exists and owned by TARGET_USER
-    remote_sudo "mkdir -p '${INSTALL_DIR}' && chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    # Ensure install dir exists and owned by TARGET_USER (excluding database data dir)
+    remote_sudo "mkdir -p '${INSTALL_DIR}' && if [ -d '${INSTALL_DIR}/volumes/db/data' ]; then find '${INSTALL_DIR}' -path '${INSTALL_DIR}/volumes/db/data' -prune -o -exec chown ${TARGET_USER}:${TARGET_USER} {} +; chown -R 100:101 '${INSTALL_DIR}/volumes/db/data'; else chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'; fi" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
 
     # Transfer upstream files from local copy
     log_info "Transferring upstream Supabase docker files..."
