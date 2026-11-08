@@ -56,6 +56,7 @@ readonly DEFAULT_IMAGE_STREAM_TIMEOUT_SEC=600
 readonly DEFAULT_PULL_TIMEOUT_SEC=1800
 readonly DEFAULT_IMAGE_PULL_TIMEOUT_SEC=1800
 readonly DEFAULT_IMAGE_PULL_RETRIES=5
+readonly DEFAULT_DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
 
 # File & Directory Permission Modes
 readonly DIR_MODE_STD="0755"

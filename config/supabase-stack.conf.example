@@ -35,6 +35,11 @@ STACK_REMOVE_SUPERUSER="true"
 # Values: "true" | "false"
 STACK_ENABLE_CUSTOM_EMAIL="true"
 
+# Docker Hub registry mirror for fast, throttle-free image downloads
+# Recommended for environments with ISP/DPI throttling or bandwidth restrictions
+# Default: "https://dockerhub.timeweb.cloud" (leave empty to use official docker.io)
+DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
+
 # ------------------------------------------------------------------------------
 # 2. Server Security & Hardening Configuration
 # ------------------------------------------------------------------------------

@@ -69,6 +69,7 @@ prepare_target_host() {
     local url_rpm_repo="${URL_DOCKER_RPM_REPO:-https://download.docker.com/linux/centos/docker-ce.repo}"
     local url_aws_cli="${URL_AWS_CLI_V2:-https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip}"
     local dir_mode_std="${DIR_MODE_STD:-0755}"
+    local docker_mirror="${TARGET_DOCKER_REGISTRY_MIRROR:-${DEFAULT_DOCKER_REGISTRY_MIRROR:-https://dockerhub.timeweb.cloud}}"
 
     local prep_script="
 set -Eeuo pipefail
@@ -77,6 +78,7 @@ URL_APT_REPO='${url_apt_repo}'
 URL_RPM_REPO='${url_rpm_repo}'
 URL_AWS_CLI='${url_aws_cli}'
 DIR_MODE='${dir_mode_std}'
+DOCKER_MIRROR='${docker_mirror}'
 
 # Prioritize IPv4 to avoid broken IPv6 routes during image pulls
 if [ -f /etc/gai.conf ]; then
@@ -178,10 +180,25 @@ if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
     rm -rf \"\$tmp_aws\"
 fi
 
-# Configure Docker daemon defaults (concurrency throttling & log rotation)
+# Configure Docker daemon defaults (registry mirror, concurrency throttling & log rotation)
+install -m "\$DIR_MODE" -d /etc/docker
 if [ ! -f /etc/docker/daemon.json ]; then
-    install -m "\$DIR_MODE" -d /etc/docker
-    cat << 'EOF_DOCKER' > /etc/docker/daemon.json
+    if [ -n "\$DOCKER_MIRROR" ]; then
+        cat << EOF_DOCKER > /etc/docker/daemon.json
+{
+  "registry-mirrors": [
+    "\$DOCKER_MIRROR"
+  ],
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "50m",
+    "max-file": "3"
+  },
+  "max-concurrent-downloads": 2
+}
+EOF_DOCKER
+    else
+        cat << 'EOF_DOCKER' > /etc/docker/daemon.json
 {
   "log-driver": "json-file",
   "log-opts": {
@@ -191,6 +208,11 @@ if [ ! -f /etc/docker/daemon.json ]; then
   "max-concurrent-downloads": 2
 }
 EOF_DOCKER
+    fi
+elif [ -n "\$DOCKER_MIRROR" ] && ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
+    if command -v jq >/dev/null 2>&1; then
+        jq --arg m "\$DOCKER_MIRROR" '. + {"registry-mirrors": [\$m]}' /etc/docker/daemon.json > /etc/docker/daemon.json.tmp && mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
+    fi
 fi
 
 # Start docker and configure group
