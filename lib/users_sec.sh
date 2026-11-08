@@ -150,7 +150,10 @@ else
     echo \"WARNING: No valid SSH public keys found to install for '\$TARGET_U'!\" >&2
 fi
 "
-    remote_sudo "$setup_user_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    if ! remote_sudo "$setup_user_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"; then
+        die "Failed to configure access user '${access_user}' on ${TARGET_HOST}. SSH command failed or timed out."
+    fi
     log_success "Access user '${access_user}' configured with sudo and SSH keys on ${TARGET_HOST}."
+    TARGET_ACCESS_USER="${access_user}"
     echo "$access_user"
 }

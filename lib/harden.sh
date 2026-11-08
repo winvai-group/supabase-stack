@@ -76,6 +76,19 @@ APT::Periodic::Update-Package-Lists \"1\";
 APT::Periodic::Unattended-Upgrade \"1\";
 APT::Periodic::AutocleanInterval \"7\";
 EOF
+
+# 4. SSH performance & anti-delay baseline (disable reverse DNS to avoid banner timeouts)
+mkdir -p /etc/ssh/sshd_config.d
+if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/\*\.conf' /etc/ssh/sshd_config 2>/dev/null; then
+    sed -i '1s|^|Include /etc/ssh/sshd_config.d/*.conf\n|' /etc/ssh/sshd_config
+fi
+cat << 'EOF_DNS' > /etc/ssh/sshd_config.d/00-supabase-dns.conf
+UseDNS no
+MaxStartups 100:30:200
+EOF_DNS
+chmod 0644 /etc/ssh/sshd_config.d/00-supabase-dns.conf
+systemctl reload ssh.service 2>/dev/null || systemctl reload ssh 2>/dev/null || true
+sleep 2
 "
     remote_sudo "$baseline_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
     log_success "System security baseline and kernel tuning applied on ${TARGET_HOST}."
@@ -183,8 +196,8 @@ harden_target_host() {
     prepare_system_security_baseline
 
     # Phase 3: Access User Management & 2-Users Invariant
-    local access_user
-    access_user="$(configure_target_access_user | tail -n1)"
+    configure_target_access_user
+    local access_user="${TARGET_ACCESS_USER:-$TARGET_USER}"
     if [[ -z "$access_user" ]]; then
         access_user="$TARGET_USER"
     fi

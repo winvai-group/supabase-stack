@@ -193,7 +193,7 @@ remote_exec() {
         fi
     # Transient connection drop / banner timeout detection & fast retry
     elif [[ $exit_code -eq 255 ]]; then
-        sleep 1
+        sleep 2
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
@@ -250,7 +250,7 @@ remote_copy() {
         fi
     # Transient connection drop / banner timeout detection & fast retry
     elif [[ $exit_code -eq 255 ]]; then
-        sleep 1
+        sleep 2
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
@@ -303,7 +303,7 @@ remote_fetch() {
         fi
     # Transient connection drop / banner timeout detection & fast retry
     elif [[ $exit_code -eq 255 ]]; then
-        sleep 1
+        sleep 2
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
