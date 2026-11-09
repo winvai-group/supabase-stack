@@ -22,3 +22,9 @@ description: "Strict prohibition of hardcoded operational parameters (IPs, domai
 
 3. **Pre-Commit Literal Audit**:
    Before committing any change, systematically audit all modified files using [`.agents/scripts/audit-secrets.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents/scripts/audit-secrets.sh) to ensure zero hardcoded operational literals exist outside of `config/supabase-stack.conf.example` and documentation examples.
+
+4. **Audit Tooling and Signature Separation Invariant**:
+   - Audit scripts, linters, and pre-commit checks (such as `audit-secrets.sh`) MUST NEVER embed concrete operational literals, server IP addresses, passwords, or tokens in regular expression arrays or scan rules.
+   - Scanning rules must use generic entropy and pattern heuristics (e.g. JWT format, Bot API token formats, private key headers).
+   - Project-specific sensitive signatures must reside exclusively in unversioned, git-ignored configuration files (`config/.secret_signatures`).
+   - Audit scripts MUST NEVER exclude themselves from security scanning.

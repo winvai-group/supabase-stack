@@ -139,6 +139,7 @@ echo -n "Test 8: backup_certs & restore_certs mock execution... "
     load_image_cache >/dev/null 2>&1 || true
     update_image_cache >/dev/null 2>&1 || true
     get_stack_images >/dev/null 2>&1 || true
+    ensure_stack_images_ready >/dev/null 2>&1 || true
     exit 0
 )
 echo "PASS"

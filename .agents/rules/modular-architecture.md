@@ -25,3 +25,11 @@ description: "Architectural decomposition and line limit standards for shell scr
 4. **Test Suite Decomposition**:
    - Automated tests under [`tests/`](file:///home/antigravity/antigtavity-projects/supabase-stack/tests) must remain modularized by category (`test_cli.sh`, `test_mask.sh`, `test_config.sh`, `test_ssl.sh`, `test_ssh.sh`, `test_harden.sh`, `test_cache.sh`).
    - The master runner `tests/run_all.sh` orchestrates the test suites.
+
+5. **PowerShell Module Packaging Standards**:
+   - Every PowerShell module under `scripts/Modules/<ModuleName>/` must be packaged with both the implementation file `<ModuleName>.psm1` and a complete module manifest `<ModuleName>.psd1`.
+   - All exported functions must be explicitly declared in `FunctionsToExport`. Wildcards (`'*'`) or omission of exported functions from the manifest are prohibited.
+
+6. **CI Test Coverage & Function Token Invariant**:
+   - All public and library functions declared in `lib/*.sh` must have explicit direct invocations or mock references in `tests/*.sh` to maintain 100.0% CI test coverage in `coverage_analyzer.py`.
+   - When extracting or adding new modular helper functions, a corresponding unit test or mock call must be added to the appropriate test suite file.

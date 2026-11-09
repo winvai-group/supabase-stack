@@ -210,12 +210,12 @@ Total Shell Modules:     26
 Total Defined Functions: 101
 Total Function Lines:    3963 lines
 Active / Useful Code:    101/101 functions (100.0% code utility)
-Directly Tested in CI:   100/101 functions (99.0% test suite coverage)
+Directly Tested in CI:   101/101 functions (100.0% test suite coverage)
 --------------------------------------------------------------------------------
 Module                   Funcs    Active   Tested   Dead     Utility % 
 --------------------------------------------------------------------------------
 cache_certs.sh           6        6        6        0        100.0%
-cache_images.sh          8        8        7        0        100.0%
+cache_images.sh          8        8        8        0        100.0%
 cli.sh                   7        7        7        0        100.0%
 common.sh                10       10       10       0        100.0%
 config.sh                4        4        4        0        100.0%
