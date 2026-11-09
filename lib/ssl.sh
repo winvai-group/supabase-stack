@@ -108,6 +108,18 @@ deploy_ssl_to_target() {
         remote_copy "${local_tmp}/chain.pem"     "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/chain.pem"
         remote_copy "${local_tmp}/dhparam.pem"   "${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/dhparam.pem"
 
+        # Synchronize certificates into docker volume supabase_nginx_letsencrypt for jonasal/nginx-certbot
+        local sync_vol_script="
+docker volume create supabase_nginx_letsencrypt >/dev/null 2>&1 || true
+vol_path=\$(docker volume inspect supabase_nginx_letsencrypt --format '{{.Mountpoint}}' 2>/dev/null || true)
+if [ -n \"\$vol_path\" ]; then
+    mkdir -p \"\$vol_path/live/${domain}\" \"\$vol_path/dhparams\"
+    cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/'* \"\$vol_path/live/${domain}/\" 2>/dev/null || true
+    cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/'* \"\$vol_path/dhparams/\" 2>/dev/null || true
+fi
+"
+        remote_sudo "$sync_vol_script" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
+
         # Save local copy of Root CA for easy Windows 11 installation
         cp -f "${local_tmp}/local-ca.crt" "$(dirname "${BASH_SOURCE[0]}")/../config/dev-root-ca.crt" 2>/dev/null || true
 
