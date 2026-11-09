@@ -3,7 +3,7 @@ name: telegram-security-auditor
 description: >-
   Read-only security and reliability auditor for Telegram Bots and Mini Apps. Scans codebases for leaked @BotFather tokens, missing X-Telegram-Bot-Api-Secret-Token validation, HTML/MarkdownV2 injection, callback_data overflow, and unhandled 429 flood waits. Delegate to this agent before deploying a Telegram bot.
 model: pro
-mainAgent: true
+mainAgent: false
 subagent: true
 commandExecutionPolicy: sandbox
 tools:

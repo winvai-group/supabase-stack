@@ -36,8 +36,8 @@ function New-HostsBackup {
         $null = New-Item -LiteralPath $DestinationDirectory -ItemType Directory -Force
     }
 
-    $timestamp = (Get-Date).ToString('yyyyMMdd_HHmmss')
-    $backupFileName = "hosts.$timestamp.bak"
+    $timestamp = (Get-Date).ToString('yyyyMMdd_HHmmss_fff')
+    $backupFileName = "hosts.bak.$timestamp"
     $timestampedBackup = [System.IO.Path]::Combine($DestinationDirectory, $backupFileName)
     $standardBackup = [System.IO.Path]::Combine($DestinationDirectory, 'hosts.bak')
 
@@ -51,6 +51,19 @@ function New-HostsBackup {
     return $timestampedBackup
 }
 
+function Backup-HostsFile {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)]
+        [string]$SourcePath,
+
+        [Parameter(Mandatory)]
+        [string]$DestinationDirectory
+    )
+
+    New-HostsBackup -SourcePath $SourcePath -DestinationDirectory $DestinationDirectory
+}
+
 function Find-LatestHostsBackup {
     [CmdletBinding()]
     param(
@@ -62,8 +75,8 @@ function Find-LatestHostsBackup {
         return $null
     }
 
-    $backups = Get-ChildItem -LiteralPath $SearchDirectory -Filter 'hosts.*.bak' -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^hosts\.\d{8}_\d{6}\.bak$' } |
+    $backups = Get-ChildItem -LiteralPath $SearchDirectory -Filter 'hosts.bak.*' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^hosts\.bak\.\d{8}_\d{6}_\d{3}$' } |
         Sort-Object -Property LastWriteTime -Descending
 
     if ($backups -and $backups.Count -gt 0) {
@@ -284,7 +297,18 @@ function Restore-HostsBackup {
     if ([string]::IsNullOrWhiteSpace($resolvedBackup)) {
         $resolvedBackup = Find-LatestHostsBackup -SearchDirectory $BackupDir
         if ([string]::IsNullOrWhiteSpace($resolvedBackup)) {
-            throw "No valid hosts backup (*.bak) found in directory '$BackupDir'."
+            throw "No valid hosts backup (hosts.bak.YYYYMMDD_HHMMSS_mmm) found in directory '$BackupDir'."
+        }
+    } else {
+        if (-not (Test-Path -LiteralPath $resolvedBackup -PathType Leaf)) {
+            $candidate = [System.IO.Path]::Combine($BackupDir, $resolvedBackup)
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $resolvedBackup = $candidate
+            }
+        }
+        $backupName = Split-Path -Leaf $resolvedBackup
+        if ($backupName -notmatch '^hosts\.bak\.\d{8}_\d{6}_\d{3}$' -and $backupName -ne 'hosts.bak') {
+            Write-Verbose -Message "Restoring from custom backup file: $backupName"
         }
     }
 
@@ -293,8 +317,8 @@ function Restore-HostsBackup {
     }
 
     if (Test-Path -LiteralPath $Path -PathType Leaf) {
-        $timestamp = (Get-Date).ToString('yyyyMMdd_HHmmss')
-        $preRestoreBackup = [System.IO.Path]::Combine($BackupDir, "hosts.pre_restore_$timestamp.bak")
+        $timestamp = (Get-Date).ToString('yyyyMMdd_HHmmss_fff')
+        $preRestoreBackup = [System.IO.Path]::Combine($BackupDir, "hosts.bak.pre_restore_$timestamp")
         Copy-Item -LiteralPath $Path -Destination $preRestoreBackup -Force
         Write-Verbose -Message "Safety snapshot of current hosts saved to '$preRestoreBackup'."
     }
@@ -309,6 +333,7 @@ function Restore-HostsBackup {
 Export-ModuleMember -Function @(
     'Assert-Administrator',
     'New-HostsBackup',
+    'Backup-HostsFile',
     'Find-LatestHostsBackup',
     'Invoke-DnsCacheFlush',
     'Add-HostsEntry',

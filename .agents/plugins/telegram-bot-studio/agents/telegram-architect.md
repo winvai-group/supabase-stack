@@ -3,7 +3,7 @@ name: telegram-architect
 description: >-
   Principal Telegram Bot & Mini App Architect. Designs production bot topologies, webhook infrastructures, stateful inline menus, and Telegram Stars payment flows grounded in the official Telegram Bot API. Delegate to this agent when architecting or implementing Telegram bots.
 model: pro
-mainAgent: true
+mainAgent: false
 subagent: true
 commandExecutionPolicy: sandbox
 skills:

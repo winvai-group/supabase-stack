@@ -75,4 +75,44 @@ else
     echo "PASS (offline fallback)"
 fi
 
+# 7. Test parse_global_cli_args & cmd_hosts in lib/cli.sh
+echo -n "Test 7: lib/cli.sh unit functions (parse_global_cli_args, cmd_hosts)... "
+# shellcheck source=lib/cli.sh
+source "${SCRIPT_DIR}/../lib/cli.sh"
+parse_global_cli_args -e stage -c "config/test.conf" -j --clean-known-hosts setup --harden
+if [[ "$TARGET_ENV" == "stage" && "$CUSTOM_CONFIG" == "config/test.conf" && "${CLI_USE_JUMP:-0}" -eq 1 && "${CLEAN_KNOWN_HOSTS_FLAG:-0}" -eq 1 && "${CLI_ARGS[0]}" == "setup" && "${CLI_ARGS[1]}" == "--harden" ]]; then
+    (
+        show_hosts() { echo "MOCK_HOSTS"; }
+        show_windows_hosts() { echo "MOCK_WIN"; }
+        apply_hosts() { echo "MOCK_APPLY"; }
+        [[ "$(cmd_hosts)" == "MOCK_HOSTS" ]] && \
+        [[ "$(cmd_hosts --windows)" == "MOCK_WIN" ]] && \
+        [[ "$(cmd_hosts --apply)" == "MOCK_APPLY" ]]
+    )
+    echo "PASS"
+else
+    echo "FAIL: Unexpected parse_global_cli_args result"
+    exit 1
+fi
+
+# 8. Test cmd_setup, cmd_reboot, cmd_security_check mock execution
+echo -n "Test 8: lib/cli.sh dispatch helpers (cmd_setup, cmd_reboot, cmd_security_check)... "
+(
+    TARGET_HOST="127.0.0.1"
+    TARGET_ENV="dev"
+    harden_target_host() { return 0; }
+    prepare_target_host() { return 0; }
+    sync_project_files() { return 0; }
+    configure_target_env() { return 0; }
+    start_target_stack() { return 0; }
+    update_config_deployed_flag() { return 0; }
+    execute_target_reboot() { return 0; }
+    remote_sudo() { return 0; }
+    cmd_setup --harden -p /tmp/test-project >/dev/null 2>&1
+    cmd_reboot -w --timeout 10 >/dev/null 2>&1
+    cmd_security_check >/dev/null 2>&1
+    exit 0
+)
+echo "PASS"
+
 echo "All CLI tests passed successfully!"

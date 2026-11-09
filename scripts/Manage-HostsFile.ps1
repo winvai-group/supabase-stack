@@ -132,7 +132,10 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$modulePath = [System.IO.Path]::Combine($PSScriptRoot, 'Modules', 'HostsManager', 'HostsManager.psm1')
+$modulePath = [System.IO.Path]::Combine($PSScriptRoot, 'Modules', 'HostsManager', 'HostsManager.psd1')
+if (-not (Test-Path -LiteralPath $modulePath -PathType Leaf)) {
+    $modulePath = [System.IO.Path]::Combine($PSScriptRoot, 'Modules', 'HostsManager', 'HostsManager.psm1')
+}
 if (-not (Test-Path -LiteralPath $modulePath -PathType Leaf)) {
     throw "Required module not found at: '$modulePath'."
 }

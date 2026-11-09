@@ -21,37 +21,40 @@ if (cd "$ROOT_DIR" && git ls-files --error-unmatch config/supabase-stack.conf >/
     ERRORS=$((ERRORS + 1))
 fi
 
-# 2. Define banned sensitive strings (passwords, tokens, real server IPs, etc.)
+# 2. Define banned sensitive strings (generic patterns, credentials, tokens)
 BANNED_REGEXES=(
-    # Specific known passwords / keys from active environments
-    "Local\.Com,"
-    "Test\.Com,"
-    "7IvOLt"
-    "asjv[ ]?vuud[ ]?iyyd[ ]?inuz"
-    "asjvvuud"
-    "cwoaggr"
-    # Specific host IP patterns used in infrastructure (excluding documentation ranges)
-    "\b192\.168\.59\.[0-9]+\b"
-    "\b95\.174\.95\.[0-9]+\b"
-    "\b194\.87\.6\.[0-9]+\b"
     # Telegram Bot Token formats (e.g. 123456789:AA... or 9287516920:...)
     "\b[0-9]{9,10}:[a-zA-Z0-9_-]{35}\b"
     # Raw long JWT secrets or password assignments in code/templates
     "JWT_SECRET=[a-zA-Z0-9_\-\.]{30,}"
     "POSTGRES_PASSWORD=[a-zA-Z0-9_]{10,}"
+    "DASHBOARD_PASSWORD=[a-zA-Z0-9_]{8,}"
+    # Private cryptographic key blocks
+    "-----BEGIN (RSA|EC|OPENSSH|DSA|PGP|PRIVATE) KEY-----"
+    # Raw sensitive API keys
+    "(ANON_KEY|SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY|SUPABASE_PUBLISHABLE_KEY)=[a-zA-Z0-9_\-\.]{30,}"
 )
+
+# Load optional unversioned signatures config if present (e.g. config/.secret_signatures)
+SIGNATURES_FILE="${ROOT_DIR}/config/.secret_signatures"
+if [[ -f "$SIGNATURES_FILE" ]]; then
+    while IFS= read -r sig || [[ -n "$sig" ]]; do
+        [[ -z "$sig" || "$sig" =~ ^[[:space:]]*# ]] && continue
+        BANNED_REGEXES+=("$sig")
+    done < "$SIGNATURES_FILE"
+fi
 
 # 3. Scan all tracked files in git (excluding binary files, cache, and supabase-master)
 while IFS= read -r file; do
-    # Skip self, binary files, cache, or deleted files
-    if [[ ! -f "$ROOT_DIR/$file" ]] || [[ "$file" == .agents/scripts/audit-secrets.sh ]] || [[ "$file" == cache/* ]] || [[ "$file" == *.tar ]] || [[ "$file" == *.tar.gz ]]; then
+    # Skip binary files, cache, or deleted files
+    if [[ ! -f "$ROOT_DIR/$file" ]] || [[ "$file" == cache/* ]] || [[ "$file" == *.tar ]] || [[ "$file" == *.tar.gz ]]; then
         continue
     fi
 
     # Check against each banned pattern
     for pattern in "${BANNED_REGEXES[@]}"; do
         # In tests directory, mock fixture credentials are intentionally tested for masking
-        if [[ "$file" == tests/* ]] && [[ "$pattern" == *"JWT_SECRET"* || "$pattern" == *"POSTGRES_PASSWORD"* ]]; then
+        if [[ "$file" == tests/* ]] && [[ "$pattern" == *"JWT_SECRET"* || "$pattern" == *"POSTGRES_PASSWORD"* || "$pattern" == *"DASHBOARD_PASSWORD"* || "$pattern" == *"ANON_KEY"* ]]; then
             continue
         fi
 

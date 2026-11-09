@@ -10,6 +10,8 @@ config/*.conf
 .env
 .env.*
 !.env.example
+.secret_signatures
+config/.secret_signatures
 
 # Upstream vendor repository (read-only reference, untracked)
 supabase-master
@@ -55,3 +57,8 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
+
+# Office binary documents
+*.docx
+*.xlsx
+*.pptx
