@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "test -f ./.agents/scripts/pre-tool-audit.sh && ./.agents/scripts/pre-tool-audit.sh || exit 0",
+            "command": "if [ -f ./scripts/pre-tool-audit.sh ]; then bash ./scripts/pre-tool-audit.sh; elif [ -f ./.agents/scripts/pre-tool-audit.sh ]; then bash ./.agents/scripts/pre-tool-audit.sh; else exit 0; fi",
             "timeout": 10
           }
         ]
@@ -22,7 +22,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "test -f ./.agents/scripts/post-tool-audit.sh && ./.agents/scripts/post-tool-audit.sh || exit 0",
+            "command": "if [ -f ./scripts/post-tool-audit.sh ]; then bash ./scripts/post-tool-audit.sh; elif [ -f ./.agents/scripts/post-tool-audit.sh ]; then bash ./.agents/scripts/post-tool-audit.sh; else exit 0; fi",
             "timeout": 10
           }
         ]

@@ -113,7 +113,8 @@ This project implements the official Antigravity customization structure under [
 │   ├── secret-masking.md
 │   ├── network-routing.md
 │   ├── studio-security.md
-│   └── multi-distro-support.md
+│   ├── multi-distro-support.md
+│   └── lifecycle-hooks-safety.md
 ├── skills/                   # Reusable engineering and operational workflows
 │   ├── deploy-environment/   # Multi-tier provisioning & deployment
 │   ├── verify-stack/         # Health probes & end-to-end integration tests
