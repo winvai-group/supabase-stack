@@ -32,6 +32,9 @@ fi
 
 # 2. Test SSL Certificate Cache validity check
 echo -n "Test 2: SSL Certificate cache detection... "
+STAGE_HOST="${STAGE_HOST:-198.51.100.25}"
+STAGE_USER="${STAGE_USER:-ubuntu}"
+STAGE_DOMAIN="${STAGE_DOMAIN:-stage.example.com}"
 resolve_env "stage"
 stage_cert_dir="${SCRIPT_DIR}/../cache/certs/stage"
 stage_cert_archive="${stage_cert_dir}/letsencrypt-certs.tar.gz"

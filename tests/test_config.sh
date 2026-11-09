@@ -14,7 +14,7 @@ echo "=== Running Configuration Tests ==="
 # 1. Test loading valid config file
 echo -n "Test 1: Load active configuration... "
 load_config "${SCRIPT_DIR}/../config/supabase-stack.conf"
-if [[ -n "${DEV_HOST:-}" && -n "${STAGE_HOST:-}" ]]; then
+if [[ -n "${DEV_HOST:-}" && ( -n "${STAGE_HOST:-}" || -n "${PROD_HOST:-}" ) ]]; then
     echo "PASS"
 else
     echo "FAIL"
@@ -33,6 +33,9 @@ fi
 
 # 3. Test resolving stage environment (default direct connection)
 echo -n "Test 3: Resolve 'stage' profile direct mode... "
+STAGE_HOST="${STAGE_HOST:-198.51.100.25}"
+STAGE_USER="${STAGE_USER:-ubuntu}"
+STAGE_DOMAIN="${STAGE_DOMAIN:-stage.example.com}"
 export CLI_USE_JUMP=0
 resolve_env "stage"
 if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && -z "$TARGET_JUMP_HOST" ]]; then

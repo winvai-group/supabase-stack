@@ -121,6 +121,9 @@ DEV_PROXY_PORT="8080"
 # ------------------------------------------------------------------------------
 # Default SMTP relay used for transaction emails (confirmation, recovery, invite)
 # Can be overridden per environment using <ENV>_SMTP_* variables below.
+# TIP for Yandex Mail: Use "smtp.yandex.com" with port 465 (SMTPS) to prevent DPI/TLS handshake timeouts.
+# NOTE for Cloud VPS: Cloud providers (e.g. Timeweb Cloud, Selectel, AWS) block outbound SMTP
+# ports (25, 465, 587) by default to prevent spam. Request unblocking in provider control panel.
 SMTP_HOST="smtp.example.com"
 SMTP_PORT="587"
 SMTP_USER="smtp-user@example.com"
