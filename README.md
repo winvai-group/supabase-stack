@@ -627,6 +627,20 @@ Audits host security posture: active listening external ports, netfilter/iptable
 ./bin/supabase-stack -e prod -j security-check
 ```
 
+#### `reboot [options]`
+Gracefully reboots the target host. When `--wait` (`-w`) is specified, blocks until the host initiates reboot, recovers network connectivity, and returns its active system uptime.
+- **Supported Flags**:
+  - `-w`, `--wait`: Polls target host after reboot until SSH connection succeeds.
+  - `--timeout <seconds>`: Maximum recovery wait timeout in seconds (default: 120s).
+```bash
+# Graceful reboot without blocking
+./bin/supabase-stack -e dev reboot
+
+# Graceful reboot with automated recovery polling
+./bin/supabase-stack -e stage reboot --wait
+./bin/supabase-stack -e prod --jump reboot --wait
+```
+
 #### `hosts [options]`
 Displays or configures local domain resolution entries for `/etc/hosts` and Windows 11.
 - **Supported Flags**:

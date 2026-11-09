@@ -42,17 +42,32 @@ else
     exit 1
 fi
 
-# 3b. Test resolving stage environment with jump host flag
-echo -n "Test 3b: Resolve 'stage' profile with jump host flag... "
+# 3b. Test resolving environment with jump host flag
+echo -n "Test 3b: Resolve profile with jump host flag... "
+_saved_jump_host="${JUMP_HOST:-}"
+JUMP_HOST="bastion.test.local"
 export CLI_USE_JUMP=1
 resolve_env "stage"
-expected_jump="${STAGE_JUMP_HOST:-${JUMP_HOST:-}}"
+expected_jump="bastion.test.local"
 if [[ "$TARGET_HOST" == "$STAGE_HOST" && "$TARGET_DOMAIN" == "$STAGE_DOMAIN" && "$TARGET_JUMP_HOST" == "$expected_jump" && "$TARGET_USE_JUMP" == "true" ]]; then
     echo "PASS (JUMP_SPEC=$TARGET_JUMP_SPEC)"
 else
     echo "FAIL (Unexpected jump values: JUMP=$TARGET_JUMP_HOST, EXPECTED=$expected_jump, USE_JUMP=$TARGET_USE_JUMP)"
     exit 1
 fi
+
+# 3c. Test self-jump prevention when jump host matches target host
+echo -n "Test 3c: Prevent self-jump when jump host matches target host... "
+JUMP_HOST="$STAGE_HOST"
+resolve_env "stage"
+if [[ "$TARGET_USE_JUMP" == "false" && -z "${TARGET_JUMP_HOST:-}" ]]; then
+    echo "PASS"
+else
+    echo "FAIL (Expected self-jump to be disabled, got TARGET_USE_JUMP=$TARGET_USE_JUMP)"
+    exit 1
+fi
+JUMP_HOST="$_saved_jump_host"
+unset _saved_jump_host
 unset CLI_USE_JUMP
 
 # 4. Test error handling for invalid environment

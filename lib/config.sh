@@ -150,12 +150,21 @@ resolve_env() {
     esac
 
     # Resolve Jump Host configuration
-    # Precedence: CLI flag CLI_USE_JUMP (1/0) > config USE_JUMP_HOST > default false
+    # Precedence: CLI flag CLI_USE_JUMP (1/0) > per-env <ENV>_USE_JUMP > config USE_JUMP_HOST > default false
     local use_jump="false"
+    local env_upper="${env^^}"
+    local env_use_jump_var="${env_upper}_USE_JUMP"
+    local env_use_jump="${!env_use_jump_var:-}"
     if [[ "${CLI_USE_JUMP:-}" == "1" ]]; then
         use_jump="true"
     elif [[ "${CLI_USE_JUMP:-}" == "0" ]]; then
         use_jump="false"
+    elif [[ -n "$env_use_jump" ]]; then
+        if [[ "$env_use_jump" =~ ^(true|1|yes)$ ]]; then
+            use_jump="true"
+        else
+            use_jump="false"
+        fi
     elif [[ "${USE_JUMP_HOST:-false}" == "true" ]]; then
         use_jump="true"
     fi

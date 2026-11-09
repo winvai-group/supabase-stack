@@ -45,7 +45,7 @@ upstream_run() {
         status|ps)
             timeout_secs="${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
             ;;
-        secrets)
+        secrets|printenv)
             local unmask="false"
             for arg in "${args[@]:-}"; do
                 if [[ "$arg" == "--unmask" ]]; then

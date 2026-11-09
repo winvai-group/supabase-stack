@@ -59,15 +59,15 @@ if ! "$BIN" -e dev check-connection; then
     echo "[WARN] Dev environment connection check failed (host may be clean/offline). Skipping remote Dev test."
 fi
 
-# 5. Test Stage environment connectivity (VPS via Jump Host)
-echo "Testing Stage VPS environment connection via Jump Host..."
-if ! "$BIN" -e stage --jump check-connection; then
+# 5. Test Stage environment connectivity (VPS direct mode)
+echo "Testing Stage VPS environment connection..."
+if ! "$BIN" -e stage check-connection; then
     echo "[WARN] Stage VPS connection check failed (host may be unreachable, offline, or rate-limited). Skipping remote Stage test."
 fi
 
-# 6. Test Prod environment connectivity (VPS direct/jump)
-echo "Testing Prod VPS environment connection..."
-if ! "$BIN" -e prod check-connection; then
+# 6. Test Prod environment connectivity (VPS via Jump Host)
+echo "Testing Prod VPS environment connection via Jump Host..."
+if ! "$BIN" -e prod --jump check-connection; then
     echo "[WARN] Prod VPS connection check failed (host is intentionally powered off). Skipping remote Prod test."
 fi
 
@@ -133,6 +133,7 @@ EOF
     TARGET_SSH_KEY=""
     remote_exec "echo REMOTE_TEST_OK" 2 >/dev/null 2>&1
     remote_sudo "echo REMOTE_TEST_OK" 2 >/dev/null 2>&1
+    execute_target_reboot 0 1 >/dev/null 2>&1 || true
     tmp_f=$(mktemp /tmp/supa_test_copy_XXXXXX)
     remote_copy "$tmp_f" "/tmp/dest" 2 >/dev/null 2>&1 || true
     remote_fetch "/tmp/src" "$tmp_f" 2 >/dev/null 2>&1 || true

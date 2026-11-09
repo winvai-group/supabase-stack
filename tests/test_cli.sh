@@ -59,6 +59,7 @@ if echo "$help_output" | grep -q "generate-keys" && \
    echo "$help_output" | grep -q "upgrade-pg17" && \
    echo "$help_output" | grep -q "clean-known-hosts" && \
    echo "$help_output" | grep -q -- "--jump" && \
+   echo "$help_output" | grep -q "reboot" && \
    echo "$help_output" | grep -q "studio-credentials"; then
     echo "PASS"
 else

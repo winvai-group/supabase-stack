@@ -106,8 +106,32 @@ def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> T
     has_valid_jump = False
     if jump_host:
         jump_ip = jump_host.split("@")[-1].split(":")[0]
-        if not is_local_host(jump_ip):
+        if not is_local_host(jump_ip) and jump_ip != host:
             has_valid_jump = True
+
+    # If use_jump is explicitly configured for this environment, route via jump host directly
+    if has_valid_jump and env_info.get("use_jump"):
+        logger.debug("Routing command to %s directly via jump host %s", env_name, jump_host)
+        jump_args = list(base_args)
+        jump_args.extend(["-J", jump_host])
+        fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
+        if password and shutil.which("sshpass"):
+            fb_cmd = ["sshpass", "-p", password] + fb_cmd
+
+        try:
+            proc_fb = subprocess.run(
+                fb_cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            if proc_fb.returncode == 0:
+                return 0, proc_fb.stdout, proc_fb.stderr
+            return proc_fb.returncode, proc_fb.stdout, proc_fb.stderr
+        except subprocess.TimeoutExpired:
+            return 124, "", "Jump host connection timed out"
+        except Exception as e:
+            return 1, "", str(e)
 
     # Attempt direct execution first
     full_cmd = ["timeout", f"{timeout_sec}s"] + base_args + [target, cmd_str]
@@ -131,7 +155,7 @@ def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> T
 
     # If direct failed and a configured jump host exists, retry via jump host
     if has_valid_jump:
-        logger.debug("Direct connection to %s failed (%s); trying configured jump host %s", env_name, err_msg, jump_host)
+        logger.debug("Direct connection to %s failed (%s); retrying via jump host %s", env_name, err_msg, jump_host)
         jump_args = list(base_args)
         jump_args.extend(["-J", jump_host])
         fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]

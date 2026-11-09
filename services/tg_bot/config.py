@@ -99,16 +99,19 @@ else:
 
 def resolve_ssh_key_path(path_str: str) -> str:
     """Resolve SSH private key path, expanding ~ and falling back to current user's .ssh."""
-    if not path_str:
-        return ""
-    expanded = os.path.expanduser(path_str)
-    if os.path.isfile(expanded):
-        return expanded
-    basename = os.path.basename(path_str)
-    fallback = os.path.expanduser(f"~/.ssh/{basename}")
-    if os.path.isfile(fallback):
-        return fallback
-    return expanded
+    if path_str:
+        expanded = os.path.expanduser(path_str)
+        if os.path.isfile(expanded):
+            return expanded
+        basename = os.path.basename(path_str)
+        fallback = os.path.expanduser(f"~/.ssh/{basename}")
+        if os.path.isfile(fallback):
+            return fallback
+    for default_k in ["~/.ssh/id_ed25519", "~/.ssh/id_rsa"]:
+        def_path = os.path.expanduser(default_k)
+        if os.path.isfile(def_path):
+            return def_path
+    return ""
 
 
 def is_env_deployed(env_name: str) -> bool:
@@ -127,6 +130,37 @@ def resolve_target_port(env_name: str) -> str:
         return legacy_p
     return default_p
 
+def resolve_jump_host_for_env(env_name: str, target_host: str) -> str:
+    """Resolve bastion jump host specification with self-jump prevention."""
+    prefix = env_name.upper()
+    explicit = os.environ.get(f"{prefix}_JUMP_HOST", CONFIG.get(f"{prefix}_JUMP_HOST", "")).strip()
+    if explicit:
+        return explicit
+    if not DEFAULT_JUMP_SPEC or not CENTRAL_JUMP_HOST:
+        return ""
+    jump_ip = CENTRAL_JUMP_HOST.split("@")[-1].split(":")[0]
+    if target_host and target_host == jump_ip:
+        return ""
+    env_use_jump = os.environ.get(f"{prefix}_USE_JUMP", CONFIG.get(f"{prefix}_USE_JUMP", "")).strip().lower()
+    if env_use_jump in ("true", "1", "yes") or USE_JUMP_HOST or env_name.lower() == "prod":
+        return DEFAULT_JUMP_SPEC
+    return ""
+
+def is_env_use_jump(env_name: str, target_host: str) -> bool:
+    """Check whether connection to the target host should route through the jump host."""
+    prefix = env_name.upper()
+    jump_ip = CENTRAL_JUMP_HOST.split("@")[-1].split(":")[0] if CENTRAL_JUMP_HOST else ""
+    if target_host and target_host == jump_ip:
+        return False
+    env_use_jump = os.environ.get(f"{prefix}_USE_JUMP", CONFIG.get(f"{prefix}_USE_JUMP", "")).strip().lower()
+    if env_use_jump in ("true", "1", "yes"):
+        return True
+    if env_use_jump in ("false", "0", "no"):
+        return False
+    if USE_JUMP_HOST or (env_name.lower() == "prod" and bool(DEFAULT_JUMP_SPEC)):
+        return True
+    return False
+
 # Configured Environments Metadata
 ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
     "dev": {
@@ -140,7 +174,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "auth_method": os.environ.get("DEV_AUTH_METHOD", CONFIG.get("DEV_AUTH_METHOD", "password")).strip(),
         "pass": os.environ.get("DEV_PASS", CONFIG.get("DEV_PASS", "")).strip(),
         "ssh_key": resolve_ssh_key_path(os.environ.get("DEV_SSH_KEY", CONFIG.get("DEV_SSH_KEY", "")).strip()),
-        "jump_host": os.environ.get("DEV_JUMP_HOST", CONFIG.get("DEV_JUMP_HOST", DEFAULT_JUMP_SPEC if USE_JUMP_HOST else "")).strip(),
+        "jump_host": resolve_jump_host_for_env("dev", os.environ.get("DEV_HOST", CONFIG.get("DEV_HOST", "")).strip()),
+        "use_jump": is_env_use_jump("dev", os.environ.get("DEV_HOST", CONFIG.get("DEV_HOST", "")).strip()),
         "jump_pass": os.environ.get("DEV_JUMP_PASS", CONFIG.get("DEV_JUMP_PASS", CENTRAL_JUMP_PASS if USE_JUMP_HOST else "")).strip(),
     },
     "stage": {
@@ -154,7 +189,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "auth_method": os.environ.get("STAGE_AUTH_METHOD", CONFIG.get("STAGE_AUTH_METHOD", "key")).strip(),
         "pass": os.environ.get("STAGE_PASS", CONFIG.get("STAGE_PASS", "")).strip(),
         "ssh_key": resolve_ssh_key_path(os.environ.get("STAGE_SSH_KEY", CONFIG.get("STAGE_SSH_KEY", "")).strip()),
-        "jump_host": os.environ.get("STAGE_JUMP_HOST", CONFIG.get("STAGE_JUMP_HOST", DEFAULT_JUMP_SPEC if USE_JUMP_HOST else "")).strip(),
+        "jump_host": resolve_jump_host_for_env("stage", os.environ.get("STAGE_HOST", CONFIG.get("STAGE_HOST", "")).strip()),
+        "use_jump": is_env_use_jump("stage", os.environ.get("STAGE_HOST", CONFIG.get("STAGE_HOST", "")).strip()),
         "jump_pass": os.environ.get("STAGE_JUMP_PASS", CONFIG.get("STAGE_JUMP_PASS", CENTRAL_JUMP_PASS if USE_JUMP_HOST else "")).strip(),
     },
     "prod": {
@@ -168,7 +204,8 @@ ENVIRONMENTS: Dict[str, Dict[str, Any]] = {
         "auth_method": os.environ.get("PROD_AUTH_METHOD", CONFIG.get("PROD_AUTH_METHOD", "key")).strip(),
         "pass": os.environ.get("PROD_PASS", CONFIG.get("PROD_PASS", "")).strip(),
         "ssh_key": resolve_ssh_key_path(os.environ.get("PROD_SSH_KEY", CONFIG.get("PROD_SSH_KEY", "")).strip()),
-        "jump_host": os.environ.get("PROD_JUMP_HOST", CONFIG.get("PROD_JUMP_HOST", DEFAULT_JUMP_SPEC if USE_JUMP_HOST else "")).strip(),
+        "jump_host": resolve_jump_host_for_env("prod", os.environ.get("PROD_HOST", CONFIG.get("PROD_HOST", "")).strip()),
+        "use_jump": is_env_use_jump("prod", os.environ.get("PROD_HOST", CONFIG.get("PROD_HOST", "")).strip()),
         "jump_pass": os.environ.get("PROD_JUMP_PASS", CONFIG.get("PROD_JUMP_PASS", CENTRAL_JUMP_PASS if USE_JUMP_HOST else "")).strip(),
     },
 }

@@ -37,14 +37,15 @@ Before initiating any maintenance, upgrade, or deployment on Production:
 
 ### 2.2 Security Hardening Application
 ```bash
-# Apply SSH port migration (to port 22222), 3-port firewall perimeter, and DOCKER-USER isolation
+# Apply full security baseline: SSH migration to port 22222, 3-port firewall perimeter,
+# DOCKER-USER isolation, VictoriaMetrics monitoring, and Telegram watchdog bot
 ./bin/supabase-stack -e <stage|prod> harden
 
-# Deploy VictoriaMetrics monitoring
-./bin/supabase-stack -e <stage|prod> setup-monitoring
+# Inspect security hardening posture and open listening ports
+./bin/supabase-stack -e <stage|prod> security-check
 
-# Deploy Telegram watchdog bot
-./bin/supabase-stack -e <stage|prod> setup-tg-bot
+# Test autonomous Telegram alert notification dispatch
+./bin/supabase-stack -e <stage|prod> tg-bot test
 ```
 
 ### 2.3 Secret & Key Rotation
@@ -91,16 +92,24 @@ When an operating system is reinstalled or a virtual server recreated, a new SSH
 
 ## 3. Disaster Recovery & Troubleshooting
 
-### Target Machine Reboot or Reset
-1. Verify host connectivity:
+### Graceful Host Reboot & Disaster Recovery
+1. Gracefully reboot target machine and wait for recovery:
    ```bash
-   ./bin/supabase-stack -e <env> test-ssh
+   ./bin/supabase-stack -e <env> reboot --wait
    ```
-2. Verify container states:
+2. Verify host connectivity:
+   ```bash
+   ./bin/supabase-stack -e <env> check-connection
+   ```
+3. Verify container states:
    ```bash
    ./bin/supabase-stack -e <env> status
    ```
-3. If containers failed to restart automatically:
+4. Run end-to-end service verification:
+   ```bash
+   ./bin/supabase-stack -e <env> verify
+   ```
+5. If containers need manual restart:
    ```bash
    ./bin/supabase-stack -e <env> start
    ```

@@ -409,3 +409,33 @@ remote_sudo() {
         remote_exec "sudo bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
     fi
 }
+
+# Gracefully reboot remote target host and optionally wait for recovery
+execute_target_reboot() {
+    local wait_recovery="${1:-0}"
+    local max_timeout="${2:-120}"
+
+    local env_label="${TARGET_ENV:-dev}"
+    local port_label="${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
+    log_step "Triggering graceful host reboot on ${TARGET_USER}@${TARGET_HOST}:${port_label} [${env_label^^}]"
+    local reboot_cmd="if command -v systemd-run >/dev/null 2>&1; then sudo systemd-run --no-block bash -c 'sleep 2 && systemctl reboot'; else sudo nohup bash -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 & fi"
+    remote_sudo "$reboot_cmd" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
+
+    if [[ "$wait_recovery" -eq 1 ]]; then
+        log_info "Waiting for ${TARGET_HOST} to initiate reboot..."
+        sleep 6
+        local elapsed=0
+        local check_interval=5
+        while [[ $elapsed -lt $max_timeout ]]; do
+            if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" >/dev/null 2>&1; then
+                local uptime_out
+                uptime_out="$(remote_exec 'uptime' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '\r\n' || true)"
+                log_success "Host ${TARGET_HOST} is back online after reboot! (${uptime_out})"
+                return 0
+            fi
+            sleep "$check_interval"
+            elapsed=$((elapsed + check_interval))
+        done
+        die "Host ${TARGET_HOST} did not recover within ${max_timeout}s after reboot."
+    fi
+}

@@ -123,6 +123,7 @@ Verification & Helpers:
   refresh-known-hosts          Prune stale keys and scan fresh host keys into known_hosts
   verify                       Run end-to-end service health checks
   security-check               Inspect security hardening and active ports
+  reboot [--wait|-w]           Gracefully reboot target host (with optional recovery wait)
   tg-bot <command>             Manage Telegram bot (start|stop|status|test)
   remove-superuser             Enforce non-superuser model & reassign DB objects
   hosts [options]              Display or apply domain hosts entry (--windows, --apply)
@@ -426,6 +427,26 @@ echo '=== 4. VictoriaMetrics & Security Daemons ==='
 systemctl is-active victoria-metrics node_exporter supabase-exporter.timer supabase-watchdog || true
 "
         remote_sudo "$check_script" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
+        ;;
+    reboot)
+        wait_flag=0
+        timeout_sec=120
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                -w|--wait)
+                    wait_flag=1
+                    shift
+                    ;;
+                --timeout)
+                    timeout_sec="$2"
+                    shift 2
+                    ;;
+                *)
+                    break
+                    ;;
+            esac
+        done
+        execute_target_reboot "$wait_flag" "$timeout_sec"
         ;;
     tg-bot)
         subcmd="${1:-status}"

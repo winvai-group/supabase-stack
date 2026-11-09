@@ -193,26 +193,26 @@ if [ ! -f /etc/docker/daemon.json ]; then
     if [ -n "\$DOCKER_MIRROR" ]; then
         cat << EOF_DOCKER > /etc/docker/daemon.json
 {
-  "registry-mirrors": [
-    "\$DOCKER_MIRROR"
+  \"registry-mirrors\": [
+    \"\$DOCKER_MIRROR\"
   ],
-  "log-driver": "json-file",
-  "log-opts": {
-    "max-size": "50m",
-    "max-file": "3"
+  \"log-driver\": \"json-file\",
+  \"log-opts\": {
+    \"max-size\": \"50m\",
+    \"max-file\": \"3\"
   },
-  "max-concurrent-downloads": 2
+  \"max-concurrent-downloads\": 2
 }
 EOF_DOCKER
     else
         cat << 'EOF_DOCKER' > /etc/docker/daemon.json
 {
-  "log-driver": "json-file",
-  "log-opts": {
-    "max-size": "50m",
-    "max-file": "3"
+  \"log-driver\": \"json-file\",
+  \"log-opts\": {
+    \"max-size\": \"50m\",
+    \"max-file\": \"3\"
   },
-  "max-concurrent-downloads": 2
+  \"max-concurrent-downloads\": 2
 }
 EOF_DOCKER
     fi

@@ -97,6 +97,9 @@ iptables -A INPUT -i lo -j ACCEPT
 # 3.2 Allow established & related
 iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
+# 3.2.1 Allow container-to-host ingress from internal Docker bridge networks
+iptables -A INPUT -s "\$PRIV_NET_B" -j ACCEPT
+
 # 3.3 Allow SSH port (and temporary transition fallback port)
 iptables -A INPUT -p tcp --dport \"\$SSH_PORT_NUM\" -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT
 if [ \"\$SSH_PORT_NUM\" != \"\$STD_SSH_PORT_NUM\" ]; then
