@@ -38,6 +38,20 @@ def is_local_host(h: str) -> bool:
     return h in get_local_ips()
 
 
+def build_jump_proxy_args(jump_spec: str) -> List[str]:
+    """Build robust ProxyCommand arguments for jump host with strict host key checking disabled."""
+    if not jump_spec:
+        return []
+    jump_port = "22"
+    jump_target = jump_spec
+    if ":" in jump_spec:
+        parts = jump_spec.rsplit(":", 1)
+        jump_target = parts[0]
+        jump_port = parts[1]
+    proxy_cmd = f"ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p {jump_port} -W %h:%p {jump_target}"
+    return ["-o", f"ProxyCommand={proxy_cmd}"]
+
+
 def build_ssh_base_args(
     user: str,
     host: str,
@@ -113,7 +127,7 @@ def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> T
     if has_valid_jump and env_info.get("use_jump"):
         logger.debug("Routing command to %s directly via jump host %s", env_name, jump_host)
         jump_args = list(base_args)
-        jump_args.extend(["-J", jump_host])
+        jump_args.extend(build_jump_proxy_args(jump_host))
         fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
         if password and shutil.which("sshpass"):
             fb_cmd = ["sshpass", "-p", password] + fb_cmd
@@ -157,7 +171,7 @@ def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> T
     if has_valid_jump:
         logger.debug("Direct connection to %s failed (%s); retrying via jump host %s", env_name, err_msg, jump_host)
         jump_args = list(base_args)
-        jump_args.extend(["-J", jump_host])
+        jump_args.extend(build_jump_proxy_args(jump_host))
         fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
         if password and shutil.which("sshpass"):
             fb_cmd = ["sshpass", "-p", password] + fb_cmd
