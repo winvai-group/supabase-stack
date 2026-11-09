@@ -102,7 +102,10 @@ allow_rbac = f'''                            rbac:
                                           prefix_len: 32'''
 
 target = allow_rbac if mode == 'ssh-tunnel' else deny_rbac
-pattern = r'(prefix:\s*(?:/api)?/mcp\b.*?envoy\.filters\.http\.rbac:.*?)(?:# Block access to /mcp by default\s*)?rbac:\s*rules:.*?(?=\n\s*(?:# Enable local access|- match:|\Z))'
+if re.search(r'type\.googleapis\.com/envoy\.extensions\.filters\.http\.rbac\.v3\.RBACPerRoute', c):
+    pattern = r'(prefix:\s*(?:/api)?/mcp\b.*?envoy\.filters\.http\.rbac:\s*\n\s*\'@type\':\s*>-?\s*\n\s*type\.googleapis\.com/envoy\.extensions\.filters\.http\.rbac\.v3\.RBACPerRoute\n).*?(?=\n\s*- match:)'
+else:
+    pattern = r'(prefix:\s*(?:/api)?/mcp\b.*?envoy\.filters\.http\.rbac:\n).*?(?=\n\s*- match:)'
 new_c = re.sub(pattern, r'\g<1>' + target, c, flags=re.S)
 
 with open(filepath, 'w') as f:

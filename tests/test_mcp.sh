@@ -57,11 +57,13 @@ echo -n "Test 3: configure_target_mcp disabled mode (Envoy RBAC DENY)... "
                           timeout: 30s
                         typed_per_filter_config:
                           envoy.filters.http.rbac:
+                            '@type': >-
+                              type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
                             rbac:
                               rules:
                                 action: ALLOW
                                 policies:
-                                  deny_all:
+                                  allow_local:
                                     permissions:
                                       - any: true
                                     principals:
@@ -72,11 +74,14 @@ echo -n "Test 3: configure_target_mcp disabled mode (Envoy RBAC DENY)... "
                           cluster: studio
                         typed_per_filter_config:
                           envoy.filters.http.rbac:
+                            '@type': >-
+                              type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+                            # Block access to /mcp by default
                             rbac:
                               rules:
                                 action: ALLOW
                                 policies:
-                                  deny_all:
+                                  allow_local:
                                     permissions:
                                       - any: true
                                     principals:
@@ -121,6 +126,8 @@ echo -n "Test 4: configure_target_mcp ssh-tunnel mode (Envoy RBAC ALLOW 127.0.0.
                           timeout: 30s
                         typed_per_filter_config:
                           envoy.filters.http.rbac:
+                            '@type': >-
+                              type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
                             rbac:
                               rules:
                                 action: DENY
@@ -136,6 +143,9 @@ echo -n "Test 4: configure_target_mcp ssh-tunnel mode (Envoy RBAC ALLOW 127.0.0.
                           cluster: studio
                         typed_per_filter_config:
                           envoy.filters.http.rbac:
+                            '@type': >-
+                              type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+                            # Block access to /mcp by default
                             rbac:
                               rules:
                                 action: DENY
