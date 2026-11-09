@@ -121,6 +121,18 @@ echo -n "Test 8: backup_certs & restore_certs mock execution... "
     remote_copy() {
         return 0
     }
+    remote_exec() {
+        return 0
+    }
+    remote_exec_live() {
+        return 0
+    }
+    remote_stream_in() {
+        return 0
+    }
+    remote_stream_out() {
+        return 0
+    }
     backup_certs "dev" >/dev/null 2>&1 || true
     restore_certs "stage" >/dev/null 2>&1 || true
     save_image_cache >/dev/null 2>&1 || true
