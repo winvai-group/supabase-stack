@@ -164,17 +164,30 @@ harden_target_host() {
     local custom_port="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
     local check_timeout="${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}"
 
-    if ! remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
-        local connected=0
+    local connected=0
+    for attempt in 1 2; do
+        if remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
+            connected=1
+            break
+        fi
+        sleep 2
+    done
+
+    if [[ "$connected" -eq 0 ]]; then
         # Probe default port (first access to clean server)
         if [[ "$TARGET_PORT" != "$default_port" ]]; then
             log_info "Initial probe on port ${TARGET_PORT} failed. Checking default SSH port ${default_port}..."
             local old_port="$TARGET_PORT"
             TARGET_PORT="$default_port"
-            if remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
-                log_info "Host responded on default SSH port ${default_port}!"
-                connected=1
-            else
+            for attempt in 1 2; do
+                if remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
+                    log_info "Host responded on default SSH port ${default_port}!"
+                    connected=1
+                    break
+                fi
+                sleep 2
+            done
+            if [[ "$connected" -eq 0 ]]; then
                 TARGET_PORT="$old_port"
             fi
         fi
@@ -184,10 +197,15 @@ harden_target_host() {
             log_info "Probe on port ${TARGET_PORT} failed. Checking custom hardened port ${custom_port}..."
             local old_port="$TARGET_PORT"
             TARGET_PORT="$custom_port"
-            if remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
-                log_info "Host is already responding on custom hardened port ${custom_port}!"
-                connected=1
-            else
+            for attempt in 1 2; do
+                if remote_exec "uname -a" "$check_timeout" >/dev/null 2>&1; then
+                    log_info "Host is already responding on custom hardened port ${custom_port}!"
+                    connected=1
+                    break
+                fi
+                sleep 2
+            done
+            if [[ "$connected" -eq 0 ]]; then
                 TARGET_PORT="$old_port"
             fi
         fi

@@ -12,6 +12,7 @@ from typing import Any, List, Set, Tuple
 
 from tg_bot.config import (
     DEFAULT_CONNECT_TIMEOUT_SEC,
+    DEFAULT_HARDENED_PORT,
     DEFAULT_PORT,
     ENVIRONMENTS,
 )
@@ -82,6 +83,99 @@ def build_ssh_base_args(
     return args
 
 
+def _run_remote_ssh(
+    user: str,
+    host: str,
+    port: Any,
+    password: str,
+    ssh_key: str,
+    jump_host: str,
+    use_jump: bool,
+    cmd_str: str,
+    timeout_sec: int,
+) -> Tuple[int, str, str]:
+    """Execute command on remote target via direct or jump SSH."""
+    base_args = build_ssh_base_args(user, host, port, ssh_key=ssh_key, connect_timeout=DEFAULT_CONNECT_TIMEOUT_SEC)
+    target = f"{user}@{host}"
+
+    has_valid_jump = False
+    if jump_host:
+        jump_ip = jump_host.split("@")[-1].split(":")[0]
+        if not is_local_host(jump_ip) and jump_ip != host:
+            has_valid_jump = True
+
+    if has_valid_jump and use_jump:
+        jump_args = list(base_args)
+        jump_args.extend(build_jump_proxy_args(jump_host))
+        fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
+        if password and shutil.which("sshpass"):
+            fb_cmd = ["sshpass", "-p", password] + fb_cmd
+
+        try:
+            proc_fb = subprocess.run(
+                fb_cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            return proc_fb.returncode, proc_fb.stdout, proc_fb.stderr
+        except subprocess.TimeoutExpired:
+            return 124, "", "Jump host connection timed out"
+        except Exception as e:
+            return 1, "", str(e)
+
+    full_cmd = ["timeout", f"{timeout_sec}s"] + base_args + [target, cmd_str]
+    if password and shutil.which("sshpass"):
+        full_cmd = ["sshpass", "-p", password] + full_cmd
+
+    try:
+        proc = subprocess.run(
+            full_cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+        if proc.returncode == 0:
+            return 0, proc.stdout, proc.stderr
+        err_msg = proc.stderr.strip()
+    except subprocess.TimeoutExpired:
+        err_msg = "Connection timed out"
+    except Exception as e:
+        err_msg = str(e)
+
+    if has_valid_jump:
+        jump_args = list(base_args)
+        jump_args.extend(build_jump_proxy_args(jump_host))
+        fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
+        if password and shutil.which("sshpass"):
+            fb_cmd = ["sshpass", "-p", password] + fb_cmd
+
+        try:
+            proc_fb = subprocess.run(
+                fb_cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            return proc_fb.returncode, proc_fb.stdout, proc_fb.stderr
+        except subprocess.TimeoutExpired:
+            return 124, "", "Jump host connection timed out"
+        except Exception as e:
+            return 1, "", str(e)
+
+    clean_err = err_msg if err_msg else "Host unreachable"
+    if "Connection refused" in clean_err:
+        clean_err = f"Port {port} connection refused"
+    elif "No route to host" in clean_err:
+        clean_err = "No route to host"
+    elif "timed out" in clean_err.lower():
+        clean_err = f"Port {port} connection timed out"
+    elif "kex_exchange_identification" in clean_err or "Connection closed by remote host" in clean_err:
+        clean_err = f"Port {port} closed during SSH handshake (sshd inactive or early reset)"
+
+    return 255, "", clean_err
+
+
 def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> Tuple[int, str, str]:
     """
     Execute a shell command either locally or via SSH with timeouts and multiplexing.
@@ -113,93 +207,40 @@ def execute_env_command(env_name: str, cmd_str: str, timeout_sec: int = 15) -> T
             return 1, "", str(e)
 
     # Remote SSH execution
-    base_args = build_ssh_base_args(user, host, port, ssh_key=ssh_key, connect_timeout=DEFAULT_CONNECT_TIMEOUT_SEC)
-    target = f"{user}@{host}"
+    code, stdout, stderr = _run_remote_ssh(
+        user=user,
+        host=host,
+        port=port,
+        password=password,
+        ssh_key=ssh_key,
+        jump_host=jump_host,
+        use_jump=env_info.get("use_jump", False),
+        cmd_str=cmd_str,
+        timeout_sec=timeout_sec,
+    )
 
-    # Check if a jump host is configured and non-local
-    has_valid_jump = False
-    if jump_host:
-        jump_ip = jump_host.split("@")[-1].split(":")[0]
-        if not is_local_host(jump_ip) and jump_ip != host:
-            has_valid_jump = True
+    if code == 0:
+        return code, stdout, stderr
 
-    # If use_jump is explicitly configured for this environment, route via jump host directly
-    if has_valid_jump and env_info.get("use_jump"):
-        logger.debug("Routing command to %s directly via jump host %s", env_name, jump_host)
-        jump_args = list(base_args)
-        jump_args.extend(build_jump_proxy_args(jump_host))
-        fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
-        if password and shutil.which("sshpass"):
-            fb_cmd = ["sshpass", "-p", password] + fb_cmd
-
-        try:
-            proc_fb = subprocess.run(
-                fb_cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-            )
-            if proc_fb.returncode == 0:
-                return 0, proc_fb.stdout, proc_fb.stderr
-            return proc_fb.returncode, proc_fb.stdout, proc_fb.stderr
-        except subprocess.TimeoutExpired:
-            return 124, "", "Jump host connection timed out"
-        except Exception as e:
-            return 1, "", str(e)
-
-    # Attempt direct execution first
-    full_cmd = ["timeout", f"{timeout_sec}s"] + base_args + [target, cmd_str]
-    if password and shutil.which("sshpass"):
-        full_cmd = ["sshpass", "-p", password] + full_cmd
-
-    try:
-        proc = subprocess.run(
-            full_cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec,
+    # Self-healing migration fallback: if configured port differs from custom hardened port, probe hardened port
+    custom_port = env_info.get("ssh_custom_port") or DEFAULT_HARDENED_PORT
+    if str(port) != str(custom_port):
+        candidate_user = f"{env_name.lower()}-user" if user == "root" else user
+        fb_code, fb_out, fb_err = _run_remote_ssh(
+            user=candidate_user,
+            host=host,
+            port=custom_port,
+            password=password,
+            ssh_key=ssh_key,
+            jump_host=jump_host,
+            use_jump=env_info.get("use_jump", False),
+            cmd_str=cmd_str,
+            timeout_sec=timeout_sec,
         )
-        if proc.returncode == 0:
-            return 0, proc.stdout, proc.stderr
-        err_msg = proc.stderr.strip()
-    except subprocess.TimeoutExpired:
-        err_msg = "Connection timed out"
-    except Exception as e:
-        err_msg = str(e)
+        if fb_code == 0:
+            env_info["port"] = str(custom_port)
+            env_info["user"] = candidate_user
+            env_info["deployed"] = True
+            return 0, fb_out, fb_err
 
-    # If direct failed and a configured jump host exists, retry via jump host
-    if has_valid_jump:
-        logger.debug("Direct connection to %s failed (%s); retrying via jump host %s", env_name, err_msg, jump_host)
-        jump_args = list(base_args)
-        jump_args.extend(build_jump_proxy_args(jump_host))
-        fb_cmd = ["timeout", f"{timeout_sec}s"] + jump_args + [target, cmd_str]
-        if password and shutil.which("sshpass"):
-            fb_cmd = ["sshpass", "-p", password] + fb_cmd
-
-        try:
-            proc_fb = subprocess.run(
-                fb_cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout_sec,
-            )
-            if proc_fb.returncode == 0:
-                return 0, proc_fb.stdout, proc_fb.stderr
-            return proc_fb.returncode, proc_fb.stdout, proc_fb.stderr
-        except subprocess.TimeoutExpired:
-            return 124, "", "Jump host connection timed out"
-        except Exception as e:
-            return 1, "", str(e)
-
-    # Classify error message
-    clean_err = err_msg if err_msg else "Host unreachable"
-    if "Connection refused" in clean_err:
-        clean_err = f"Port {port} connection refused"
-    elif "No route to host" in clean_err:
-        clean_err = "No route to host"
-    elif "timed out" in clean_err.lower():
-        clean_err = f"Port {port} connection timed out"
-    elif "kex_exchange_identification" in clean_err or "Connection closed by remote host" in clean_err:
-        clean_err = f"Port {port} closed during SSH handshake (sshd inactive or early reset)"
-
-    return 255, "", clean_err
+    return code, stdout, stderr
