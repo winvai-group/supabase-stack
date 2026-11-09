@@ -12,3 +12,4 @@
 | **Logflare** | Internal | 4000 | Metrics & log ingestion |
 | **Vector** | Internal | 9001 | Syslog / Docker log forwarder |
 | **Email Templates** | `http://nginx:8088/email-templates/` | 8088 | 200 OK (HTML templates) |
+| **Studio MCP** | `http://127.0.0.1:8000/mcp` (SSH tunnel) | 8000 | 200 OK via tunnel (WAN: 403 Forbidden) |

@@ -106,13 +106,27 @@ else
 fi
 
 echo ""
-echo "=== 6. Supabase Studio MCP Server (/mcp) ==="
+echo "=== 6. Supabase Studio MCP Server Security & Access (/mcp) ==="
 mcp_payload="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0\"}}}"
-mcp_res=$(curl -k -s -X POST -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d "$mcp_payload" --resolve "${domain}:${https_port}:${loopback}" "https://${domain}/mcp" || echo "FAIL")
-if echo "$mcp_res" | grep -q "supabase"; then
-    echo "Studio MCP Server: OK (Initialized successfully over HTTPS)"
+
+# 1. External WAN Access Check (must be rejected/blocked)
+wan_res=$(curl -k -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d "$mcp_payload" --resolve "${domain}:${https_port}:${loopback}" "https://${domain}/mcp" || echo "FAIL")
+if [ "$wan_res" = "403" ] || [ "$wan_res" = "401" ] || [ "$wan_res" = "FAIL" ] || [ "$wan_res" = "000" ]; then
+    echo "Studio MCP External WAN Security: OK (Blocked / HTTP ${wan_res} Forbidden as expected)"
 else
-    echo "Studio MCP Server: FAIL"
+    echo "Studio MCP External WAN Security: WARNING (Unexpected response HTTP ${wan_res} on public interface)"
+fi
+
+# 2. Local Loopback Probe (if ssh-tunnel mode is active on host)
+if ss -tulpn 2>/dev/null | grep -q "127.0.0.1:8000"; then
+    local_res=$(curl -s -X POST -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d "$mcp_payload" "http://127.0.0.1:8000/mcp" 2>/dev/null || echo "FAIL")
+    if echo "$local_res" | grep -q "supabase"; then
+        echo "Studio MCP Local Loopback: OK (Initialized successfully over 127.0.0.1:8000)"
+    else
+        echo "Studio MCP Local Loopback: NOTICE (Local endpoint listening; initialization response: ${local_res:0:80})"
+    fi
+else
+    echo "Studio MCP Local Loopback: OK (Port 8000 not bound to host, MCP disabled out-of-the-box)"
 fi
 '
     remote_exec "$verify_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"

@@ -38,6 +38,10 @@ readonly DEFAULT_TEMPLATES_PORT=8088
 readonly DEFAULT_VECTOR_PORT=9001
 readonly DEFAULT_DEV_PROXY_PORT=8080
 
+# Model Context Protocol (MCP) Defaults
+readonly DEFAULT_MCP_MODE="disabled"
+readonly DEFAULT_MCP_LOCAL_PORT=8000
+
 # Standard Operational Timeouts (Seconds)
 readonly DEFAULT_CONNECT_TIMEOUT_SEC=30
 readonly DEFAULT_SERVER_ALIVE_INTERVAL_SEC=15
@@ -93,6 +97,7 @@ readonly SECONDS_PER_DAY=86400
 readonly DEFAULT_LOOPBACK_IP="127.0.0.1"
 readonly DEFAULT_ANY_IP="0.0.0.0"
 readonly DEFAULT_DEV_LOCALHOST_ALIAS="dev.localhost"
+readonly DEFAULT_DOCKER_BRIDGE_GATEWAY_IP="172.18.0.1"
 
 # HTTP Status Codes
 readonly HTTP_STATUS_OK=200

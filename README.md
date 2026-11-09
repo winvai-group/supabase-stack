@@ -66,7 +66,7 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
 - **Zero-Superuser Studio Security**: Reassigns public schema ownership to the standard `postgres` role and removes superuser permissions from Studio/Meta.
 - **Custom Email Templates**: Pre-configured responsive HTML templates for sign-up, password recovery, magic links, user invitations, and email changes.
 - **S3 Protocol Gateway**: Full SigV4 AWS S3 protocol compatibility for bucket and object operations at `/storage/v1/s3`.
-- **Native MCP Server Support**: Supabase Studio Model Context Protocol (`/mcp`) endpoint exposed over HTTPS for AI agent integrations (Antigravity, Cursor, Windsurf) with automated Envoy RBAC unblocking and read-only role authentication.
+- **Secure Model Context Protocol (MCP)**: Official Supabase self-hosting MCP architecture with zero WAN exposure (Envoy RBAC blocked by default), localhost loopback binding, encrypted SSH tunnel orchestration (`bin/supabase-stack mcp-tunnel`), and client configuration generator for AI agent integrations (Antigravity, Cursor, Claude Desktop).
 
 ---
 
@@ -612,11 +612,25 @@ Safely purges stale host keys for the target server, domain, and Jump Host from 
 ```
 
 #### `verify`
-Runs end-to-end integration health checks: container status, authenticated Studio HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, Storage S3 SigV4 gateway `/storage/v1/s3`, Logflare analytics `/health`, Vector collector `/health`, email templates provider, database non-superuser ownership count, and Studio MCP Server `/mcp`.
+Runs end-to-end integration health checks: container status, authenticated Studio HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, Storage S3 SigV4 gateway `/storage/v1/s3`, Logflare analytics `/health`, Vector collector `/health`, email templates provider, database non-superuser ownership count, and Studio MCP Server isolation (verifying external WAN access is 403 Forbidden and local loopback responds when configured).
 ```bash
 ./bin/supabase-stack -e dev verify
 ./bin/supabase-stack -e stage -j verify
 ./bin/supabase-stack -e prod -j verify
+```
+
+#### `mcp-tunnel` / `mcp-config` / `mcp-status`
+Manages secure Model Context Protocol access via encrypted SSH tunnel in accordance with official Supabase self-hosting standards:
+```bash
+# Establish secure SSH tunnel forwarding local port 8000 to remote host 127.0.0.1:8000
+./bin/supabase-stack mcp-tunnel dev
+./bin/supabase-stack mcp-tunnel stage --port 8000 --background
+
+# Generate client configuration snippets for Cursor, Claude Desktop, and Antigravity
+./bin/supabase-stack mcp-config dev
+
+# Inspect remote MCP security posture and port bindings
+./bin/supabase-stack mcp-status dev
 ```
 
 #### `security-check`

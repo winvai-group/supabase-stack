@@ -65,7 +65,7 @@ Supabase Stack предоставляет автоматизированный �
 - **Безопасность без суперпользователя**: Снятие прав суперпользователя со Studio/Meta и перенос объектов схемы `public` на роль `postgres`.
 - **Кастомные шаблоны email**: Адаптивные HTML-шаблоны для подтверждения почты, восстановления пароля, входа по волшебной ссылке и приглашений.
 - **Интеграция S3**: Полноценный эндпоинт `/storage/v1/s3` с поддержкой ключей SigV4 и совместимостью с AWS CLI и SDK.
-- **Поддержка Model Context Protocol (MCP)**: Конечная точка Supabase Studio MCP (`/mcp`) доступна по HTTPS для интеграции с AI-ассистентами (Antigravity, Cursor, Windsurf) с автоматической разблокировкой в Envoy RBAC.
+- **Защищённый Model Context Protocol (MCP)**: Официальная self-hosting архитектура Supabase с нулевой внешней экспозицией (Envoy RBAC блокирует WAN по умолчанию), привязкой к loopback, управлением зашифрованным SSH-туннелем (`bin/supabase-stack mcp-tunnel`) и генератором клиентских конфигураций для AI-ассистентов (Antigravity, Cursor, Claude Desktop).
 
 ---
 
@@ -612,11 +612,25 @@ PROD_SUDO_PASS=""
 ```
 
 #### `verify`
-Запускает полный цикл сквозных проверок здоровья: статус контейнеров, авторизованный доступ к Studio по HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, S3 Gateway `/storage/v1/s3` с проверкой SigV4, Logflare analytics `/health`, Vector collector `/health`, доступность кастомных шаблонов писем, владение объектами базы данных и конечную точку Studio MCP Server `/mcp`.
+Запускает полный цикл сквозных проверок здоровья: статус контейнеров, авторизованный доступ к Studio по HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, S3 Gateway `/storage/v1/s3` с проверкой SigV4, Logflare analytics `/health`, Vector collector `/health`, доступность кастомных шаблонов писем, владение объектами базы данных и изоляцию Studio MCP Server (проверяет, что внешний доступ по WAN возвращает 403 Forbidden, а локальный loopback отвечает при включенном режиме).
 ```bash
 ./bin/supabase-stack -e dev verify
 ./bin/supabase-stack -e stage -j verify
 ./bin/supabase-stack -e prod -j verify
+```
+
+#### `mcp-tunnel` / `mcp-config` / `mcp-status`
+Управление защищённым подключением к Model Context Protocol через зашифрованный SSH-туннель в соответствии с официальным стандартом Supabase:
+```bash
+# Поднять зашифрованный SSH-туннель (проброс локального порта 8000 на 127.0.0.1:8000 удаленного хоста)
+./bin/supabase-stack mcp-tunnel dev
+./bin/supabase-stack mcp-tunnel stage --port 8000 --background
+
+# Сгенерировать готовые сниппеты конфигураций для Cursor, Claude Desktop и Antigravity
+./bin/supabase-stack mcp-config dev
+
+# Проверить статус изоляции MCP и привязку портов на целевом сервере
+./bin/supabase-stack mcp-status dev
 ```
 
 #### `security-check`

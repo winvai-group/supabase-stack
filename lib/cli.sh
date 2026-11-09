@@ -90,6 +90,11 @@ Verification & Helpers:
   hosts [options]              Display or apply domain hosts entry (--windows, --apply)
   export-dev-ca                Export Dev Root CA certificate for Windows 11 trust store
 
+Model Context Protocol (MCP) Commands:
+  mcp-tunnel [env] [--port <p>] [-d]  Establish secure SSH tunnel to Studio MCP server
+  mcp-config [env] [--port <p>]       Generate AI client config snippets (Cursor, Claude, Antigravity)
+  mcp-status [env]                    Inspect active MCP security mode and loopback bindings
+
 Certificate & Image Caching (Untracked):
   backup-certs                 Back up remote SSL certificates to local cache
   restore-certs                Restore cached SSL certificates to target volume

@@ -35,6 +35,15 @@ STACK_REMOVE_SUPERUSER="true"
 # Values: "true" | "false"
 STACK_ENABLE_CUSTOM_EMAIL="true"
 
+# Model Context Protocol (MCP) Security Mode
+# Values:
+#   "disabled"   - Default: MCP completely blocked (Envoy RBAC DENY). Out-of-the-box safe.
+#   "ssh-tunnel" - Recommended (Official Supabase standard): api-gw port 8000 bound strictly
+#                  to 127.0.0.1 on target host; Envoy RBAC allows only local bridge/loopback.
+#                  WAN access to /mcp is blocked (403 Forbidden). Access via SSH tunnel.
+MCP_MODE="disabled"
+MCP_LOCAL_PORT=8000
+
 # Docker Hub registry mirror for fast, throttle-free image downloads
 # Recommended for environments with ISP/DPI throttling or bandwidth restrictions
 # Default: "https://dockerhub.timeweb.cloud" (leave empty to use official docker.io)

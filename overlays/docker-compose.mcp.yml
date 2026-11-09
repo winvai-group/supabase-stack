@@ -1,0 +1,12 @@
+# ==============================================================================
+# Supabase Stack - Secure MCP Port Binding Overlay (Localhost Loopback Only)
+# ==============================================================================
+# Binds api-gw (Envoy) port 8000 strictly to the local loopback interface (127.0.0.1)
+# on the host machine. This port is NEVER exposed on public WAN interfaces.
+# Access is performed securely via encrypted SSH port forwarding.
+# ==============================================================================
+services:
+
+  api-gw:
+    ports:
+      - "127.0.0.1:${MCP_LOCAL_PORT:-8000}:8000"

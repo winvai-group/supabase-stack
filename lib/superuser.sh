@@ -119,7 +119,13 @@ SQL_EOF
 # Configure Studio MCP database credentials for read-only user
 configure_studio_mcp_db_role() {
     log_step "Configuring Studio MCP server database credentials"
-    local mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
+    local mcp_mode="${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}"
+    local mcp_role_cmd
+    if [[ "$mcp_mode" == "ssh-tunnel" ]]; then
+        mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
+    else
+        mcp_role_cmd="cd '${INSTALL_DIR}' && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD NULL;\" 2>/dev/null || true"
+    fi
     remote_exec "$mcp_role_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
-    log_info "Studio MCP credentials configured."
+    log_info "Studio MCP credentials configured for mode '${mcp_mode}'."
 }

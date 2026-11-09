@@ -26,6 +26,7 @@ if [[ "${DEFAULT_SSH_PORT}" -eq 22 && \
       "${DEFAULT_HARDENED_SSH_PORT}" -eq 22222 && \
       "${DEFAULT_VM_PORT}" -eq 8428 && \
       "${DEFAULT_NODE_EXPORTER_PORT}" -eq 9100 && \
+      "${DEFAULT_MCP_LOCAL_PORT}" -eq 8000 && \
       "${DEFAULT_TEMPLATES_PORT}" -eq 8088 ]]; then
     echo "PASS"
 else

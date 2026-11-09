@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# tests/test_mcp.sh - Unit tests for Model Context Protocol (MCP) tooling
+# Target: Linux (POSIX.1-2024 / Bash 5.1+)
+# ==============================================================================
+
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
+# shellcheck source=lib/common.sh
+source "${PROJECT_ROOT}/lib/common.sh"
+# shellcheck source=lib/constants.sh
+source "${PROJECT_ROOT}/lib/constants.sh"
+# shellcheck source=lib/config.sh
+source "${PROJECT_ROOT}/lib/config.sh"
+# shellcheck source=lib/mcp.sh
+source "${PROJECT_ROOT}/lib/mcp.sh"
+
+echo "=== Running Model Context Protocol (MCP) Unit Tests ==="
+
+# 1. Test MCP default constants
+echo -n "Test 1: Default MCP constants & resolution... "
+if [[ "${DEFAULT_MCP_MODE}" == "disabled" && "${DEFAULT_MCP_LOCAL_PORT}" -eq 8000 ]]; then
+    echo "PASS"
+else
+    echo "FAIL: Expected DEFAULT_MCP_MODE=disabled, got ${DEFAULT_MCP_MODE}"
+    exit 1
+fi
+
+# 2. Test resolve_docker_bridge_gateway mock
+echo -n "Test 2: resolve_docker_bridge_gateway mock detection... "
+(
+    remote_exec() {
+        echo "172.22.0.1"
+    }
+    TARGET_HOST="127.0.0.1"
+    gw=$(resolve_docker_bridge_gateway)
+    if [[ "$gw" == "172.22.0.1" ]]; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
+# 3. Test configure_target_mcp in disabled mode
+echo -n "Test 3: configure_target_mcp disabled mode (Envoy RBAC DENY)... "
+(
+    tmp_dir=$(mktemp -d /tmp/supa_mcp_test_XXXXXX)
+    mkdir -p "${tmp_dir}/volumes/api/envoy"
+    cat << 'EOF' > "${tmp_dir}/volumes/api/envoy/lds.template.yaml"
+                      - match:
+                          prefix: /api/mcp
+                        route:
+                          cluster: studio
+                          timeout: 30s
+                        typed_per_filter_config:
+                          envoy.filters.http.rbac:
+                            rbac:
+                              rules:
+                                action: ALLOW
+                                policies:
+                                  deny_all:
+                                    permissions:
+                                      - any: true
+                                    principals:
+                                      - any: true
+                      - match:
+                          prefix: /mcp
+                        route:
+                          cluster: studio
+                        typed_per_filter_config:
+                          envoy.filters.http.rbac:
+                            rbac:
+                              rules:
+                                action: ALLOW
+                                policies:
+                                  deny_all:
+                                    permissions:
+                                      - any: true
+                                    principals:
+                                      - any: true
+                      - match:
+                          prefix: /
+                        route:
+                          cluster: studio
+EOF
+
+    remote_exec() {
+        local script="$1"
+        bash -c "$script"
+    }
+
+    INSTALL_DIR="$tmp_dir"
+    TARGET_HOST="127.0.0.1"
+    TARGET_MCP_MODE="disabled"
+
+    configure_target_mcp >/dev/null 2>&1
+
+    content=$(cat "${tmp_dir}/volumes/api/envoy/lds.template.yaml")
+    rm -rf "$tmp_dir"
+
+    if echo "$content" | grep -q "action: DENY" && ! echo "$content" | grep -q "allow_local"; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
+# 4. Test configure_target_mcp in ssh-tunnel mode
+echo -n "Test 4: configure_target_mcp ssh-tunnel mode (Envoy RBAC ALLOW 127.0.0.1 & Gateway)... "
+(
+    tmp_dir=$(mktemp -d /tmp/supa_mcp_test_XXXXXX)
+    mkdir -p "${tmp_dir}/volumes/api/envoy"
+    cat << 'EOF' > "${tmp_dir}/volumes/api/envoy/lds.template.yaml"
+                      - match:
+                          prefix: /api/mcp
+                        route:
+                          cluster: studio
+                          timeout: 30s
+                        typed_per_filter_config:
+                          envoy.filters.http.rbac:
+                            rbac:
+                              rules:
+                                action: DENY
+                                policies:
+                                  deny_all:
+                                    permissions:
+                                      - any: true
+                                    principals:
+                                      - any: true
+                      - match:
+                          prefix: /mcp
+                        route:
+                          cluster: studio
+                        typed_per_filter_config:
+                          envoy.filters.http.rbac:
+                            rbac:
+                              rules:
+                                action: DENY
+                                policies:
+                                  deny_all:
+                                    permissions:
+                                      - any: true
+                                    principals:
+                                      - any: true
+                      - match:
+                          prefix: /
+                        route:
+                          cluster: studio
+EOF
+
+    remote_exec() {
+        local script="$1"
+        bash -c "$script"
+    }
+
+    resolve_docker_bridge_gateway() {
+        echo "172.25.0.1"
+    }
+
+    INSTALL_DIR="$tmp_dir"
+    TARGET_HOST="127.0.0.1"
+    TARGET_MCP_MODE="ssh-tunnel"
+
+    configure_target_mcp >/dev/null 2>&1
+
+    content=$(cat "${tmp_dir}/volumes/api/envoy/lds.template.yaml")
+    rm -rf "$tmp_dir"
+
+    if echo "$content" | grep -q "action: ALLOW" && \
+       echo "$content" | grep -q "allow_local" && \
+       echo "$content" | grep -q "172.25.0.1"; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
+# 5. Test cmd_mcp_config generation
+echo -n "Test 5: cmd_mcp_config snippet generation... "
+(
+    resolve_env() {
+        TARGET_HOST="127.0.0.1"
+    }
+    cfg_out=$(cmd_mcp_config dev 8000)
+    if echo "$cfg_out" | grep -q "http://127.0.0.1:8000/mcp" && \
+       echo "$cfg_out" | grep -q ".cursor/mcp.json" && \
+       echo "$cfg_out" | grep -q "claude_desktop_config.json" && \
+       echo "$cfg_out" | grep -q ".agents/mcp_config.json"; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
+# 6. Test cmd_mcp_status mock
+echo -n "Test 6: cmd_mcp_status inspection mock... "
+(
+    resolve_env() {
+        TARGET_HOST="127.0.0.1"
+        INSTALL_DIR="/opt/supabase-project"
+    }
+    remote_exec() {
+        local script="$1"
+        if echo "$script" | grep -q "lds.template.yaml"; then
+            echo "Compose layer: ACTIVE"
+            echo "Envoy RBAC policy: ALLOW_LOCAL"
+            echo "Host loopback port 8000: LISTENING on 127.0.0.1:8000"
+            return 0
+        fi
+        return 1
+    }
+    status_out=$(cmd_mcp_status dev)
+    if echo "$status_out" | grep -q "ALLOW_LOCAL"; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
+# 7. Test cmd_mcp_tunnel argument resolution mock
+echo -n "Test 7: cmd_mcp_tunnel argument parsing & mock invocation... "
+(
+    resolve_env() {
+        TARGET_HOST="127.0.0.1"
+        TARGET_USER="testuser"
+        TARGET_PORT=22222
+    }
+    build_ssh_options() {
+        echo "-p 22222"
+    }
+    ssh() {
+        echo "SSH_TUNNEL_EXEC: $*"
+        return 0
+    }
+    tunnel_out=$(cmd_mcp_tunnel dev --port 8000 --background)
+    if echo "$tunnel_out" | grep -q "SSH_TUNNEL_EXEC: -f -N -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
+echo "All Model Context Protocol (MCP) tests passed successfully!"

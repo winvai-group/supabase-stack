@@ -23,6 +23,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssl.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/templates.sh"
 # shellcheck source=lib/superuser.sh
 source "$(dirname "${BASH_SOURCE[0]}")/superuser.sh"
+# shellcheck source=lib/mcp.sh
+source "$(dirname "${BASH_SOURCE[0]}")/mcp.sh"
 # shellcheck source=lib/mask.sh
 source "$(dirname "${BASH_SOURCE[0]}")/mask.sh"
 # shellcheck source=lib/cache_certs.sh
@@ -247,6 +249,9 @@ sync_project_files() {
     # Transfer custom compose override
     log_info "Transferring custom compose overlays..."
     remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    if [[ -f "${LOCAL_OVERLAYS_DIR}/docker-compose.mcp.yml" ]]; then
+        remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.mcp.yml" "${INSTALL_DIR}/docker-compose.mcp.yml" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    fi
 
     # Ensure execution permissions on scripts
     remote_exec "chmod +x '${INSTALL_DIR}'/*.sh '${INSTALL_DIR}'/utils/*.sh 2>/dev/null || true" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
@@ -276,6 +281,9 @@ configure_target_env() {
 
     # Active compose file layer
     local compose_file="docker-compose.yml:docker-compose.logs.yml:docker-compose.nginx.yml:docker-compose.custom.yml"
+    if [[ "${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}" == "ssh-tunnel" ]]; then
+        compose_file="${compose_file}:docker-compose.mcp.yml"
+    fi
 
     local env_config_script="
 cd '${INSTALL_DIR}'
@@ -322,13 +330,6 @@ else
     echo 'COMPOSE_FILE=${compose_file}' >> .env
 fi
 
-# Enable MCP in Envoy configuration
-sed -i.old \
-    -e '/prefix: \/mcp/,/action: DENY/ s/action: DENY/action: ALLOW/' \
-    -e '/prefix: \/api\/mcp/,/action: DENY/ s/action: DENY/action: ALLOW/' \
-    volumes/api/envoy/lds.template.yaml 2>/dev/null || true
-rm -f volumes/api/envoy/lds.template.yaml.old
-
 # Generate secrets using upstream generators only on fresh installation (masked console output)
 if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
     echo 'Generating secrets and cryptographic keys (console output masked)...'
@@ -337,6 +338,9 @@ if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-sec
 fi
 "
     remote_exec "$env_config_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
+
+    # Configure secure Model Context Protocol (MCP) in accordance with MCP_MODE
+    configure_target_mcp
 
     # Deploy templates and SSL
     deploy_email_templates

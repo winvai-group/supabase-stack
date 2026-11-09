@@ -70,7 +70,7 @@ while IFS= read -r file; do
     # Allowed local ranges: 127.0.0.1, 0.0.0.0, CIDR masks
     if [[ "$file" != *.example* && "$file" != tests/* ]]; then
         # Check for suspicious non-RFC IPs (excluding 127.0.0.1, 0.0.0.0, CIDRs)
-        matches=$(grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' "$ROOT_DIR/$file" 2>/dev/null | grep -vE '^(127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|10\.0\.0\.|172\.16\.|192\.168\.)' || true)
+        matches=$(grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' "$ROOT_DIR/$file" 2>/dev/null | grep -vE '^(127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|10\.0\.0\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|192\.168\.)' || true)
         if [[ -n "$matches" ]]; then
             echo "[WARNING/ERROR] Unrecognized IP addresses found in $file:"
             echo "$matches" | head -n 5

@@ -30,6 +30,8 @@ source "${PROJECT_ROOT}/lib/ssl.sh"
 source "${PROJECT_ROOT}/lib/templates.sh"
 # shellcheck source=lib/superuser.sh
 source "${PROJECT_ROOT}/lib/superuser.sh"
+# shellcheck source=lib/mcp.sh
+source "${PROJECT_ROOT}/lib/mcp.sh"
 # shellcheck source=lib/mask.sh
 source "${PROJECT_ROOT}/lib/mask.sh"
 # shellcheck source=lib/upstream.sh
@@ -171,6 +173,15 @@ case "$COMMAND" in
         ;;
     hosts)
         cmd_hosts "$@"
+        ;;
+    mcp-tunnel)
+        cmd_mcp_tunnel "$@"
+        ;;
+    mcp-config)
+        cmd_mcp_config "$@"
+        ;;
+    mcp-status)
+        cmd_mcp_status "$@"
         ;;
     backup-certs)
         backup_certs "$@"
