@@ -60,7 +60,7 @@ remote_exec() {
             timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2> "$err_log" || exit_code=$?
         fi
     # Transient connection drop / banner timeout detection & fast retry
-    elif [[ $exit_code -eq 255 ]]; then
+    elif [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
         sleep 2
         exit_code=0
         if [[ -n "$helper_path" ]]; then
@@ -142,7 +142,7 @@ remote_copy() {
             timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" || exit_code=$?
         fi
     # Transient connection drop / banner timeout detection & fast retry
-    elif [[ $exit_code -eq 255 ]]; then
+    elif [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
         sleep 2
         exit_code=0
         if [[ -n "$helper_path" ]]; then
@@ -195,7 +195,7 @@ remote_fetch() {
             timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" || exit_code=$?
         fi
     # Transient connection drop / banner timeout detection & fast retry
-    elif [[ $exit_code -eq 255 ]]; then
+    elif [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
         sleep 2
         exit_code=0
         if [[ -n "$helper_path" ]]; then
