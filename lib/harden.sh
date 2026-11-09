@@ -139,14 +139,17 @@ update_config_access_user() {
         *) return 0 ;;
     esac
 
-    backup_file "$real_cfg"
+    (
+        flock -x 200
+        backup_file "$real_cfg"
 
-    if grep -q "^${env_var}=" "$real_cfg"; then
-        sed -i -e "s|^${env_var}=.*$|${env_var}=\"${new_user}\"|" "$real_cfg"
-    else
-        echo "${env_var}=\"${new_user}\"" >> "$real_cfg"
-    fi
-    log_info "Updated ${env_var}=\"${new_user}\" in ${real_cfg}."
+        if grep -q "^${env_var}=" "$real_cfg"; then
+            sed -i -e "s|^${env_var}=.*$|${env_var}=\"${new_user}\"|" "$real_cfg"
+        else
+            echo "${env_var}=\"${new_user}\"" >> "$real_cfg"
+        fi
+        log_info "Updated ${env_var}=\"${new_user}\" in ${real_cfg}."
+    ) 200>"/tmp/supa_cfg.lock"
 }
 
 # Master execution entrypoint for hardening a target environment

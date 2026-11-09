@@ -287,25 +287,28 @@ update_config_deployed_flag() {
         *) return 0 ;;
     esac
 
-    backup_file "$real_cfg"
+    (
+        flock -x 200
+        backup_file "$real_cfg"
 
-    if grep -q "^${env_var}=" "$real_cfg"; then
-        sed -i -e "s|^${env_var}=.*$|${env_var}=\"${status}\"|" "$real_cfg"
-    else
-        echo "${env_var}=\"${status}\"" >> "$real_cfg"
-    fi
-    log_info "Updated ${env_var}=\"${status}\" in ${real_cfg}."
-
-    # If dev host was hardened and is acting as central jump host, update JUMP_PORT
-    if [[ "$env" == "dev" && "$status" =~ ^(true|1|yes)$ ]]; then
-        if grep -q "^JUMP_HOST=\"${DEV_HOST}\"" "$real_cfg"; then
-            local new_jump_p="${DEV_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
-            if grep -q "^JUMP_PORT=" "$real_cfg"; then
-                sed -i -e "s|^JUMP_PORT=.*$|JUMP_PORT=\"${new_jump_p}\"|" "$real_cfg"
-            fi
-            log_info "Updated central JUMP_PORT=\"${new_jump_p}\" in ${real_cfg}."
+        if grep -q "^${env_var}=" "$real_cfg"; then
+            sed -i -e "s|^${env_var}=.*$|${env_var}=\"${status}\"|" "$real_cfg"
+        else
+            echo "${env_var}=\"${status}\"" >> "$real_cfg"
         fi
-    fi
+        log_info "Updated ${env_var}=\"${status}\" in ${real_cfg}."
+
+        # If dev host was hardened and is acting as central jump host, update JUMP_PORT
+        if [[ "$env" == "dev" && "$status" =~ ^(true|1|yes)$ ]]; then
+            if grep -q "^JUMP_HOST=\"${DEV_HOST}\"" "$real_cfg"; then
+                local new_jump_p="${DEV_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
+                if grep -q "^JUMP_PORT=" "$real_cfg"; then
+                    sed -i -e "s|^JUMP_PORT=.*$|JUMP_PORT=\"${new_jump_p}\"|" "$real_cfg"
+                fi
+                log_info "Updated central JUMP_PORT=\"${new_jump_p}\" in ${real_cfg}."
+            fi
+        fi
+    ) 200>"/tmp/supa_cfg.lock"
 }
 
 # Backward compatibility alias for legacy callers
