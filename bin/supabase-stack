@@ -177,6 +177,9 @@ case "$COMMAND" in
     mcp-tunnel)
         cmd_mcp_tunnel "$@"
         ;;
+    mcp-tunnel-stop)
+        cmd_mcp_tunnel_stop "$@"
+        ;;
     mcp-config)
         cmd_mcp_config "$@"
         ;;

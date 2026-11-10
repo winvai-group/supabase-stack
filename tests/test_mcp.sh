@@ -263,4 +263,26 @@ echo -n "Test 7: cmd_mcp_tunnel argument parsing & mock invocation... "
 )
 echo "PASS"
 
+# 8. Test cmd_mcp_tunnel_stop & mcp-tunnel stop
+echo -n "Test 8: cmd_mcp_tunnel_stop & mcp-tunnel stop dispatch... "
+(
+    resolve_env() {
+        TARGET_HOST="127.0.0.1"
+    }
+    lsof() {
+        echo "99999"
+    }
+    kill() {
+        return 0
+    }
+    stop_out1=$(cmd_mcp_tunnel stop dev)
+    stop_out2=$(cmd_mcp_tunnel_stop dev)
+    if echo "$stop_out1" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated" && \
+       echo "$stop_out2" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated"; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
 echo "All Model Context Protocol (MCP) tests passed successfully!"

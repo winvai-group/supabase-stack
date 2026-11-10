@@ -92,7 +92,8 @@ Verification & Helpers:
 
 Model Context Protocol (MCP) Commands:
   mcp-tunnel [env] [--port <p>] [-d]  Establish secure SSH tunnel to Studio MCP server
-  mcp-config [env] [--port <p>]       Generate AI client config snippets (Cursor, Claude, Antigravity)
+  mcp-tunnel stop [env]               Terminate active background MCP SSH tunnel (alias: mcp-tunnel-stop)
+  mcp-config [env] [--port <p>]       Generate AI client config snippets (Google Antigravity)
   mcp-status [env]                    Inspect active MCP security mode and loopback bindings
 
 Certificate & Image Caching (Untracked):

@@ -128,15 +128,100 @@ fi
     fi
 }
 
+# CLI command: Terminate active background MCP SSH tunnel
+cmd_mcp_tunnel_stop() {
+    local target_env="${TARGET_ENV:-dev}"
+    local custom_local_port=""
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            dev|stage|prod)
+                target_env="$1"
+                shift
+                ;;
+            --port|-p)
+                custom_local_port="$2"
+                shift 2
+                ;;
+            [0-9]*)
+                custom_local_port="$1"
+                shift
+                ;;
+            stop|--stop)
+                shift
+                ;;
+            *)
+                shift
+                ;;
+        esac
+    done
+
+    resolve_env "$target_env" 2>/dev/null || true
+
+    local local_port="$custom_local_port"
+    if [[ -z "$local_port" ]]; then
+        case "$target_env" in
+            dev)
+                local_port="${DEV_MCP_LOCAL_PORT:-${MCP_LOCAL_PORT:-${DEFAULT_MCP_DEV_LOCAL_PORT}}}"
+                ;;
+            stage)
+                local_port="${STAGE_MCP_LOCAL_PORT:-${DEFAULT_MCP_STAGE_LOCAL_PORT}}"
+                ;;
+            prod)
+                local_port="${PROD_MCP_LOCAL_PORT:-${DEFAULT_MCP_PROD_LOCAL_PORT}}"
+                ;;
+            *)
+                local_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
+                ;;
+        esac
+    fi
+
+    log_step "Stopping MCP SSH tunnel on 127.0.0.1:${local_port} (${target_env})..."
+
+    local -a pids=()
+    if command -v lsof >/dev/null 2>&1; then
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] && pids+=("$pid")
+        done < <(lsof -ti :"${local_port}" 2>/dev/null || true)
+    fi
+
+    if [[ ${#pids[@]} -eq 0 ]] && command -v fuser >/dev/null 2>&1; then
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] && pids+=("$pid")
+        done < <(fuser "${local_port}/tcp" 2>/dev/null || true)
+    fi
+
+    if [[ ${#pids[@]} -eq 0 ]] && command -v pgrep >/dev/null 2>&1; then
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] && pids+=("$pid")
+        done < <(pgrep -f "ssh.*-L ${local_port}:" 2>/dev/null || true)
+    fi
+
+    if [[ ${#pids[@]} -gt 0 ]]; then
+        for pid in "${pids[@]}"; do
+            kill -15 "$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
+        done
+        sleep 1
+        log_success "MCP SSH tunnel on 127.0.0.1:${local_port} (${target_env}) successfully terminated."
+    else
+        log_info "No active MCP SSH tunnel found on 127.0.0.1:${local_port} (${target_env})."
+    fi
+}
+
 # CLI command: Establish secure SSH tunnel for MCP access
 cmd_mcp_tunnel() {
     local target_env="${TARGET_ENV:-dev}"
     local custom_local_port=""
     local remote_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
     local background=0
+    local is_stop=0
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            stop|--stop|-k|kill|close)
+                is_stop=1
+                shift
+                ;;
             dev|stage|prod)
                 target_env="$1"
                 shift
@@ -155,6 +240,11 @@ cmd_mcp_tunnel() {
                 ;;
         esac
     done
+
+    if [[ "$is_stop" -eq 1 ]]; then
+        cmd_mcp_tunnel_stop "$target_env" ${custom_local_port:+--port "$custom_local_port"}
+        return 0
+    fi
 
     resolve_env "$target_env"
 
@@ -204,7 +294,7 @@ cmd_mcp_tunnel() {
             die "Failed to establish background MCP SSH tunnel (exit code $exit_code)."
         fi
         log_success "MCP SSH tunnel active in background on 127.0.0.1:${local_port}."
-        log_info "To close tunnel: kill \$(lsof -t -i:${local_port}) or pkill -f 'ssh.*-L ${local_port}:'"
+        log_info "To close tunnel: ./bin/supabase-stack mcp-tunnel stop ${target_env} (or: ./bin/supabase-stack mcp-tunnel-stop ${target_env})"
     else
         log_info "Press Ctrl+C to terminate tunnel."
         trap '_cleanup_askpass_helper "'"$helper_path"'" 2>/dev/null || true' INT TERM EXIT
