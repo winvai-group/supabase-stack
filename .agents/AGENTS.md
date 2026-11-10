@@ -60,3 +60,4 @@ Skills are loaded into agent context on demand:
 - **`manage-secrets`**: Triggered when generating keys, rotating JWT secrets, or configuring SMTP credentials.
 - **`studio-windows-access`**: Triggered when assisting Windows 11 host configuration, hosts file edits, or Dev CA installation.
 - **`server-hardening`**: Triggered when applying host firewall rules, SSH port hardening, VictoriaMetrics metrics, or Telegram watchdog bots.
+- **`secure-mcp`**: Triggered when configuring, tunneling, inspecting, or connecting AI assistants to Studio Model Context Protocol (MCP) servers.

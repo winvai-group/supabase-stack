@@ -113,6 +113,7 @@ This project implements the official Antigravity customization structure under [
 │   ├── secret-masking.md
 │   ├── network-routing.md
 │   ├── studio-security.md
+│   ├── mcp-security.md
 │   ├── multi-distro-support.md
 │   └── lifecycle-hooks-safety.md
 ├── skills/                   # Reusable engineering and operational workflows
@@ -120,7 +121,8 @@ This project implements the official Antigravity customization structure under [
 │   ├── verify-stack/         # Health probes & end-to-end integration tests
 │   ├── manage-secrets/       # Secret generation, masking & JWT/API key rotation
 │   ├── studio-windows-access/# Windows 11 browser integration & hosts management
-│   └── server-hardening/     # Standalone security hardening & monitoring
+│   ├── server-hardening/     # Standalone security hardening & monitoring
+│   └── secure-mcp/           # Secure Model Context Protocol tunneling & config
 ├── agents/                   # Custom specialized subagents
 │   ├── supabase-architect.md # Systems topology & Compose overlays advisor
 │   ├── deployment-verifier.md# Endpoint verification & health probe executor
