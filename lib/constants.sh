@@ -41,6 +41,9 @@ readonly DEFAULT_DEV_PROXY_PORT=8080
 # Model Context Protocol (MCP) Defaults
 readonly DEFAULT_MCP_MODE="disabled"
 readonly DEFAULT_MCP_LOCAL_PORT=8000
+readonly DEFAULT_MCP_DEV_LOCAL_PORT=8000
+readonly DEFAULT_MCP_STAGE_LOCAL_PORT=8001
+readonly DEFAULT_MCP_PROD_LOCAL_PORT=8002
 
 # Standard Operational Timeouts (Seconds)
 readonly DEFAULT_CONNECT_TIMEOUT_SEC=30

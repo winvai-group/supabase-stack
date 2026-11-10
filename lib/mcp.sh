@@ -130,8 +130,8 @@ fi
 
 # CLI command: Establish secure SSH tunnel for MCP access
 cmd_mcp_tunnel() {
-    local target_env="dev"
-    local local_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
+    local target_env="${TARGET_ENV:-dev}"
+    local custom_local_port=""
     local remote_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
     local background=0
 
@@ -142,7 +142,7 @@ cmd_mcp_tunnel() {
                 shift
                 ;;
             --port|-p)
-                local_port="$2"
+                custom_local_port="$2"
                 shift 2
                 ;;
             --background|-d)
@@ -157,6 +157,24 @@ cmd_mcp_tunnel() {
     done
 
     resolve_env "$target_env"
+
+    local local_port="$custom_local_port"
+    if [[ -z "$local_port" ]]; then
+        case "$target_env" in
+            dev)
+                local_port="${DEV_MCP_LOCAL_PORT:-${MCP_LOCAL_PORT:-${DEFAULT_MCP_DEV_LOCAL_PORT}}}"
+                ;;
+            stage)
+                local_port="${STAGE_MCP_LOCAL_PORT:-${DEFAULT_MCP_STAGE_LOCAL_PORT}}"
+                ;;
+            prod)
+                local_port="${PROD_MCP_LOCAL_PORT:-${DEFAULT_MCP_PROD_LOCAL_PORT}}"
+                ;;
+            *)
+                local_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
+                ;;
+        esac
+    fi
 
     if [[ -z "${TARGET_HOST:-}" ]]; then
         die "Target host for environment '${target_env}' is not configured."
@@ -204,56 +222,69 @@ cmd_mcp_tunnel() {
     fi
 }
 
-# CLI command: Print ready-to-use MCP client configurations
+# CLI command: Print ready-to-use MCP client configurations (Google Antigravity)
 cmd_mcp_config() {
-    local target_env="${1:-dev}"
-    local port="${2:-${DEFAULT_MCP_LOCAL_PORT:-8000}}"
+    local target_env="${TARGET_ENV:-dev}"
+    local custom_port=""
 
-    resolve_env "$target_env"
-    local endpoint_url="http://127.0.0.1:${port}/mcp"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            dev|stage|prod)
+                target_env="$1"
+                shift
+                ;;
+            --port|-p)
+                custom_port="$2"
+                shift 2
+                ;;
+            [0-9]*)
+                custom_port="$1"
+                shift
+                ;;
+            *)
+                shift
+                ;;
+        esac
+    done
 
-    echo "=============================================================================="
-    echo " Supabase Stack - Model Context Protocol (MCP) Client Configuration"
-    echo " Target Environment: ${target_env} | Local Endpoint: ${endpoint_url}"
-    echo "=============================================================================="
-    echo ""
-    echo "1. Cursor / Windsurf (.cursor/mcp.json):"
+    resolve_env "$target_env" 2>/dev/null || true
+
+    local port="$custom_port"
+    if [[ -z "$port" ]]; then
+        case "$target_env" in
+            dev)
+                port="${DEV_MCP_LOCAL_PORT:-${MCP_LOCAL_PORT:-${DEFAULT_MCP_DEV_LOCAL_PORT}}}"
+                ;;
+            stage)
+                port="${STAGE_MCP_LOCAL_PORT:-${DEFAULT_MCP_STAGE_LOCAL_PORT}}"
+                ;;
+            prod)
+                port="${PROD_MCP_LOCAL_PORT:-${DEFAULT_MCP_PROD_LOCAL_PORT}}"
+                ;;
+            *)
+                port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
+                ;;
+        esac
+    fi
+
     cat <<EOF
 {
   "mcpServers": {
-    "supabase-${target_env}": {
-      "url": "${endpoint_url}"
+    "supabase": {
+      "serverUrl": "http://${DEFAULT_LOOPBACK_IP}:${port}/mcp?read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"
+    }
+  }
+}
+
+
+{
+  "mcpServers": {
+    "supabase": {
+      "serverUrl": "http://${DEFAULT_LOOPBACK_IP}:${port}/mcp?features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"
     }
   }
 }
 EOF
-
-    echo ""
-    echo "2. Claude Desktop (claude_desktop_config.json):"
-    cat <<EOF
-{
-  "mcpServers": {
-    "supabase-${target_env}": {
-      "url": "${endpoint_url}"
-    }
-  }
-}
-EOF
-
-    echo ""
-    echo "3. Google Antigravity (.agents/mcp_config.json):"
-    cat <<EOF
-{
-  "mcpServers": {
-    "supabase-${target_env}": {
-      "url": "${endpoint_url}"
-    }
-  }
-}
-EOF
-    echo ""
-    echo "Note: Ensure tunnel is active via './bin/supabase-stack mcp-tunnel ${target_env} --port ${port}'."
-    echo "=============================================================================="
 }
 
 # CLI command: Query MCP operational status

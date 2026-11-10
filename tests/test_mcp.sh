@@ -189,19 +189,25 @@ EOF
 echo "PASS"
 
 # 5. Test cmd_mcp_config generation
-echo -n "Test 5: cmd_mcp_config snippet generation... "
+echo -n "Test 5: cmd_mcp_config snippet generation (Google Antigravity)... "
 (
     resolve_env() {
         TARGET_HOST="127.0.0.1"
     }
-    cfg_out=$(cmd_mcp_config dev 8000)
-    if echo "$cfg_out" | grep -q "http://127.0.0.1:8000/mcp" && \
-       echo "$cfg_out" | grep -q ".cursor/mcp.json" && \
-       echo "$cfg_out" | grep -q "claude_desktop_config.json" && \
-       echo "$cfg_out" | grep -q ".agents/mcp_config.json"; then
-        exit 0
+    cfg_dev=$(cmd_mcp_config dev)
+    if ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"' || \
+       ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"'; then
+        exit 1
     fi
-    exit 1
+    cfg_stage=$(cmd_mcp_config stage)
+    if ! echo "$cfg_stage" | grep -q 'http://127.0.0.1:8001/mcp'; then
+        exit 1
+    fi
+    cfg_prod=$(cmd_mcp_config prod)
+    if ! echo "$cfg_prod" | grep -q 'http://127.0.0.1:8002/mcp'; then
+        exit 1
+    fi
+    exit 0
 )
 echo "PASS"
 
