@@ -40,6 +40,9 @@ When executing any task or generating code, all subagents and skills MUST strict
 7. **Network Proxy Routing & Known Hosts Remediation**:
    - Public IP traffic can pass through the centralized jump host defined in `config/supabase-stack.conf` (`USE_JUMP_HOST`, `JUMP_HOST`) using the `--jump` CLI flag when direct egress is restricted.
    - Host key mismatches from server re-creation or OS reinstall are remediated automatically and safely via `lib/known_hosts.sh` without destructive manual host file deletion.
+8. **Documentation Synchronization & Bilingual Parity**:
+   - Every codebase enhancement MUST be documented synchronously in both `README.md` and `README_RU.md`.
+   - Run `.agents/scripts/check-readme-sync.sh --pre-commit` prior to committing to ensure 100% doc sync and structural symmetry.
 
 ---
 

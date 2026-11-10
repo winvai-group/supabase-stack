@@ -66,6 +66,7 @@ Supabase Stack предоставляет автоматизированный �
 - **Кастомные шаблоны email**: Адаптивные HTML-шаблоны для подтверждения почты, восстановления пароля, входа по волшебной ссылке и приглашений.
 - **Интеграция S3**: Полноценный эндпоинт `/storage/v1/s3` с поддержкой ключей SigV4 и совместимостью с AWS CLI и SDK.
 - **Защищённый Model Context Protocol (MCP)**: Официальная self-hosting архитектура Supabase с нулевой внешней экспозицией (Envoy RBAC блокирует WAN по умолчанию), привязкой к loopback, управлением зашифрованным SSH-туннелем (`bin/supabase-stack mcp-tunnel`) и генератором клиентских конфигураций для AI-ассистентов (Antigravity, Cursor, Claude Desktop).
+- **Автоматизированная синхронизация документации**: Непрерывное соответствие между изменениями в кодовой базе и двуязычной документацией (`README.md` и `README_RU.md`), контролируемое pre-commit хуками git и автоматизированным аудитором (`.agents/scripts/check-readme-sync.sh`).
 
 ---
 
@@ -79,13 +80,17 @@ supabase-stack/
 │   ├── common.sh                 # Общие функции, логгер, бэкапы с миллисекундами, таймауты
 │   ├── constants.sh              # Единый реестр портов, таймаутов, URL и системных лимитов
 │   ├── config.sh                 # Парсер конфигурации и переключатель профилей окружений
+│   ├── cli.sh                    # Парсер командной строки CLI и диспетчер команд
 │   ├── known_hosts.sh            # Точечная безопасная очистка known_hosts и ssh-keyscan
-│   ├── ssh.sh                    # Обертка SSH/SCP с askpass и поддержкой jump-хоста
+│   ├── ssh.sh                    # Фасадная обертка SSH/SCP
+│   ├── ssh_auth.sh               # Аутентификация SSH, ключи и обработчик askpass
+│   ├── ssh_transport.sh          # Транспортный уровень SSH/SCP, повторы и запуск команд
 │   ├── docker.sh                 # Диспетчер Docker Compose и команд run.sh
 │   ├── ssl.sh                    # Генератор сертификатов OpenSSL SAN и управление Let's Encrypt
 │   ├── templates.sh              # Развертывание HTML-шаблонов писем и настройка GoTrue
 │   ├── superuser.sh              # Лишение Studio прав суперпользователя и перенос схемы public
 │   ├── mask.sh                   # Фильтр потока для маскирования секретов и паролей в консоли
+│   ├── mcp.sh                    # Политики RBAC и оркестрация SSH-туннелей Model Context Protocol
 │   ├── upstream.sh               # Диспетчер оригинальных скриптов Docker и их флагов
 │   ├── studio.sh                 # Извлечение учетных данных Studio и настройка доступа Windows 11
 │   ├── deploy.sh                 # Подготовка хоста, синхронизация и запуск стека
@@ -98,17 +103,42 @@ supabase-stack/
 │   ├── firewall_sec.sh           # Автономный 3-портовый файрвол и изоляция DOCKER-USER
 │   ├── monitoring_sec.sh         # Настройка мониторинга VictoriaMetrics
 │   ├── telegram_sec.sh           # Установка сторожевого демона и мульти-хостового Telegram-бота
+│   ├── telegram_deploy.sh        # Сборка окружения и развертывание сервиса Telegram-бота
 │   ├── harden.sh                 # Главный оркестратор усиления безопасности хоста
 │   └── preflight.sh              # Проверка внешних зеркал и сетевой доступности
+├── .githooks/                    # Git-хуки жизненного цикла
+│   └── pre-commit                # Автоматический pre-commit гейт (аудит секретов и синхронизация документации)
 ├── AGENTS.md                     # Операционные стандарты и инварианты агентов Antigravity
 ├── .agents/                      # Каталог кастомизаций Antigravity
 │   ├── AGENTS.md                 # Правила каталога кастомизаций
 │   ├── rules/                    # Модульные правила-ограничения
+│   │   ├── upstream-invariance.md
+│   │   ├── zero-hardcoded-config.md
+│   │   ├── anti-hang-timeouts.md
+│   │   ├── backup-invariant.md
+│   │   ├── modular-architecture.md
+│   │   ├── secret-masking.md
+│   │   ├── network-routing.md
+│   │   ├── studio-security.md
+│   │   ├── mcp-security.md
+│   │   ├── readme-sync-invariant.md
+│   │   ├── multi-distro-support.md
+│   │   └── lifecycle-hooks-safety.md
 │   ├── skills/                   # Повторно используемые рабочие процессы (скиллы)
+│   │   ├── deploy-environment/   # Развертывание и провижининг
+│   │   ├── verify-stack/         # Сквозная проверка и тесты здоровья
+│   │   ├── manage-secrets/       # Генерация, маскирование и ротация секретов
+│   │   ├── studio-windows-access/# Интеграция с браузером Windows 11 и hosts
+│   │   ├── server-hardening/     # Автономное усиление безопасности хоста
+│   │   └── secure-mcp/           # Безопасный туннель и конфигурация MCP
 │   ├── agents/                   # Специализированные субагенты
 │   ├── hooks.json                # Обработчики событий жизненного цикла
 │   ├── mcp_config.json           # Определение серверов Model Context Protocol
 │   ├── scripts/                  # Скрипты аудита и валидации
+│   │   ├── audit-secrets.sh      # Аудит отсутствия секретов и операционных литералов
+│   │   ├── check-readme-sync.sh  # Проверка синхронизации документации
+│   │   ├── post-tool-audit.sh    # Обработчик PostToolUse проверки
+│   │   └── pre-tool-audit.sh     # Обработчик PreToolUse гейта безопасности
 │   └── plugins/                  # Плагины рабочей области
 ├── cache/                        # Локальное хранилище кэша сертификатов и образов
 │   ├── certs/                    # Архивы Let's Encrypt (stage, prod)
@@ -127,6 +157,7 @@ supabase-stack/
 │   └── docker-compose.custom.yml # Оверлей Compose для шаблонов email и dev SSL
 ├── scripts/                      # Скрипты автоматизации для Windows 11
 │   ├── Manage-HostsFile.ps1      # Управление файлом hosts с бэкапом и восстановлением
+│   ├── Start-McpTunnel.ps1       # Оркестратор защищенного MCP SSH-туннеля для Windows 11
 │   └── Modules/HostsManager/     # Модуль PowerShell (PSM1 / PSD1)
 ├── services/                     # Фоновые службы и демоны
 │   ├── supabase-exporter.sh      # Экспортер метрик контейнеров Supabase в Prometheus
@@ -155,11 +186,14 @@ supabase-stack/
 │   ├── test_cache.sh             # Тесты локального кэша сертификатов и образов
 │   ├── test_hosts.sh             # Тесты модуля управления hosts
 │   ├── test_docker.sh            # Тесты интеграции с Docker
-│   ├── test_core_modules.sh      # Тесты модулей ядра стека
+│   ├── test_modules.sh           # Тесты модулей ядра стека
 │   ├── test_harden.sh            # Тесты усиления безопасности и мониторинга
 │   ├── test_agents.sh            # Тесты каталога кастомизаций Antigravity
-│   ├── test_constants.sh         # Тесты констант и проверки зеркал
+│   ├── test_preflight.sh         # Тесты констант и проверки зеркал
+│   ├── test_mcp.sh               # Модульные тесты Model Context Protocol (MCP)
 │   ├── test_ssh.sh               # Тесты SSH, SCP и Jump-хоста
+│   ├── test_readme_sync.sh       # Тесты синхронизации документации
+│   ├── coverage_analyzer.py      # Анализатор покрытия кода и неиспользуемых функций
 │   └── run_all.sh                # Главный скрипт запуска всей тестовой сюиты
 ├── supabase-master/              # Официальный репозиторий Supabase (read-only)
 │   └── docker/                   # Вендорные файлы Compose и утилиты
@@ -619,18 +653,36 @@ PROD_SUDO_PASS=""
 ./bin/supabase-stack -e prod -j verify
 ```
 
-#### `mcp-tunnel` / `mcp-config` / `mcp-status`
+#### `mcp-tunnel` / `mcp-tunnel-stop` / `mcp-config` / `mcp-status`
 Управление защищённым подключением к Model Context Protocol через зашифрованный SSH-туннель в соответствии с официальным стандартом Supabase:
 ```bash
-# Поднять зашифрованный SSH-туннель (проброс локального порта 8000 на 127.0.0.1:8000 удаленного хоста)
+# Поднять зашифрованный SSH-туннель (проброс локального порта 8000 на 127.0.0.1:8000 удаленного хоста, интерактивный режим)
 ./bin/supabase-stack mcp-tunnel dev
+
+# Запустить SSH-туннель в фоновом режиме на указанном локальном порту
 ./bin/supabase-stack mcp-tunnel stage --port 8000 --background
 
-# Сгенерировать готовые сниппеты конфигураций для Cursor, Claude Desktop и Antigravity
+# Завершить активный фоновый SSH-туннель (алиас: mcp-tunnel-stop)
+./bin/supabase-stack mcp-tunnel stop stage
+./bin/supabase-stack mcp-tunnel-stop stage
+
+# Сгенерировать готовые сниппеты конфигураций AI-клиентов (режимы read-only и read-write для Google Antigravity)
 ./bin/supabase-stack mcp-config dev
 
 # Проверить статус изоляции MCP и привязку портов на целевом сервере
 ./bin/supabase-stack mcp-status dev
+```
+
+Для рабочих станций под управлением Windows 11 предусмотрен скрипт PowerShell [`scripts/Start-McpTunnel.ps1`](file:///home/antigravity/antigtavity-projects/supabase-stack/scripts/Start-McpTunnel.ps1):
+```powershell
+# Интерактивный туннель к dev-окружению
+.\scripts\Start-McpTunnel.ps1 -Environment dev
+
+# Фоновый туннель к staging VPS
+.\scripts\Start-McpTunnel.ps1 -Environment stage -Background
+
+# Остановка активного туннеля на порту 8000
+.\scripts\Start-McpTunnel.ps1 -Stop -LocalPort 8000
 ```
 
 #### `security-check`
@@ -1211,10 +1263,22 @@ Let's Encrypt ограничивает выпуск одинаковых сер�
 
 ## 17. Автоматизированное тестирование
 
-Запуск полной тестовой сюиты, покрывающей разбор аргументов CLI, потоковое маскирование секретов, парсер конфигурации, генерацию сертификатов SSL, интеграцию с Docker Compose и сетевые подключения SSH:
+Запуск полной тестовой сюиты, покрывающей разбор аргументов CLI, потоковое маскирование секретов, парсер конфигурации, генерацию сертификатов SSL, интеграцию с Docker Compose, сетевые подключения SSH, MCP-туннели и синхронизацию документации:
 ```bash
 ./tests/run_all.sh
 ```
+
+### Аудит документации и отсутствие утечек секретов
+Перед выполнением любого коммита (в особенности в ветку `develop`), выполните автоматизированную проверку:
+```bash
+# Проверка синхронизации документации и двуязычного паритета
+bash .agents/scripts/check-readme-sync.sh --pre-commit
+
+# Аудит репозитория на отсутствие жестко закодированных учетных данных и реальных IP-адресов
+bash .agents/scripts/audit-secrets.sh
+```
+
+Git-хук `pre-commit` автоматически настроен в `.githooks/pre-commit` (`git config core.hooksPath .githooks`), гарантируя выполнение обеих проверок перед каждым коммитом.
 
 ---
 

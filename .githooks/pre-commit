@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# .githooks/pre-commit - Git Pre-Commit Hook for Supabase Stack
+# ==============================================================================
+# 1. Enforces Zero Hardcoded Operational Data & Secret Leakage Invariant.
+# 2. Enforces Documentation Parity & Synchronization (README.md / README_RU.md).
+# ==============================================================================
+set -Eeuo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+
+echo "=== Running Supabase Stack Pre-Commit Verification Gate ==="
+
+# 1. Secret, operational IP and credential audit
+if [[ -f "${REPO_ROOT}/.agents/scripts/audit-secrets.sh" ]]; then
+    echo ">> [1/2] Auditing repository for prohibited secrets and operational literals..."
+    bash "${REPO_ROOT}/.agents/scripts/audit-secrets.sh"
+else
+    echo ">> [1/2] Warning: .agents/scripts/audit-secrets.sh not found, skipping secret audit."
+fi
+
+# 2. Documentation and bilingual sync audit
+if [[ -f "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh" ]]; then
+    echo ">> [2/2] Verifying README.md and README_RU.md codebase parity..."
+    bash "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh" --pre-commit
+else
+    echo ">> [2/2] Warning: .agents/scripts/check-readme-sync.sh not found, skipping doc audit."
+fi
+
+echo "=== [PRE-COMMIT PASSED] Codebase, secrets, and documentation verified ==="
+exit 0

@@ -94,6 +94,11 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 - **English Mandatory**: All code, shell scripts, Python services, PowerShell modules, commit messages, and primary documentation (`README.md`, `docs/*`, `.agents/*`) MUST be written in professional English.
 - **Russian Exclusively Permitted**: Russian is permitted ONLY in `README_RU.md` and chat explanations to the user.
 - **Clickable File Links**: Always use clickable GitHub-style markdown file links with the `file://` scheme when referencing files and code symbols (e.g. [`bin/supabase-stack`](file:///home/antigravity/antigtavity-projects/supabase-stack/bin/supabase-stack)).
+- **Mandatory Documentation Synchronization**: Every modification to the codebase (CLI commands, flags, configuration options, scripts, or operational workflows) MUST immediately be documented in both [`README.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README.md) and [`README_RU.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README_RU.md). Documentation must always accurately reflect the codebase.
+- **Pre-Commit Documentation Verification**: Prior to creating any git commit—especially into `develop`—documentation synchronization and secret hygiene MUST be verified using:
+  ```bash
+  bash .agents/scripts/check-readme-sync.sh --pre-commit
+  ```
 
 ---
 
@@ -114,6 +119,7 @@ This project implements the official Antigravity customization structure under [
 │   ├── network-routing.md
 │   ├── studio-security.md
 │   ├── mcp-security.md
+│   ├── readme-sync-invariant.md
 │   ├── multi-distro-support.md
 │   └── lifecycle-hooks-safety.md
 ├── skills/                   # Reusable engineering and operational workflows
@@ -131,7 +137,9 @@ This project implements the official Antigravity customization structure under [
 ├── mcp_config.json           # Workspace Model Context Protocol server definitions
 ├── scripts/                  # Automated helper & audit scripts
 │   ├── audit-secrets.sh
-│   └── validate-config.sh
+│   ├── check-readme-sync.sh
+│   ├── post-tool-audit.sh
+│   └── pre-tool-audit.sh
 └── plugins/                  # Workspace bundled plugins
     └── supabase-stack-ops/
         └── plugin.json

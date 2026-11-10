@@ -67,6 +67,7 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
 - **Custom Email Templates**: Pre-configured responsive HTML templates for sign-up, password recovery, magic links, user invitations, and email changes.
 - **S3 Protocol Gateway**: Full SigV4 AWS S3 protocol compatibility for bucket and object operations at `/storage/v1/s3`.
 - **Secure Model Context Protocol (MCP)**: Official Supabase self-hosting MCP architecture with zero WAN exposure (Envoy RBAC blocked by default), localhost loopback binding, encrypted SSH tunnel orchestration (`bin/supabase-stack mcp-tunnel`), and client configuration generator for AI agent integrations (Antigravity, Cursor, Claude Desktop).
+- **Automated Documentation Synchronization & Parity**: Continuous synchronization between codebase enhancements and bilingual documentation (`README.md` and `README_RU.md`) enforced via git pre-commit hooks and automated verification tooling (`.agents/scripts/check-readme-sync.sh`).
 
 ---
 
@@ -80,13 +81,17 @@ supabase-stack/
 │   ├── common.sh                 # Shared utilities, logging, millisecond backup, timeouts
 │   ├── constants.sh              # Single Source of Truth for ports, timeouts, URLs, and limits
 │   ├── config.sh                 # Configuration loader and environment profile resolver
+│   ├── cli.sh                    # CLI command-line parser and argument dispatcher
 │   ├── known_hosts.sh            # Safe targeted known_hosts entry removal & ssh-keyscan
-│   ├── ssh.sh                    # SSH / SCP wrapper with askpass and jump-host support
+│   ├── ssh.sh                    # SSH / SCP wrapper facade
+│   ├── ssh_auth.sh               # SSH authentication, key handling, and askpass helper
+│   ├── ssh_transport.sh          # Remote command execution, transport retry, and file copy
 │   ├── docker.sh                 # Docker Compose and upstream run.sh dispatcher
 │   ├── ssl.sh                    # OpenSSL self-signed and Let's Encrypt certificate manager
 │   ├── templates.sh              # Responsive email templates and GoTrue integration
 │   ├── superuser.sh              # Studio non-superuser enforcer and DB object reassigner
 │   ├── mask.sh                   # Stream filter masking passwords and secrets on stdout
+│   ├── mcp.sh                    # Model Context Protocol (MCP) RBAC and SSH tunnel tooling
 │   ├── upstream.sh               # Upstream Docker script and utility flag dispatcher
 │   ├── studio.sh                 # Studio credentials extractor and Windows 11 access helpers
 │   ├── deploy.sh                 # Host bootstrap, synchronization, and stack launcher
@@ -99,17 +104,42 @@ supabase-stack/
 │   ├── firewall_sec.sh           # Standalone 3-port firewall & DOCKER-USER isolation
 │   ├── monitoring_sec.sh         # VictoriaMetrics monitoring setup & metrics exporter
 │   ├── telegram_sec.sh           # Multi-host Telegram watchdog & bot installer
+│   ├── telegram_deploy.sh        # Telegram bot environment packaging and deployment
 │   ├── harden.sh                 # Master host security hardening orchestrator
 │   └── preflight.sh              # Pre-flight upstream mirror and network validation
+├── .githooks/                    # Git lifecycle hooks
+│   └── pre-commit                # Automated pre-commit gate (secret audit & doc sync)
 ├── AGENTS.md                     # Antigravity agent operational guidelines & invariants
 ├── .agents/                      # Antigravity workspace customization catalog
 │   ├── AGENTS.md                 # Rules applicable within the customization catalog
 │   ├── rules/                    # Modular constraint rules (YAML frontmatter)
+│   │   ├── upstream-invariance.md
+│   │   ├── zero-hardcoded-config.md
+│   │   ├── anti-hang-timeouts.md
+│   │   ├── backup-invariant.md
+│   │   ├── modular-architecture.md
+│   │   ├── secret-masking.md
+│   │   ├── network-routing.md
+│   │   ├── studio-security.md
+│   │   ├── mcp-security.md
+│   │   ├── readme-sync-invariant.md
+│   │   ├── multi-distro-support.md
+│   │   └── lifecycle-hooks-safety.md
 │   ├── skills/                   # Reusable operational & engineering workflows
+│   │   ├── deploy-environment/   # Multi-tier provisioning & deployment
+│   │   ├── verify-stack/         # Health probes & end-to-end integration tests
+│   │   ├── manage-secrets/       # Secret generation, masking & JWT/API key rotation
+│   │   ├── studio-windows-access/# Windows 11 browser integration & hosts management
+│   │   ├── server-hardening/     # Standalone security hardening & monitoring
+│   │   └── secure-mcp/           # Secure Model Context Protocol tunneling & config
 │   ├── agents/                   # Custom specialized subagents
 │   ├── hooks.json                # PreToolUse, PostToolUse and Stop event hooks
 │   ├── mcp_config.json           # Workspace Model Context Protocol server definitions
 │   ├── scripts/                  # Automated helper & audit scripts
+│   │   ├── audit-secrets.sh      # Zero secret and operational data audit
+│   │   ├── check-readme-sync.sh  # Documentation & bilingual sync checker
+│   │   ├── post-tool-audit.sh    # PostToolUse verification handler
+│   │   └── pre-tool-audit.sh     # PreToolUse safety gate handler
 │   └── plugins/                  # Workspace bundled plugins
 ├── cache/                        # Local untracked storage for certs & container images
 │   ├── certs/                    # Let's Encrypt archives (stage, prod)
@@ -128,6 +158,7 @@ supabase-stack/
 │   └── docker-compose.custom.yml # Compose layer for email templates & dev SSL
 ├── scripts/                      # Client automation scripts & PowerShell modules
 │   ├── Manage-HostsFile.ps1      # Windows 11 hosts file manager with backup & restore
+│   ├── Start-McpTunnel.ps1       # Windows 11 secure MCP SSH tunnel orchestrator
 │   └── Modules/HostsManager/     # PowerShell Script Module (PSM1 / PSD1)
 ├── services/                     # Background services & daemons
 │   ├── supabase-exporter.sh      # Supabase Docker container Prometheus metrics exporter
@@ -156,11 +187,14 @@ supabase-stack/
 │   ├── test_cache.sh             # SSL certificate & image cache tests
 │   ├── test_hosts.sh             # lib/hosts.sh unit tests
 │   ├── test_docker.sh            # lib/docker.sh unit tests
-│   ├── test_core_modules.sh      # Core modules unit & mock tests
+│   ├── test_modules.sh           # Core modules unit & mock tests
 │   ├── test_harden.sh            # Security hardening & monitoring unit tests
 │   ├── test_agents.sh            # Antigravity catalog & agents tests
-│   ├── test_constants.sh         # Constants & pre-flight tests
+│   ├── test_preflight.sh         # Constants & pre-flight mirror sweep tests
+│   ├── test_mcp.sh               # Model Context Protocol (MCP) unit tests
 │   ├── test_ssh.sh               # Remote connectivity and jump-host tests
+│   ├── test_readme_sync.sh       # Documentation & bilingual sync unit tests
+│   ├── coverage_analyzer.py      # Code coverage & dead-code analyzer
 │   └── run_all.sh                # Test suite master runner
 ├── supabase-master/              # Official upstream Supabase repository (read-only)
 │   └── docker/                   # Upstream compose files and utility scripts
@@ -619,18 +653,36 @@ Runs end-to-end integration health checks: container status, authenticated Studi
 ./bin/supabase-stack -e prod -j verify
 ```
 
-#### `mcp-tunnel` / `mcp-config` / `mcp-status`
+#### `mcp-tunnel` / `mcp-tunnel-stop` / `mcp-config` / `mcp-status`
 Manages secure Model Context Protocol access via encrypted SSH tunnel in accordance with official Supabase self-hosting standards:
 ```bash
-# Establish secure SSH tunnel forwarding local port 8000 to remote host 127.0.0.1:8000
+# Establish secure SSH tunnel forwarding local port 8000 to remote host 127.0.0.1:8000 (foreground)
 ./bin/supabase-stack mcp-tunnel dev
+
+# Establish background SSH tunnel on custom local port
 ./bin/supabase-stack mcp-tunnel stage --port 8000 --background
 
-# Generate client configuration snippets for Cursor, Claude Desktop, and Antigravity
+# Terminate active background SSH tunnel (alias: mcp-tunnel-stop)
+./bin/supabase-stack mcp-tunnel stop stage
+./bin/supabase-stack mcp-tunnel-stop stage
+
+# Generate AI client configuration snippets (Google Antigravity read-only and read-write modes)
 ./bin/supabase-stack mcp-config dev
 
-# Inspect remote MCP security posture and port bindings
+# Inspect remote MCP security posture and loopback port bindings
 ./bin/supabase-stack mcp-status dev
+```
+
+For Windows 11 workstations, use the dedicated PowerShell script [`scripts/Start-McpTunnel.ps1`](file:///home/antigravity/antigtavity-projects/supabase-stack/scripts/Start-McpTunnel.ps1):
+```powershell
+# Foreground tunnel to dev environment
+.\scripts\Start-McpTunnel.ps1 -Environment dev
+
+# Background tunnel to staging VPS
+.\scripts\Start-McpTunnel.ps1 -Environment stage -Background
+
+# Stop active tunnel on port 8000
+.\scripts\Start-McpTunnel.ps1 -Stop -LocalPort 8000
 ```
 
 #### `security-check`
@@ -1211,10 +1263,22 @@ Downloading the full container stack (~3.5 GB) from public registries on every c
 
 ## 17. Verification & Testing
 
-Execute the automated test suite covering CLI parsing, secret masking, configuration loading, SSL generation, Docker Compose dispatching, and SSH connectivity:
+Execute the automated test suite covering CLI parsing, secret masking, configuration loading, SSL generation, Docker Compose dispatching, SSH connectivity, MCP tunnels, and documentation synchronization:
 ```bash
 ./tests/run_all.sh
 ```
+
+### Documentation & Secret Audits
+Prior to creating any git commit (especially into `develop`), execute the automated verification checks:
+```bash
+# Verify documentation synchronization and bilingual parity
+bash .agents/scripts/check-readme-sync.sh --pre-commit
+
+# Audit repository for hardcoded credentials, tokens, or operational literals
+bash .agents/scripts/audit-secrets.sh
+```
+
+The git pre-commit hook is automatically configured in `.githooks/pre-commit` (`git config core.hooksPath .githooks`), safeguarding both checks on every commit.
 
 ---
 

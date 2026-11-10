@@ -39,6 +39,8 @@ bash "${SCRIPT_DIR}/test_mcp.sh"
 echo ""
 bash "${SCRIPT_DIR}/test_ssh.sh"
 echo ""
+bash "${SCRIPT_DIR}/test_readme_sync.sh"
+echo ""
 python3 "${SCRIPT_DIR}/coverage_analyzer.py"
 
 echo ""
