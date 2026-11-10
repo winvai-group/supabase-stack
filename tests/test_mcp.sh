@@ -246,10 +246,14 @@ echo -n "Test 7: cmd_mcp_tunnel argument parsing & mock invocation... "
         return 0
     }
     tunnel_out=$(cmd_mcp_tunnel dev --port 8000 --background)
-    if echo "$tunnel_out" | grep -q "SSH_TUNNEL_EXEC: -f -N -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
-        exit 0
+    if ! echo "$tunnel_out" | grep -q "SSH_TUNNEL_EXEC: -f -N -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
+        exit 1
     fi
-    exit 1
+    tunnel_fg=$(cmd_mcp_tunnel dev --port 8000)
+    if ! echo "$tunnel_fg" | grep -q "SSH_TUNNEL_EXEC: -N -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
+        exit 1
+    fi
+    exit 0
 )
 echo "PASS"
 

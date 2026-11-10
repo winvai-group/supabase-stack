@@ -118,6 +118,11 @@ _build_ssh_opts() {
     echo "${opts[@]}"
 }
 
+# Public helper for building SSH options
+build_ssh_options() {
+    _build_ssh_opts "$@"
+}
+
 # Build common SCP options
 _build_scp_opts() {
     local kh_file

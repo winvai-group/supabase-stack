@@ -79,6 +79,11 @@ kh_file=$(get_known_hosts_file)
 if [[ -n "$kh_file" ]]; then
     opts=$(_build_ssh_opts)
     scp_opts=$(_build_scp_opts)
+    pub_opts=$(build_ssh_options)
+    if [[ -z "$pub_opts" ]]; then
+        echo "FAIL: build_ssh_options returned empty"
+        exit 1
+    fi
     TARGET_AUTH_METHOD="password"
     TARGET_PASS="testpass"
     if _needs_askpass; then

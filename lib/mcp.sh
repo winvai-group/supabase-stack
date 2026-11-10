@@ -165,17 +165,42 @@ cmd_mcp_tunnel() {
     log_step "Establishing secure MCP SSH tunnel to ${target_env} (${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT})"
     log_info "Tunnel routing: http://127.0.0.1:${local_port} -> ${TARGET_HOST}:127.0.0.1:${remote_port}"
 
-    local ssh_opts
-    ssh_opts=$(build_ssh_options "$target_env")
+    local helper_path=""
+    if type _needs_askpass >/dev/null 2>&1 && _needs_askpass; then
+        helper_path=$(_build_askpass_helper)
+    fi
 
-    # shellcheck disable=SC2086
+    local -a ssh_opts=()
+    read -r -a ssh_opts <<< "$(build_ssh_options "$target_env")"
+
+    local exit_code=0
     if [[ "$background" -eq 1 ]]; then
-        ssh -f -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" $ssh_opts "${TARGET_USER}@${TARGET_HOST}"
+        if [[ -n "$helper_path" ]]; then
+            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+                ssh -f -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+        else
+            ssh -f -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+        fi
+        _cleanup_askpass_helper "$helper_path"
+        if [[ $exit_code -ne 0 ]]; then
+            die "Failed to establish background MCP SSH tunnel (exit code $exit_code)."
+        fi
         log_success "MCP SSH tunnel active in background on 127.0.0.1:${local_port}."
         log_info "To close tunnel: kill \$(lsof -t -i:${local_port}) or pkill -f 'ssh.*-L ${local_port}:'"
     else
         log_info "Press Ctrl+C to terminate tunnel."
-        ssh -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" $ssh_opts "${TARGET_USER}@${TARGET_HOST}"
+        trap '_cleanup_askpass_helper "'"$helper_path"'" 2>/dev/null || true' INT TERM EXIT
+        if [[ -n "$helper_path" ]]; then
+            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+                ssh -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+        else
+            ssh -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+        fi
+        trap - INT TERM EXIT
+        _cleanup_askpass_helper "$helper_path"
+        if [[ $exit_code -ne 0 && $exit_code -ne 130 ]]; then
+            die "MCP SSH tunnel terminated with error (exit code $exit_code)."
+        fi
     fi
 }
 
