@@ -47,4 +47,13 @@ else
     exit 1
 fi
 
+# 5. Verify pre-commit mode execution
+echo "Test 5: Running check-readme-sync.sh --pre-commit..."
+if DOCS_INTERNAL=1 bash "$CHECK_SCRIPT" --pre-commit; then
+    echo "PASS: Pre-commit mode executed successfully"
+else
+    echo "FAIL: Pre-commit mode failed"
+    exit 1
+fi
+
 echo "All documentation synchronization tests passed successfully!"

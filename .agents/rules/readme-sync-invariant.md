@@ -15,6 +15,10 @@ description: "Mandatory synchronization and verification of README.md and README
      bash .agents/scripts/check-readme-sync.sh --pre-commit
      ```
    - If any code in `bin/`, `lib/`, `overlays/`, `config/`, `scripts/`, or `services/` is modified, the commit MUST include corresponding updates to `README.md` and `README_RU.md` unless the change is strictly internal without operational or documentation impact.
+   - For changes that are strictly internal (e.g. bug fixes, internal refactoring, test adjustments, or workspace settings) with zero documentation impact, commits can be confirmed with:
+     ```bash
+     DOCS_INTERNAL=1 git commit -m "..."
+     ```
 
 3. **Bilingual Structural Symmetry**:
    - `README.md` and `README_RU.md` MUST maintain identical structural parity:

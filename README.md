@@ -1278,7 +1278,7 @@ bash .agents/scripts/check-readme-sync.sh --pre-commit
 bash .agents/scripts/audit-secrets.sh
 ```
 
-The git pre-commit hook is automatically configured in `.githooks/pre-commit` (`git config core.hooksPath .githooks`), safeguarding both checks on every commit.
+The git pre-commit hook is automatically configured in `.githooks/pre-commit` (`git config core.hooksPath .githooks`), safeguarding both checks on every commit. For strictly internal changes without documentation impact, commits can be confirmed with `DOCS_INTERNAL=1 git commit`.
 
 ---
 

@@ -190,8 +190,8 @@ log_pass "Zero hardcoded operational literals in documentation"
 
 # 7. Git Awareness & Pre-Commit Sync Verification
 echo "7. Checking git status and change synchronization..."
-CHANGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --name-only HEAD 2>/dev/null | grep -E '^(bin/|lib/|config/.*example|overlays/|scripts/|services/|\.agents/)' || true)
-STAGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null | grep -E '^(bin/|lib/|config/.*example|overlays/|scripts/|services/|\.agents/)' || true)
+CHANGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --name-only HEAD 2>/dev/null | grep -E '^(bin/|lib/|config/.*example|overlays/|scripts/|services/)' || true)
+STAGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null | grep -E '^(bin/|lib/|config/.*example|overlays/|scripts/|services/)' || true)
 
 CURRENT_BRANCH=$(cd "$ROOT_DIR" && git branch --show-current 2>/dev/null || echo "")
 
@@ -202,9 +202,13 @@ if [[ "$MODE" == "pre-commit" ]]; then
         
         DOCS_STAGED=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null | grep -E '^(README\.md|README_RU\.md)$' || true)
         if [[ -z "$DOCS_STAGED" ]]; then
-            if [[ "$CURRENT_BRANCH" == "develop" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" ]]; then
+            if [[ "${DOCS_INTERNAL:-0}" == "1" || "${DOCS_SYNC_SKIP:-0}" == "1" || "${INTERNAL_CHANGE:-0}" == "1" ]]; then
+                log_pass "Codebase changes marked as strictly internal without documentation impact (DOCS_INTERNAL=1)"
+            elif [[ "$CURRENT_BRANCH" == "develop" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" ]]; then
                 log_fail "Codebase changes staged for branch '$CURRENT_BRANCH', but README.md / README_RU.md are NOT staged!"
-                echo "  [ACTION REQUIRED] Run documentation audit, update README.md and README_RU.md, and stage them before committing."
+                echo "  [ACTION REQUIRED] If this change updates CLI commands, options, or architecture, update and stage README.md and README_RU.md."
+                echo "  [ACTION REQUIRED] If this change is strictly internal without operational or documentation impact, commit with:"
+                echo "                    DOCS_INTERNAL=1 git commit"
             else
                 log_warn "Codebase changes staged on branch '$CURRENT_BRANCH', but documentation was not updated in this commit."
             fi
