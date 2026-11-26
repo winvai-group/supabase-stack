@@ -11,14 +11,14 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 ### 1.1 Upstream Vendor Script Invariance
 - The upstream vendor scripts and configuration assets located in `supabase-master/docker/*` are strictly **READ-ONLY**.
 - **Under no circumstances should any file inside `supabase-master/` be edited, deleted, or patched directly.**
-- All customizations, service extensions, credential masking filters, Docker Compose overlays, and lifecycle hooks MUST be implemented within dedicated project directories (`lib/`, `overlays/`, `templates/`, `services/`, `config/`).
+- All customizations, service extensions, credential masking filters, Docker Compose overlays, and lifecycle hooks MUST be implemented within dedicated project directories (`lib/`, `overlays/`, `templates/`, `config/`).
 
 ### 1.2 Zero Hardcoded Environment Data & Constants Registry
 - Executable scripts (Bash, Python, PowerShell), daemons, background services, and test suites MUST NEVER contain hardcoded environment-specific data:
   - **No Hardcoded IPs**: Never hardcode public or private IP addresses of hosts, gateways, or interfaces.
   - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic or configuration defaults. In documentation (`README.md`, `README_RU.md`, `docs/`), domains must strictly be represented as `<DEV_DOMAIN>`, `<STAGE_DOMAIN>`, `<PROD_DOMAIN>`.
   - **No Hardcoded Usernames or Hostnames**: Never hardcode administrative or user accounts.
-  - **No Hardcoded Network Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, custom SSH `22222`, HTTP `80`, HTTPS `443`, TSDB `8428`, Exporter `9100`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/constants.sh).
+  - **No Hardcoded Network Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, HTTP `80`, HTTPS `443`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/constants.sh).
   - **No Pinned OS Distribution Versions**: Do not pin specific Linux distribution versions (e.g. "Ubuntu 24.04", "Ubuntu 26.04") in documentation, test titles, or script headers. Describe generic requirements (modern Linux with systemd & Docker Engine).
   - **No Hardcoded Secrets or Credentials**: Passwords, API keys, JWT tokens, and bot credentials must never be inlined in scripts or committed to version control.
 - All variable parameters MUST be queried dynamically following the cascading precedence:
@@ -84,8 +84,10 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
    - S3-compatible protocol gateway enabled (`/storage/v1/s3`) with SigV4 authentication.
 6. **Windows 11 Studio Integration**:
    - Full support for Windows 11 developers: `hosts --windows` helper, PowerShell `Manage-HostsFile.ps1`, Dev CA certificate export, and `--studio-credentials` flag.
-7. **Security Hardening Perimeter**:
-   - SSH daemon port migration, 3-port firewall perimeter (SSH, HTTP, HTTPS), `DOCKER-USER` isolation, VictoriaMetrics metrics collector, and multi-host Telegram watchdog bot.
+7. **Autonomous Docker Perimeter Isolation (`DOCKER-USER`)**:
+   - `lib/docker_perimeter.sh` isolates published container ports (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`) from WAN access via `DOCKER-USER` (enabling `net.ipv4.ip_forward=1` and persisting rules via `netfilter-persistent`) while remaining strictly neutral to host firewalls (`INPUT`, UFW, firewalld, SSH, fail2ban).
+8. **Three-Module Ecosystem Interoperability**:
+   - Designed to operate standalone on clean Linux hosts or seamlessly alongside `my-server-2` (OS CIS hardening, SSH, host firewall) and `server-monitoring` (VictoriaMetrics TSDB, Node Exporter, Telegram watchdog/bot) in any combination.
 
 ---
 
@@ -121,13 +123,13 @@ This project implements the official Antigravity customization structure under [
 │   ├── mcp-security.md
 │   ├── readme-sync-invariant.md
 │   ├── multi-distro-support.md
+│   ├── tri-branch-workflow.md
 │   └── lifecycle-hooks-safety.md
 ├── skills/                   # Reusable engineering and operational workflows
 │   ├── deploy-environment/   # Multi-tier provisioning & deployment
 │   ├── verify-stack/         # Health probes & end-to-end integration tests
 │   ├── manage-secrets/       # Secret generation, masking & JWT/API key rotation
 │   ├── studio-windows-access/# Windows 11 browser integration & hosts management
-│   ├── server-hardening/     # Standalone security hardening & monitoring
 │   └── secure-mcp/           # Secure Model Context Protocol tunneling & config
 ├── agents/                   # Custom specialized subagents
 │   ├── supabase-architect.md # Systems topology & Compose overlays advisor

@@ -103,10 +103,10 @@ fi
 # 4. CLI Commands & Options Coverage
 echo "4. Checking CLI commands and global options coverage..."
 CLI_COMMANDS=(
-    "harden" "setup" "start" "stop" "restart" "recreate" "status" "logs" "pull" "update" "reset" "upstream-setup"
+    "setup" "start" "stop" "restart" "recreate" "status" "logs" "pull" "update" "reset" "upstream-setup"
     "generate-keys" "add-new-auth-keys" "rotate-new-api-keys" "upgrade-pg17" "db-passwd" "reassign-owner" "remove-superuser"
     "config" "compose-config" "secrets" "inspect" "printenv" "studio-credentials"
-    "check-urls" "check-connection" "clean-known-hosts" "refresh-known-hosts" "verify" "security-check" "reboot" "tg-bot" "hosts" "export-dev-ca"
+    "check-urls" "check-connection" "clean-known-hosts" "refresh-known-hosts" "docker-perimeter" "perimeter" "check-perimeter" "verify" "reboot" "hosts" "export-dev-ca"
     "mcp-tunnel" "mcp-tunnel-stop" "mcp-config" "mcp-status"
     "backup-certs" "restore-certs" "cert-status" "cache-images" "load-images" "update-images" "image-status"
 )
@@ -204,7 +204,7 @@ if [[ "$MODE" == "pre-commit" ]]; then
         if [[ -z "$DOCS_STAGED" ]]; then
             if [[ "${DOCS_INTERNAL:-0}" == "1" || "${DOCS_SYNC_SKIP:-0}" == "1" || "${INTERNAL_CHANGE:-0}" == "1" ]]; then
                 log_pass "Codebase changes marked as strictly internal without documentation impact (DOCS_INTERNAL=1)"
-            elif [[ "$CURRENT_BRANCH" == "develop" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" ]]; then
+            elif [[ "$CURRENT_BRANCH" == "develop" || "$CURRENT_BRANCH" == "stage" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" ]]; then
                 log_fail "Codebase changes staged for branch '$CURRENT_BRANCH', but README.md / README_RU.md are NOT staged!"
                 echo "  [ACTION REQUIRED] If this change updates CLI commands, options, or architecture, update and stage README.md and README_RU.md."
                 echo "  [ACTION REQUIRED] If this change is strictly internal without operational or documentation impact, commit with:"

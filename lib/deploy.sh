@@ -31,6 +31,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/mask.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/cache_certs.sh"
 # shellcheck source=lib/cache_images.sh
 source "$(dirname "${BASH_SOURCE[0]}")/cache_images.sh"
+# shellcheck source=lib/docker_perimeter.sh
+source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
 
 # Resolve local vendor docker directory
 resolve_local_vendor_dir() {
@@ -232,7 +234,9 @@ chmod 666 /var/run/docker.sock 2>/dev/null || true
     remote_sudo "$prep_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-600}"
     # Reset local SSH ControlMaster multiplexing socket so new group membership takes effect
     rm -f /tmp/supa_ssh_${TARGET_HOST}_* 2>/dev/null || true
-    log_info "Target host prerequisites and Docker verified."
+    # Configure autonomous Docker container perimeter (DOCKER-USER chain)
+    configure_docker_perimeter
+    log_info "Target host prerequisites, Docker, and perimeter isolation verified."
 }
 
 # 2. Synchronize project directory to target host
@@ -240,7 +244,7 @@ sync_project_files() {
     log_step "Synchronizing vendor files to ${TARGET_HOST}:${INSTALL_DIR}"
 
     # Ensure install dir exists and owned by TARGET_USER (excluding database data dir)
-    remote_sudo "mkdir -p '${INSTALL_DIR}' && if [ -d '${INSTALL_DIR}/volumes/db/data' ]; then find '${INSTALL_DIR}' -path '${INSTALL_DIR}/volumes/db/data' -prune -o -exec chown ${TARGET_USER}:${TARGET_USER} {} +; chown -R 100:101 '${INSTALL_DIR}/volumes/db/data'; else chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'; fi" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    remote_sudo "mkdir -p '${INSTALL_DIR}' && if [ -d '${INSTALL_DIR}/volumes/db/data' ]; then find '${INSTALL_DIR}' -path '${INSTALL_DIR}/volumes/db/data' -prune -o -exec chown ${TARGET_USER}:${TARGET_USER} {} +; chown -R 100:101 '${INSTALL_DIR}/volumes/db/data'; else chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'; fi" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
 
     # Transfer upstream files from local copy
     log_info "Transferring upstream Supabase docker files..."
@@ -248,9 +252,9 @@ sync_project_files() {
 
     # Transfer custom compose override
     log_info "Transferring custom compose overlays..."
-    remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.custom.yml" "${INSTALL_DIR}/docker-compose.custom.yml" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
     if [[ -f "${LOCAL_OVERLAYS_DIR}/docker-compose.mcp.yml" ]]; then
-        remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.mcp.yml" "${INSTALL_DIR}/docker-compose.mcp.yml" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+        remote_copy "${LOCAL_OVERLAYS_DIR}/docker-compose.mcp.yml" "${INSTALL_DIR}/docker-compose.mcp.yml" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
     fi
 
     # Ensure execution permissions on scripts

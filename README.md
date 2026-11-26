@@ -16,16 +16,13 @@ A production-grade, modular orchestration and management service for self-hostin
 9. [Zero Terminal Secret Exposure (Masking)](#9-zero-terminal-secret-exposure-masking)
 10. [Supabase Studio Access from Windows 11](#10-supabase-studio-access-from-windows-11)
 11. [Studio Credentials Retrieval](#11-studio-credentials-retrieval)
-12. [Multi-Host Preparation, Deployment & Telegram Bot Automation](#12-multi-host-preparation-deployment--telegram-bot-automation)
-    - [Architecture & Multi-Host Topology](#architecture--multi-host-topology)
+12. [Multi-Host Preparation & Standalone Deployment Workflow](#12-multi-host-preparation--standalone-deployment-workflow)
+    - [Three-Module Ecosystem & Deployment Topologies](#three-module-ecosystem--deployment-topologies)
     - [Step 1: Configuration (`config/supabase-stack.conf`)](#step-1-configuration-configsupabase-stackconf)
     - [Step 2: Pre-Flight Mirror & Network Sweep](#step-2-pre-flight-mirror--network-sweep)
     - [Step 3: Connectivity & Known Hosts Clean](#step-3-connectivity--known-hosts-clean)
-    - [Step 4: Machine Security Hardening (All Machines)](#step-4-machine-security-hardening-all-machines)
-    - [Step 5: Testing Autonomous Watchdog Alerts](#step-5-testing-autonomous-watchdog-alerts)
-    - [Step 6: Deploying Supabase Stack (Dev, Stage, Prod)](#step-6-deploying-supabase-stack-dev-stage-prod)
-    - [Step 7: Deploying and Launching the Multi-Host Telegram Bot](#step-7-deploying-and-launching-the-multi-host-telegram-bot)
-    - [Step 8: Comprehensive Verification & Security Audit](#step-8-comprehensive-verification--security-audit)
+    - [Step 4: Deploying Supabase Stack & Docker Perimeter (Dev, Stage, Prod)](#step-4-deploying-supabase-stack--docker-perimeter-dev-stage-prod)
+    - [Step 5: Perimeter & End-to-End Verification](#step-5-perimeter--end-to-end-verification)
 13. [Security & Non-Superuser Model](#13-security--non-superuser-model)
 14. [Custom Email Templates](#14-custom-email-templates)
 15. [S3 Protocol Endpoint (SigV4)](#15-s3-protocol-endpoint-sigv4)
@@ -37,7 +34,18 @@ A production-grade, modular orchestration and management service for self-hostin
 
 ## 1. Overview
 
-Supabase Stack delivers an automated, reproducible deployment framework built on official Supabase self-hosted Docker components. It maintains complete immutability of upstream vendor files (`supabase-master/docker/*`) while providing a configuration-driven control plane for multi-environment lifecycles.
+Supabase Stack is an autonomous, reproducible self-hosted Supabase deployment engine built on official Supabase Docker components. It preserves strict immutability of upstream vendor files (`supabase-master/docker/*`) while providing a configuration-driven control plane with built-in Docker container perimeter isolation (`DOCKER-USER`).
+
+### Three-Module Infrastructure Ecosystem
+`supabase-stack` is part of a modular three-project infrastructure suite designed to run either **together** or **completely standalone** on a clean Linux host:
+1. **`my-server-2`**: OS CIS hardening, user management, SSH port/key migration, host firewalls (UFW/firewalld), DoH (`dnscrypt-proxy`), and OS security auditing.
+2. **`supabase-stack` (This Repository)**: Autonomous Supabase container orchestration, Docker Engine/Compose provisioning, secret masking, SSL (Local CA / Let's Encrypt), custom email templates, non-superuser Studio, MCP security modes, and host-firewall-neutral `DOCKER-USER` perimeter isolation.
+3. **`server-monitoring`**: VictoriaMetrics TSDB, Prometheus Node Exporter, metric exporters, and autonomous Telegram watchdog/bot.
+
+### Supported Deployment Combinations
+- **All three together**: `my-server-2` + `supabase-stack` + `server-monitoring`.
+- **Any pair**: `my-server-2` + `supabase-stack`, or `supabase-stack` + `server-monitoring`.
+- **Standalone**: `supabase-stack` deploys cleanly and securely on a bare Linux server where `my-server-2` was never executed, autonomously protecting published container ports via `DOCKER-USER`.
 
 ### Supported Environments
 | Environment | Target Infrastructure | Domain Policy | TLS / SSL Certificate | API Gateway |
@@ -52,10 +60,10 @@ Supabase Stack delivers an automated, reproducible deployment framework built on
 
 - **Upstream Immutability**: All original files in `supabase-master/docker/*` are strictly read-only and preserved untouched. Enhancements are injected dynamically through Docker Compose overlay layers (`COMPOSE_FILE`) and modular wrapper utilities.
 - **Zero Terminal Secret Exposure**: Passwords, JWT secrets, database credentials, and API keys generated during deployment and key rotation are automatically intercepted and masked in console output (`**************** [MASKED]`).
-- **Complete Working Flags Implementation**: The orchestrator exposes all operational flags from upstream vendor scripts (`run.sh`, `setup.sh`, `update.sh`, `reset.sh`, `utils/*.sh`) along with specialized flags for hardening, caching, certificate management, Jump Host routing, and Windows 11 host integration.
-- **Autonomous Watchdog & Multi-Host Telegram Bot**:
-  - A lightweight autonomous watchdog daemon (`supabase-watchdog.py`) runs on **every** target host under unprivileged user `tg-monitor`, sending proactive HTTPS POST alerts to Telegram when CPU > 90%, RAM > 90%, Disk > 85%, or containers exit abnormally.
-  - An interactive multi-host Telegram bot (`supabase-tg-bot.py`) deployed on the dev machine (or runner) manages all cluster machines (`dev`, `stage`, `prod`) via non-blocking async event polling and interactive buttons (`/status`, `/containers`, `/restart`, `/reboot`, `/fail2ban`, `/logs`).
+- **Complete Working Flags Implementation**: The orchestrator exposes all operational flags from upstream vendor scripts (`run.sh`, `setup.sh`, `update.sh`, `reset.sh`, `utils/*.sh`) along with specialized flags for Docker perimeter isolation, caching, certificate management, Jump Host routing, and Windows 11 host integration.
+- **Autonomous Docker Perimeter Isolation (`DOCKER-USER`)**:
+  - Docker's `PREROUTING` NAT rules bypass host firewalls (UFW/firewalld) for published container ports (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`).
+  - `lib/docker_perimeter.sh` autonomously enables `net.ipv4.ip_forward=1`, configures `DOCKER-USER` to permit `ESTABLISHED,RELATED`, `127.0.0.1/32`, RFC1918 private subnets, and `HTTP_PORT`/`HTTPS_PORT` from WAN, and drops all other external container ingress (`-j DROP`) — without ever touching host `INPUT`, SSH, fail2ban, UFW, or firewalld.
 - **Local SSL Certificate Caching (Stage & Prod)**: Automated local caching of Let's Encrypt certificates, accounts, and DH parameters (gitignored in `cache/certs/`) to prevent ACME rate limit exhaustion (`too many certificates issued`) during frequent redeployments.
 - **Local Container Image Caching (Dev)**: Automated caching and streaming of stack container image tarballs (gitignored in `cache/images/`) directly over SSH to accelerate repeated clean-state dev testing, with on-demand refresh (`--update-images`).
 - **Windows 11 Studio Integration**: Built-in helpers to configure Windows 11 host resolution (`C:\Windows\System32\drivers\etc\hosts`) and export the Dev Root CA for instant browser trust.
@@ -87,6 +95,7 @@ supabase-stack/
 │   ├── ssh_auth.sh               # SSH authentication, key handling, and askpass helper
 │   ├── ssh_transport.sh          # Remote command execution, transport retry, and file copy
 │   ├── docker.sh                 # Docker Compose and upstream run.sh dispatcher
+│   ├── docker_perimeter.sh       # Autonomous DOCKER-USER container perimeter isolation
 │   ├── ssl.sh                    # OpenSSL self-signed and Let's Encrypt certificate manager
 │   ├── templates.sh              # Responsive email templates and GoTrue integration
 │   ├── superuser.sh              # Studio non-superuser enforcer and DB object reassigner
@@ -95,17 +104,10 @@ supabase-stack/
 │   ├── upstream.sh               # Upstream Docker script and utility flag dispatcher
 │   ├── studio.sh                 # Studio credentials extractor and Windows 11 access helpers
 │   ├── deploy.sh                 # Host bootstrap, synchronization, and stack launcher
-│   ├── verify.sh                 # End-to-end integration health probes
+│   ├── verify.sh                 # End-to-end integration health & perimeter probes
 │   ├── hosts.sh                  # Client /etc/hosts & Windows 11 hosts helper
 │   ├── cache_certs.sh            # SSL certificate local cache manager (Stage & Prod)
 │   ├── cache_images.sh           # Container image local cache manager (Dev)
-│   ├── users_sec.sh              # Non-superuser administration policy enforcer
-│   ├── sshd_sec.sh               # SSH daemon hardening and port 22222 migration
-│   ├── firewall_sec.sh           # Standalone 3-port firewall & DOCKER-USER isolation
-│   ├── monitoring_sec.sh         # VictoriaMetrics monitoring setup & metrics exporter
-│   ├── telegram_sec.sh           # Multi-host Telegram watchdog & bot installer
-│   ├── telegram_deploy.sh        # Telegram bot environment packaging and deployment
-│   ├── harden.sh                 # Master host security hardening orchestrator
 │   └── preflight.sh              # Pre-flight upstream mirror and network validation
 ├── .githooks/                    # Git lifecycle hooks
 │   └── pre-commit                # Automated pre-commit gate (secret audit & doc sync)
@@ -130,7 +132,6 @@ supabase-stack/
 │   │   ├── verify-stack/         # Health probes & end-to-end integration tests
 │   │   ├── manage-secrets/       # Secret generation, masking & JWT/API key rotation
 │   │   ├── studio-windows-access/# Windows 11 browser integration & hosts management
-│   │   ├── server-hardening/     # Standalone security hardening & monitoring
 │   │   └── secure-mcp/           # Secure Model Context Protocol tunneling & config
 │   ├── agents/                   # Custom specialized subagents
 │   ├── hooks.json                # PreToolUse, PostToolUse and Stop event hooks
@@ -160,22 +161,6 @@ supabase-stack/
 │   ├── Manage-HostsFile.ps1      # Windows 11 hosts file manager with backup & restore
 │   ├── Start-McpTunnel.ps1       # Windows 11 secure MCP SSH tunnel orchestrator
 │   └── Modules/HostsManager/     # PowerShell Script Module (PSM1 / PSD1)
-├── services/                     # Background services & daemons
-│   ├── supabase-exporter.sh      # Supabase Docker container Prometheus metrics exporter
-│   ├── supabase-watchdog.py      # Host resource & container health watchdog daemon
-│   ├── supabase-tg-bot.py        # Multi-host Telegram interactive bot entrypoint
-│   └── tg_bot/                   # Modular Telegram bot package
-│       ├── cache.py              # Background non-blocking telemetry worker
-│       ├── config.py             # Bot token and owner configuration
-│       ├── containers.py         # Container inspection commands
-│       ├── executor.py           # Remote SSH execution wrapper
-│       ├── fail2ban.py           # Intrusion defense status
-│       ├── logs.py               # Security events log reader
-│       ├── probe.py              # Remote metrics prober
-│       ├── reboot.py             # Safe host reboot & restart dialogs
-│       ├── router.py             # Interactive callback router & help menu
-│       ├── status.py             # Cluster health presenter
-│       └── utils.py              # Formatting & helper routines
 ├── templates/
 │   └── email/                    # Responsive HTML transactional email templates
 ├── tests/
@@ -187,8 +172,8 @@ supabase-stack/
 │   ├── test_cache.sh             # SSL certificate & image cache tests
 │   ├── test_hosts.sh             # lib/hosts.sh unit tests
 │   ├── test_docker.sh            # lib/docker.sh unit tests
+│   ├── test_docker_perimeter.sh  # Autonomous DOCKER-USER perimeter isolation tests
 │   ├── test_modules.sh           # Core modules unit & mock tests
-│   ├── test_harden.sh            # Security hardening & monitoring unit tests
 │   ├── test_agents.sh            # Antigravity catalog & agents tests
 │   ├── test_preflight.sh         # Constants & pre-flight mirror sweep tests
 │   ├── test_mcp.sh               # Model Context Protocol (MCP) unit tests
@@ -230,7 +215,7 @@ Any modern Linux distribution with systemd and Docker Engine support:
    cp config/supabase-stack.conf.example config/supabase-stack.conf
    chmod 600 config/supabase-stack.conf
    ```
-2. Populate host, domain, credentials, and Telegram parameters in `config/supabase-stack.conf`:
+2. Populate host, domain, credentials, and SMTP parameters in `config/supabase-stack.conf`:
 
 ```ini
 # Global stack defaults
@@ -239,23 +224,9 @@ STACK_COMPOSE_OVERRIDES="logs:nginx"
 STACK_ENABLE_S3_PROTOCOL="true"
 STACK_REMOVE_SUPERUSER="true"
 STACK_ENABLE_CUSTOM_EMAIL="true"
-
-# Security & Hardening profile
-SERVER_PROFILE="standalone"
-SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... user@workstation"
-
-# 24/7 Monitoring Suite & Telegram Watchdog
-MONITORING_ENGINE="victoriametrics"
-VICTORIAMETRICS_RETENTION="1m"
-VICTORIA_METRICS_URL="http://127.0.0.1:8428"
-TELEGRAM_BOT_TOKEN="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
-TELEGRAM_OWNER_ID="123456789"
-ALERT_CPU_THRESHOLD="90.0"
-ALERT_RAM_THRESHOLD="90.0"
-ALERT_DISK_THRESHOLD="85.0"
-ALERT_CHECK_INTERVAL="30"
-ALERT_COOLDOWN_SEC="900"
-TELEGRAM_BOT_RUNNER="dev"
+MCP_MODE="disabled"
+MCP_LOCAL_PORT=8000
+DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
 
 # Global SMTP Relay Configuration
 SMTP_HOST="<SMTP_HOST>"
@@ -276,9 +247,7 @@ JUMP_PASS=""
 
 # Dev Environment (Local Machine / VMware Linux)
 DEV_HOST="<DEV_HOST_IP>"
-DEV_SSH_DEFAULT_PORT="22"
-DEV_SSH_CUSTOM_PORT="22222"
-DEV_DEPLOYED="false"
+DEV_PORT="22"                       # Target SSH port (e.g. 22 or custom port if already hardened)
 DEV_USER="developer"
 DEV_AUTH_METHOD="password"          # "password" | "key" | "both"
 DEV_PASS="<DEV_PASSWORD>"
@@ -289,9 +258,7 @@ DEV_SUDO_PASS="<DEV_PASSWORD>"
 
 # Stage Environment (Cloud Staging VPS)
 STAGE_HOST="<STAGE_HOST_IP>"
-STAGE_SSH_DEFAULT_PORT="22"
-STAGE_SSH_CUSTOM_PORT="22222"
-STAGE_DEPLOYED="false"
+STAGE_PORT="22"                     # Target SSH port (e.g. 22 or custom port if already hardened)
 STAGE_USER="root"
 STAGE_AUTH_METHOD="password"
 STAGE_PASS="<STAGE_PASSWORD>"
@@ -302,9 +269,7 @@ STAGE_SUDO_PASS=""
 
 # Prod Environment (Production Cloud VPS)
 PROD_HOST="<PROD_HOST_IP>"
-PROD_SSH_DEFAULT_PORT="22"
-PROD_SSH_CUSTOM_PORT="22222"
-PROD_DEPLOYED="false"
+PROD_PORT="22"                      # Target SSH port (e.g. 22 or custom port if already hardened)
 PROD_USER="deployer"
 PROD_AUTH_METHOD="key"
 PROD_PASS=""
@@ -391,18 +356,9 @@ Every command accepts the following global options:
 
 ### Deployment & Lifecycle Commands
 
-#### `harden`
-Hardens the target host: applies kernel sysctl tuning, provisions a dedicated non-root access user, migrates SSH to port 22222, sets up the standalone 3-port firewall (HTTP 80, HTTPS 443, SSH 22222) with `DOCKER-USER` isolation, deploys VictoriaMetrics TSDB & node_exporter, and installs the autonomous Telegram Watchdog daemon (`supabase-watchdog.service`).
-```bash
-./bin/supabase-stack -e dev harden
-./bin/supabase-stack -e stage -j harden
-./bin/supabase-stack -e prod -j harden
-```
-
 #### `setup` (alias: `init`)
-Bootstraps dependencies, synchronizes vendor files, configures `.env`, deploys SSL certificates, applies custom Compose overlays, starts the container stack, and reassigns database permissions.
+Bootstraps OS packages and Docker Engine, configures autonomous `DOCKER-USER` container perimeter isolation, synchronizes vendor files, configures `.env`, deploys SSL certificates, applies custom Compose overlays, starts the container stack, and reassigns database permissions.
 - **Supported Flags**:
-  - `--harden`: Execute full host security hardening baseline before deploying the stack.
   - `--skip-deps`: Skip installing OS packages and Docker Engine (if already provisioned).
   - `--with-aws`: Install AWS CLI v2 bundle on target host.
   - `-p`, `--project-dir <dir>`: Custom installation directory on remote host (defaults to `STACK_INSTALL_DIR` or `/opt/supabase-project`).
@@ -415,11 +371,11 @@ Bootstraps dependencies, synchronizes vendor files, configures `.env`, deploys S
   - `--force-renewal`: Force fresh Let's Encrypt SSL certificate issuance, bypassing cached certificates.
 
 ```bash
-# Development setup with image caching
+# Development setup with image caching and automatic DOCKER-USER perimeter
 ./bin/supabase-stack -e dev setup
 
-# Staging setup via Jump Host with security hardening
-./bin/supabase-stack -e stage setup --harden -j
+# Staging setup via Jump Host
+./bin/supabase-stack -e stage setup -j
 
 # Production setup via Jump Host with clean known_hosts and forced certificate renewal
 ./bin/supabase-stack -e prod setup --clean-known-hosts --force-renewal -j
@@ -623,16 +579,16 @@ Retrieves Supabase Studio URL, HTTP Basic Auth username, and password.
 
 ---
 
-### Verification, Connectivity & Host Helpers
+### Verification, Perimeter & Host Helpers
 
 #### `check-urls`
-Performs a pre-flight network validation sweep checking external mirrors and endpoints (Docker GPG repositories, AWS CLI v2 bundle, VictoriaMetrics releases, Telegram Bot API, Supabase GitHub repository).
+Performs a pre-flight network validation sweep checking external mirrors and endpoints (Docker GPG repositories, AWS CLI v2 bundle, Supabase GitHub repository).
 ```bash
 ./bin/supabase-stack check-urls
 ```
 
 #### `check-connection`
-Validates SSH reachability and authentication to target host with smart port probe fallback (checks configured port, default port 22, and custom hardened port 22222).
+Validates SSH reachability and authentication to target host on the configured port (`DEV_PORT`, `STAGE_PORT`, or `PROD_PORT`).
 ```bash
 ./bin/supabase-stack -e dev check-connection
 ./bin/supabase-stack -e stage -j check-connection
@@ -645,8 +601,24 @@ Safely purges stale host keys for the target server, domain, and Jump Host from 
 ./bin/supabase-stack -e stage refresh-known-hosts
 ```
 
+#### `docker-perimeter` (alias: `perimeter`)
+Configures autonomous Docker container perimeter isolation on the target host via `lib/docker_perimeter.sh`: enables `net.ipv4.ip_forward=1`, configures `DOCKER-USER` to block direct WAN access to container ports (`5432`, `6543`, `8000`) while permitting `ESTABLISHED,RELATED`, `127.0.0.1/32`, RFC1918 networks, and `HTTP_PORT`/`HTTPS_PORT`, and persists rules via `netfilter-persistent` without modifying host `INPUT`, UFW, firewalld, SSH, or fail2ban.
+```bash
+./bin/supabase-stack -e dev docker-perimeter
+./bin/supabase-stack -e stage -j perimeter
+./bin/supabase-stack -e prod -j docker-perimeter
+```
+
+#### `check-perimeter`
+Verifies active `DOCKER-USER` chain isolation, `FORWARD -> DOCKER-USER` link, trailing `DROP` policy, and `net.ipv4.ip_forward=1` on the target host.
+```bash
+./bin/supabase-stack -e dev check-perimeter
+./bin/supabase-stack -e stage -j check-perimeter
+./bin/supabase-stack -e prod -j check-perimeter
+```
+
 #### `verify`
-Runs end-to-end integration health checks: container status, authenticated Studio HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, Storage S3 SigV4 gateway `/storage/v1/s3`, Logflare analytics `/health`, Vector collector `/health`, email templates provider, database non-superuser ownership count, and Studio MCP Server isolation (verifying external WAN access is 403 Forbidden and local loopback responds when configured).
+Runs end-to-end integration health checks: container status, authenticated Studio HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, Storage S3 SigV4 gateway `/storage/v1/s3`, Logflare analytics `/health`, Vector collector `/health`, email templates provider, database non-superuser ownership count, Studio MCP Server isolation (verifying external WAN access is 403 Forbidden and local loopback responds when configured), and `DOCKER-USER` perimeter isolation.
 ```bash
 ./bin/supabase-stack -e dev verify
 ./bin/supabase-stack -e stage -j verify
@@ -685,14 +657,6 @@ For Windows 11 workstations, use the dedicated PowerShell script [`scripts/Start
 .\scripts\Start-McpTunnel.ps1 -Stop -LocalPort 8000
 ```
 
-#### `security-check`
-Audits host security posture: active listening external ports, netfilter/iptables INPUT rules, interactive user accounts, and status of VictoriaMetrics and watchdog daemons.
-```bash
-./bin/supabase-stack -e dev security-check
-./bin/supabase-stack -e stage -j security-check
-./bin/supabase-stack -e prod -j security-check
-```
-
 #### `reboot [options]`
 Gracefully reboots the target host. When `--wait` (`-w`) is specified, blocks until the host initiates reboot, recovers network connectivity, and returns its active system uptime.
 - **Supported Flags**:
@@ -728,37 +692,6 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 Exports the generated Dev Root CA certificate (`dev-root-ca.crt`) from the dev machine to the local workstation for import into the Windows 11 Trusted Root store.
 ```bash
 ./bin/supabase-stack -e dev export-dev-ca
-```
-
----
-
-### Telegram Bot & Autonomous Watchdog Commands
-
-#### `tg-bot <subcommand>`
-Manages the autonomous host watchdog daemons and the interactive multi-host Telegram bot.
-- **Supported Subcommands**:
-  - `deploy`: Packages bot code (`services/supabase-tg-bot.py`, `services/tg_bot/`, `config/supabase-stack.conf`), copies to dev host, provisions Python virtual environment, installs dependencies (`python-telegram-bot>=21.0`, `httpx>=0.27.0`), registers and starts systemd service `supabase-tg-bot.service`.
-  - `start`: Starts the Telegram bot systemd service on the dev host.
-  - `stop`: Stops the Telegram bot systemd service.
-  - `restart`: Restarts the Telegram bot service.
-  - `status`: Checks active status of the Telegram bot service.
-  - `test`: Sends a real-time Markdown test security notification to `TELEGRAM_OWNER_ID` via the Telegram Bot API.
-
-```bash
-# Deploy interactive bot onto dev runner host
-./bin/supabase-stack tg-bot deploy
-
-# Start or restart bot service
-./bin/supabase-stack tg-bot start
-./bin/supabase-stack tg-bot restart
-
-# Check bot running status
-./bin/supabase-stack tg-bot status
-
-# Send test notification to authorized Telegram owner
-./bin/supabase-stack -e dev tg-bot test
-./bin/supabase-stack -e stage -j tg-bot test
-./bin/supabase-stack -e prod -j tg-bot test
 ```
 
 ---
@@ -939,11 +872,11 @@ For the production VPS:
 
 ---
 
-## 12. Multi-Host Preparation, Deployment & Telegram Bot Automation
+## 12. Multi-Host Preparation & Standalone Deployment Workflow
 
-This section covers complete, reproducible commands to prepare, harden, deploy, and verify Supabase Stack across all three machines (**Dev**, **Stage**, **Prod**) with autonomous Telegram Watchdog monitoring on each host and an interactive multi-host Telegram management bot.
+This section covers complete, reproducible commands to prepare, deploy, and verify Supabase Stack across **Dev**, **Stage**, and **Prod** — either standalone on clean Linux hosts or integrated with `my-server-2` (OS hardening) and `server-monitoring` (VictoriaMetrics + Telegram alerts).
 
-### Architecture & Multi-Host Topology
+### Three-Module Ecosystem & Deployment Topologies
 
 ```
                   ┌──────────────────────────────────────────────┐
@@ -959,40 +892,26 @@ This section covers complete, reproducible commands to prepare, harden, deploy, 
 │  (VMware / Linux)    │ │   (Cloud VPS #1)     │ │   (Cloud VPS #2)     │
 ├──────────────────────┤ ├──────────────────────┤ ├──────────────────────┤
 │ • Supabase Stack     │ │ • Supabase Stack     │ │ • Supabase Stack     │
-│ • VictoriaMetrics    │ │ • VictoriaMetrics    │ │ • VictoriaMetrics    │
-│ • Watchdog Service   │ │ • Watchdog Service   │ │ • Watchdog Service   │
-│ • Multi-Host TG Bot  │ │                      │ │                      │
-│   (systemd runner)   │ │                      │ │                      │
-└──────────┬───────────┘ └──────────┬───────────┘ └──────────┬───────────┘
-           │                        │                        │
-           │ (Outbound HTTPS POST)  │ (Outbound HTTPS POST)  │ (Outbound HTTPS POST)
-           ▼                        ▼                        ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                   Telegram Bot API (api.telegram.org)                  │
-│                                   │                                    │
-│                                   ▼                                    │
-│             Administrator Device (TELEGRAM_OWNER_ID)                   │
-└────────────────────────────────────────────────────────────────────────┘
+│ • DOCKER-USER Chain  │ │ • DOCKER-USER Chain  │ │ • DOCKER-USER Chain  │
+│ • Optional:          │ │ • Optional:          │ │ • Optional:          │
+│   my-server-2 &      │ │   my-server-2 &      │ │   my-server-2 &      │
+│   server-monitoring  │ │   server-monitoring  │ │   server-monitoring  │
+└──────────────────────┘ └──────────────────────┘ └──────────────────────┘
 ```
-
-1. **Every target machine** (`dev`, `stage`, `prod`) runs an autonomous `supabase-watchdog.service` daemon that directly evaluates local host resources (CPU, RAM, Disk, Docker health, Fail2ban bans) and dispatches real-time alerts with diagnostic top-processes to `TELEGRAM_OWNER_ID`.
-2. **The `dev` machine** (or runner) additionally runs the interactive multi-host `supabase-tg-bot.service` daemon. It periodically polls telemetry across all nodes in the cluster and presents interactive control buttons in Telegram (`/status`, `/containers`, `/restart`, `/reboot`, `/fail2ban`, `/logs`).
 
 ---
 
 ### Step 1: Configuration (`config/supabase-stack.conf`)
 
-Ensure `config/supabase-stack.conf` is populated with credentials and server parameters:
-- `TELEGRAM_BOT_TOKEN`: Token obtained from `@BotFather`.
-- `TELEGRAM_OWNER_ID`: Your numerical Telegram ID obtained from `@userinfobot`.
-- `TELEGRAM_BOT_RUNNER="dev"`: Specifies the host responsible for executing the interactive bot service.
+Ensure `config/supabase-stack.conf` is populated with target host parameters:
+- `DEV_PORT`, `STAGE_PORT`, `PROD_PORT`: SSH port of each target host (e.g. `22` on a clean server, or custom port if `my-server-2` was already applied).
 - `USE_JUMP_HOST="true"` (or pass `--jump` via CLI) if staging and production VPS require proxying through your bastion gateway.
 
 ---
 
 ### Step 2: Pre-Flight Mirror & Network Sweep
 
-Before making any modifications, verify external mirror reachability and upstream API endpoints:
+Before making any modifications, verify external mirror reachability and upstream endpoints:
 ```bash
 ./bin/supabase-stack check-urls
 ```
@@ -1019,56 +938,13 @@ Safely purge stale keys from previous OS installations and confirm SSH authentic
 
 ---
 
-### Step 4: Machine Security Hardening (All Machines)
+### Step 4: Deploying Supabase Stack & Docker Perimeter (Dev, Stage, Prod)
 
-Harden all three servers to apply uniform security baselines:
-- Applies sysctl kernel tuning (`net.ipv4.ip_forward=1`, `tcp_syncookies=1`, inotify limits).
-- Provisions unprivileged access users and disables root SSH login.
-- Migrates SSH daemon port to custom port `22222`.
-- Sets up the standalone 3-port netfilter/iptables perimeter (HTTP 80, HTTPS 443, SSH 22222) with `DOCKER-USER` isolation.
-- Installs VictoriaMetrics TSDB (`http://127.0.0.1:8428`), node_exporter, and Supabase Prometheus metrics exporter.
-- Deploys and activates the autonomous host Watchdog daemon (`supabase-watchdog.service`).
-
-Execute on all nodes:
-```bash
-# Harden Dev Host
-./bin/supabase-stack -e dev harden
-
-# Harden Staging VPS (via Jump Host)
-./bin/supabase-stack -e stage -j harden
-
-# Harden Production VPS (via Jump Host)
-./bin/supabase-stack -e prod -j harden
-```
-
-*(Note: Alternatively, `--harden` can be passed directly to `setup`).*
-
----
-
-### Step 5: Testing Autonomous Watchdog Alerts
-
-Send a test security alert from each server to verify outbound routing to the Telegram API:
-```bash
-# Test alert from Dev
-./bin/supabase-stack -e dev tg-bot test
-
-# Test alert from Staging
-./bin/supabase-stack -e stage -j tg-bot test
-
-# Test alert from Production
-./bin/supabase-stack -e prod -j tg-bot test
-```
-*Verify that notifications arrive in your Telegram client from each server with host information, environment tags, and active security profiles.*
-
----
-
-### Step 6: Deploying Supabase Stack (Dev, Stage, Prod)
-
-Deploy the complete container stack, cryptographic keys, SSL certificates, and database privileges:
+During `setup`, `supabase-stack` installs Docker Engine, automatically configures autonomous `DOCKER-USER` perimeter isolation (`lib/docker_perimeter.sh`), generates masked secrets, provisions SSL certificates, and enforces non-superuser database ownership:
 
 #### A. Development Machine (`dev`)
 ```bash
-# Deploy stack (bootstrap, generate keys, OpenSSL SAN SSL, start containers)
+# Deploy stack (bootstrap, DOCKER-USER perimeter, generate keys, OpenSSL SAN SSL, start containers)
 ./bin/supabase-stack -e dev setup
 
 # Configure domain resolution in client /etc/hosts
@@ -1077,20 +953,14 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 # Export Dev Root CA for Windows 11 browser trust store
 ./bin/supabase-stack -e dev export-dev-ca
 
-# Run end-to-end integration health checks
-./bin/supabase-stack -e dev verify
-
 # Retrieve Studio credentials
 ./bin/supabase-stack -e dev --studio-credentials
 ```
 
 #### B. Staging Environment (`stage`)
 ```bash
-# Deploy stack via Jump Host (automated Let's Encrypt SSL, Compose overlays)
+# Deploy stack via Jump Host (DOCKER-USER perimeter, automated Let's Encrypt SSL, Compose overlays)
 ./bin/supabase-stack -e stage -j setup
-
-# Run end-to-end integration health checks
-./bin/supabase-stack -e stage -j verify
 
 # Retrieve Studio credentials
 ./bin/supabase-stack -e stage -j --studio-credentials
@@ -1101,11 +971,8 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 
 #### C. Production Environment (`prod`)
 ```bash
-# Deploy production stack via Jump Host (non-superuser model, Let's Encrypt, SMTP)
+# Deploy production stack via Jump Host (DOCKER-USER perimeter, non-superuser model, Let's Encrypt, SMTP)
 ./bin/supabase-stack -e prod -j setup
-
-# Run end-to-end integration health checks
-./bin/supabase-stack -e prod -j verify
 
 # Retrieve Studio credentials
 ./bin/supabase-stack -e prod -j --studio-credentials
@@ -1116,52 +983,27 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 
 ---
 
-### Step 7: Deploying and Launching the Multi-Host Telegram Bot
+### Step 5: Perimeter & End-to-End Verification
 
-Deploy the interactive multi-host Telegram bot onto the `dev` machine (or designated runner):
-
-```bash
-# 1. Package, deploy, configure Python venv, and install systemd unit on dev host
-./bin/supabase-stack tg-bot deploy
-
-# 2. Start the interactive bot service
-./bin/supabase-stack tg-bot start
-
-# 3. Verify running service status
-./bin/supabase-stack tg-bot status
-```
-
-#### Interactive Commands in Telegram:
-Open your bot in Telegram and use the following commands:
-- `/start` or `/help`: Displays the interactive command menu and cluster capabilities.
-- `/status`: Displays real-time cluster health across **all three environments** (`DEV`, `STAGE`, `PROD`): CPU load, RAM usage, root disk space, and system uptime.
-- `/containers`: Inspects status and health of all Supabase Docker containers across environments.
-- `/restart`: Presents an inline menu to choose an environment and restart its Supabase Stack.
-- `/reboot`: Safe operating system reboot with confirmation dialog.
-- `/fail2ban`: Displays intrusion defense jail status and active banned attacker IPs.
-- `/logs`: Inspects recent security and authentication event logs.
-
----
-
-### Step 8: Comprehensive Verification & Security Audit
-
-Validate security hardening, firewall isolation, and running daemons across all cluster hosts:
+Validate `DOCKER-USER` container isolation and run full end-to-end endpoint probes across all environments:
 
 ```bash
-# Audit Dev Machine
-./bin/supabase-stack -e dev security-check
+# Verify Dev Machine
+./bin/supabase-stack -e dev check-perimeter
+./bin/supabase-stack -e dev verify
 
-# Audit Staging VPS
-./bin/supabase-stack -e stage -j security-check
+# Verify Staging VPS
+./bin/supabase-stack -e stage -j check-perimeter
+./bin/supabase-stack -e stage -j verify
 
-# Audit Production VPS
-./bin/supabase-stack -e prod -j security-check
+# Verify Production VPS
+./bin/supabase-stack -e prod -j check-perimeter
+./bin/supabase-stack -e prod -j verify
 ```
 
-Each check confirms:
-1. Only the 3 authorized ports (HTTP 80, HTTPS 443, and SSH 22222) are listening externally.
-2. Netfilter/iptables default policy drops unauthorized ingress traffic.
-3. VictoriaMetrics, node_exporter, and `supabase-watchdog` are active.
+Each verification confirms:
+1. `net.ipv4.ip_forward=1` and `DOCKER-USER` drops unsolicited WAN ingress to internal container ports (`5432`, `6543`, `8000`) while preserving host firewall (`UFW`/`firewalld`) rules untouched.
+2. All Supabase containers, HTTPS reverse proxy endpoints, S3 SigV4 gateway, Logflare/Vector observability, email templates, non-superuser DB ownership, and MCP isolation are healthy.
 
 ---
 
@@ -1278,7 +1120,13 @@ bash .agents/scripts/check-readme-sync.sh --pre-commit
 bash .agents/scripts/audit-secrets.sh
 ```
 
-The git pre-commit hook is automatically configured in `.githooks/pre-commit` (`git config core.hooksPath .githooks`), safeguarding both checks on every commit. For strictly internal changes without documentation impact, commits can be confirmed with `DOCS_INTERNAL=1 git commit`.
+The git pre-commit hook is automatically configured in `.githooks/pre-commit` (`git config core.hooksPath .githooks`), safeguarding syntax, branch governance, secret hygiene, and bilingual doc sync on every commit. For strictly internal changes without documentation impact, commits can be confirmed with `DOCS_INTERNAL=1 git commit`.
+
+### Tri-Branch Git Workflow (`develop` -> `stage` -> `main`)
+Branch names map directly to the project's three environment profiles (`dev`, `stage`, `prod`):
+- **`develop`**: Active integration and development branch (`dev` profile). All feature (`feat/*`), bugfix (`fix/*`), and refactor branches target `develop` after passing `./tests/run_all.sh` and pre-commit audits.
+- **`stage`**: Pre-production staging promotion branch (`stage` profile). Direct development commits are blocked by `.githooks/pre-commit`; promoted from verified `develop` states.
+- **`main`**: Canonical production release branch (`prod` profile). Direct development commits are blocked by `.githooks/pre-commit`; promoted from verified `stage` states.
 
 ---
 

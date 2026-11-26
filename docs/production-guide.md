@@ -24,28 +24,24 @@ Before initiating any maintenance, upgrade, or deployment on Production:
 ./bin/supabase-stack -e <stage|prod> check-connection
 ./bin/supabase-stack -e <stage|prod> check-connection --jump
 
-# 2. Bootstrap dependencies & sync project files (with optional jump host)
+# 2. Bootstrap dependencies, configure DOCKER-USER perimeter, sync files, and start stack
 ./bin/supabase-stack -e <stage|prod> setup
 ./bin/supabase-stack -e <stage|prod> setup --jump
 
 # 3. Start containers
 ./bin/supabase-stack -e <stage|prod> start
 
-# 4. Verify all endpoints
+# 4. Verify all endpoints and DOCKER-USER perimeter isolation
 ./bin/supabase-stack -e <stage|prod> verify
 ```
 
-### 2.2 Security Hardening Application
+### 2.2 Autonomous Docker Perimeter Isolation
 ```bash
-# Apply full security baseline: SSH migration to port 22222, 3-port firewall perimeter,
-# DOCKER-USER isolation, VictoriaMetrics monitoring, and Telegram watchdog bot
-./bin/supabase-stack -e <stage|prod> harden
+# Configure or re-apply autonomous DOCKER-USER chain without touching host firewalls
+./bin/supabase-stack -e <stage|prod> docker-perimeter
 
-# Inspect security hardening posture and open listening ports
-./bin/supabase-stack -e <stage|prod> security-check
-
-# Test autonomous Telegram alert notification dispatch
-./bin/supabase-stack -e <stage|prod> tg-bot test
+# Inspect and verify DOCKER-USER isolation and IPv4 forwarding
+./bin/supabase-stack -e <stage|prod> check-perimeter
 ```
 
 ### 2.3 Secret & Key Rotation
@@ -105,7 +101,7 @@ When an operating system is reinstalled or a virtual server recreated, a new SSH
    ```bash
    ./bin/supabase-stack -e <env> status
    ```
-4. Run end-to-end service verification:
+4. Run end-to-end service and perimeter verification:
    ```bash
    ./bin/supabase-stack -e <env> verify
    ```

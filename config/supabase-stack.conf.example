@@ -50,74 +50,7 @@ MCP_LOCAL_PORT=8000
 DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
 
 # ------------------------------------------------------------------------------
-# 2. Server Security & Hardening Configuration
-# ------------------------------------------------------------------------------
-# Security profile applied by './bin/supabase-stack harden'
-# Options:
-#   "standalone" - 3-port perimeter (SSH, HTTP, HTTPS), DOCKER-USER isolation,
-#                  sshd migration to custom port, disable root login & passwords
-#   "disabled"   - Keep existing system configuration untouched
-SERVER_PROFILE="standalone"
-
-# Authorized public SSH keys installed for automation users during hardening
-# Format: One or more OpenSSH public keys (separated by newline or space)
-# Example: "ssh-ed25519 AAAAC3... user@workstation"
-SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEKEYPLACEHOLDERDO_NOT_USE user@example.invalid"
-
-# ------------------------------------------------------------------------------
-# 3. 24/7 Monitoring Suite (VictoriaMetrics & Exporters)
-# ------------------------------------------------------------------------------
-# Monitoring TSDB engine deployed on target servers
-# Options: "victoriametrics" | "none"
-MONITORING_ENGINE="victoriametrics"
-
-# Metrics retention period for VictoriaMetrics
-# Format: Number followed by unit: 'd' (days), 'w' (weeks), 'm' (months), 'y' (years)
-# Examples: "1m" (1 month), "30d", "90d"
-VICTORIAMETRICS_RETENTION="1m"
-
-# Internal URL for VictoriaMetrics Prometheus-compatible API
-VICTORIA_METRICS_URL="http://127.0.0.1:8428"
-
-# ------------------------------------------------------------------------------
-# 4. Autonomous Telegram Watchdog & Multi-Host Bot
-# ------------------------------------------------------------------------------
-# Telegram Bot API token obtained from @BotFather
-# Format: "<bot_id>:<alphanumeric_secret>"
-# Example: "123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
-TELEGRAM_BOT_TOKEN="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
-
-# Telegram user ID of the authorized administrator (obtained from @userinfobot)
-# Only this Telegram user ID is authorized to execute management commands
-# Format: Numeric Telegram ID (e.g. "123456789")
-TELEGRAM_OWNER_ID="123456789"
-
-# Alert resource usage thresholds in percent (triggers Telegram notifications)
-ALERT_CPU_THRESHOLD="90.0"
-ALERT_RAM_THRESHOLD="90.0"
-ALERT_DISK_THRESHOLD="85.0"
-
-# Watchdog health check interval in seconds (default: 30)
-ALERT_CHECK_INTERVAL="30"
-
-# Notification cooldown in seconds after sending an alert (default: 900 = 15 minutes)
-ALERT_COOLDOWN_SEC="900"
-
-# Target environment where the multi-host Telegram bot runner daemon is deployed
-# Options: "dev" | "stage" | "prod" | "disabled"
-TELEGRAM_BOT_RUNNER="dev"
-
-# Optional proxy URL for Telegram API when direct access is blocked (e.g. STAGE in RU)
-# If empty (""), Watchdog automatically falls back to DEV host (http://${DEV_HOST}:${DEV_PROXY_PORT})
-# Format: "http://<proxy_host>:<proxy_port>" or "socks5://<proxy_host>:<proxy_port>"
-# Example: "http://proxy.example.com:8080"
-TELEGRAM_PROXY_URL=""
-
-# Port on DEV host used for fallback Telegram proxy (default: 8080)
-DEV_PROXY_PORT="8080"
-
-# ------------------------------------------------------------------------------
-# 5. Global SMTP Relay Configuration (Default)
+# 2. Global SMTP Relay Configuration (Default)
 # ------------------------------------------------------------------------------
 # Default SMTP relay used for transaction emails (confirmation, recovery, invite)
 # Can be overridden per environment using <ENV>_SMTP_* variables below.
@@ -132,7 +65,7 @@ SMTP_ADMIN_EMAIL="admin@example.com"
 SMTP_SENDER_NAME="Supabase Stack"
 
 # ------------------------------------------------------------------------------
-# 6. Centralized Jump Host / Bastion Gateway Configuration (Optional)
+# 3. Centralized Jump Host / Bastion Gateway Configuration (Optional)
 # ------------------------------------------------------------------------------
 # Centralized Jump Host definition - shared across dev, stage, and prod environments.
 # Deployment via Jump Host is an optional feature activated by:
@@ -149,7 +82,7 @@ JUMP_SSH_KEY="~/.ssh/id_ed25519"    # Path to bastion private key (or empty if u
 JUMP_PASS=""                        # Bastion password (if password authentication is required)
 
 # ------------------------------------------------------------------------------
-# 7. Target Environment Profiles
+# 4. Target Environment Profiles
 # ------------------------------------------------------------------------------
 # The orchestrator dynamically resolves settings based on the '-e, --env' flag:
 #   ./bin/supabase-stack -e dev <command>
@@ -171,15 +104,13 @@ JUMP_PASS=""                        # Bastion password (if password authenticati
 #   USER="deployer", AUTH_METHOD="both", SSH_KEY="~/.ssh/id_ed25519", PASS="secret", SUDO_PASS="secret"
 #
 # Combination E: Access via Jump Host / Bastion Proxy
-#   Activated by '--jump' flag with centralized Jump Host parameters defined in Section 6.
+#   Activated by '--jump' flag with centralized Jump Host parameters defined in Section 3.
 # ------------------------------------------------------------------------------
 
 # --- [ Environment: dev (Local VMware / Dev Machine) ] ------------------------
 # Combination Example: Non-root user with password, direct connection, self-signed SAN SSL
 DEV_HOST="192.0.2.10"               # Target server IP address or FQDN
-DEV_SSH_DEFAULT_PORT="22"           # Default SSH port (clean server initial access, default: "22")
-DEV_SSH_CUSTOM_PORT="22222"         # Custom SSH port (target hardened port to migrate to, default: "22222")
-DEV_DEPLOYED="false"                # Deployment status. Options: "false" (connects via DEFAULT_PORT) | "true" (connects via CUSTOM_PORT)
+DEV_PORT="22"                       # Target server SSH port (e.g. 22, or custom port if server is already hardened)
 DEV_USER="developer"                # SSH username. Options: non-root user (e.g. "developer", "ubuntu") | "root"
 DEV_AUTH_METHOD="password"          # SSH authentication method. Options: "password" | "key" | "both"
 DEV_PASS="dev_password_placeholder" # SSH password (used if AUTH_METHOD is "password" or "both"; leave empty "" if key-only)
@@ -189,7 +120,7 @@ DEV_SSL_MODE="self-signed"          # SSL certificate mode. Options: "self-signe
 DEV_CERTBOT_EMAIL="admin@dev.local" # Contact email for certificate generation & Let's Encrypt renewal notices
 DEV_SUDO_PASS="dev_password_placeholder" # Password for 'sudo -S' (leave empty "" if USER is "root" or has passwordless sudo)
 
-# Optional dev-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 5)
+# Optional dev-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 2)
 DEV_SMTP_HOST=""                    # Overrides SMTP_HOST if non-empty (e.g. "smtp.example.com", "smtp.yandex.ru")
 DEV_SMTP_PORT=""                    # Overrides SMTP_PORT if non-empty. Options: "587" (STARTTLS) | "465" (SMTPS)
 DEV_SMTP_USER=""                    # Overrides SMTP_USER if non-empty (e.g. "user@example.com")
@@ -200,9 +131,7 @@ DEV_SMTP_SENDER_NAME=""             # Overrides SMTP_SENDER_NAME if non-empty (e
 # --- [ Environment: stage (Cloud Staging VPS) ] -------------------------------
 # Combination Example: Direct root access with password, standard port 22, Let's Encrypt SSL
 STAGE_HOST="198.51.100.25"          # Target server IP address or FQDN
-STAGE_SSH_DEFAULT_PORT="22"         # Default SSH port (clean server initial access, default: "22")
-STAGE_SSH_CUSTOM_PORT="22222"       # Custom SSH port (target hardened port to migrate to, default: "22222")
-STAGE_DEPLOYED="false"              # Deployment status. Options: "false" (connects via DEFAULT_PORT) | "true" (connects via CUSTOM_PORT)
+STAGE_PORT="22"                     # Target server SSH port (e.g. 22, or custom port if server is already hardened)
 STAGE_USER="root"                   # SSH username. Options: non-root user (e.g. "developer", "ubuntu") | "root"
 STAGE_AUTH_METHOD="password"        # SSH authentication method. Options: "password" | "key" | "both"
 STAGE_PASS="stage_password_placeholder" # SSH password (used if AUTH_METHOD is "password" or "both"; leave empty "" if key-only)
@@ -212,7 +141,7 @@ STAGE_SSL_MODE="letsencrypt"        # SSL certificate mode. Options: "self-signe
 STAGE_CERTBOT_EMAIL="admin@example.com" # Contact email for certificate generation & Let's Encrypt renewal notices
 STAGE_SUDO_PASS=""                  # Password for 'sudo -S' (leave empty "" if USER is "root" or has passwordless sudo)
 
-# Optional stage-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 5)
+# Optional stage-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 2)
 STAGE_SMTP_HOST=""                  # Overrides SMTP_HOST if non-empty (e.g. "smtp.example.com", "smtp.yandex.ru")
 STAGE_SMTP_PORT=""                  # Overrides SMTP_PORT if non-empty. Options: "587" (STARTTLS) | "465" (SMTPS)
 STAGE_SMTP_USER=""                  # Overrides SMTP_USER if non-empty (e.g. "user@example.com")
@@ -223,9 +152,7 @@ STAGE_SMTP_SENDER_NAME=""           # Overrides SMTP_SENDER_NAME if non-empty (e
 # --- [ Environment: prod (Production Cloud VPS) ] -----------------------------
 # Combination Example: Hardened SSH port, key-based auth via Jump Host, passwordless sudo
 PROD_HOST="203.0.113.50"            # Target server IP address or FQDN
-PROD_SSH_DEFAULT_PORT="22"          # Default SSH port (clean server initial access, default: "22")
-PROD_SSH_CUSTOM_PORT="22222"        # Custom SSH port (target hardened port to migrate to, default: "22222")
-PROD_DEPLOYED="false"               # Deployment status. Options: "false" (connects via DEFAULT_PORT) | "true" (connects via CUSTOM_PORT)
+PROD_PORT="22"                      # Target server SSH port (e.g. 22, or custom port if server is already hardened)
 PROD_USER="deployer"                # SSH username. Options: non-root user (e.g. "developer", "ubuntu") | "root"
 PROD_AUTH_METHOD="key"              # SSH authentication method. Options: "password" | "key" | "both"
 PROD_PASS=""                        # SSH password (used if AUTH_METHOD is "password" or "both"; leave empty "" if key-only)
@@ -237,7 +164,7 @@ PROD_SSL_MODE="letsencrypt"         # SSL certificate mode. Options: "self-signe
 PROD_CERTBOT_EMAIL="admin@example.com" # Contact email for certificate generation & Let's Encrypt renewal notices
 PROD_SUDO_PASS=""                   # Password for 'sudo -S' (leave empty "" if USER is "root" or has passwordless sudo)
 
-# Optional prod-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 5)
+# Optional prod-specific SMTP overrides (leave empty "" to inherit global SMTP settings from Section 2)
 PROD_SMTP_HOST=""                   # Overrides SMTP_HOST if non-empty (e.g. "smtp.example.com", "smtp.yandex.ru")
 PROD_SMTP_PORT=""                   # Overrides SMTP_PORT if non-empty. Options: "587" (STARTTLS) | "465" (SMTPS)
 PROD_SMTP_USER=""                   # Overrides SMTP_USER if non-empty (e.g. "user@example.com")

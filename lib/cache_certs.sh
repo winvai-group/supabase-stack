@@ -99,7 +99,7 @@ chmod ${FILE_MODE_SECURE:-0600} /tmp/supa_certs_backup.tar.gz
     archive="$(get_cert_cache_archive "$env_name")"
     ensure_dir "$(dirname "$archive")" "${DIR_MODE_SECURE:-0700}"
 
-    if ! remote_fetch "/tmp/supa_certs_backup.tar.gz" "$archive" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"; then
+    if ! remote_fetch "/tmp/supa_certs_backup.tar.gz" "$archive" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"; then
         remote_sudo "rm -f /tmp/supa_certs_backup.tar.gz" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
         log_warn "Failed to download certificate backup from ${TARGET_HOST}."
         return 1
@@ -131,7 +131,7 @@ restore_certs() {
     log_step "Restoring cached SSL certificates for ${domain} on ${TARGET_HOST:-localhost}"
 
     # Copy archive to remote host
-    if ! remote_copy "$archive" "/tmp/supa_certs_restore.tar.gz" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"; then
+    if ! remote_copy "$archive" "/tmp/supa_certs_restore.tar.gz" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"; then
         log_warn "Failed to upload certificate archive to ${TARGET_HOST}."
         return 1
     fi

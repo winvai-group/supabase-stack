@@ -22,7 +22,7 @@ run_upstream() {
 run_docker_compose() {
     local args=("$@")
     local full_cmd="cd '${INSTALL_DIR}' && docker compose $(printf '%q ' "${args[@]}")"
-    remote_exec "$full_cmd" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    remote_exec "$full_cmd" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
 }
 
 # Check docker engine and compose status on target environment

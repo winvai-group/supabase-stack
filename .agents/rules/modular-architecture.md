@@ -20,10 +20,10 @@ description: "Architectural decomposition and line limit standards for shell scr
    - SSL certificate handling resides in [`lib/ssl.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssl.sh).
    - Upstream wrapping resides in [`lib/upstream.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/upstream.sh).
    - Health probes reside in [`lib/verify.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/verify.sh).
-   - Hardening & monitoring reside in [`lib/harden.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/harden.sh) and its sub-modules.
+   - Autonomous Docker container perimeter isolation (`DOCKER-USER`) resides in [`lib/docker_perimeter.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/docker_perimeter.sh).
 
 4. **Test Suite Decomposition**:
-   - Automated tests under [`tests/`](file:///home/antigravity/antigtavity-projects/supabase-stack/tests) must remain modularized by category (`test_cli.sh`, `test_mask.sh`, `test_config.sh`, `test_ssl.sh`, `test_ssh.sh`, `test_harden.sh`, `test_cache.sh`).
+   - Automated tests under [`tests/`](file:///home/antigravity/antigtavity-projects/supabase-stack/tests) must remain modularized by category (`test_cli.sh`, `test_mask.sh`, `test_config.sh`, `test_ssl.sh`, `test_ssh.sh`, `test_docker_perimeter.sh`, `test_cache.sh`).
    - The master runner `tests/run_all.sh` orchestrates the test suites.
 
 5. **PowerShell Module Packaging Standards**:

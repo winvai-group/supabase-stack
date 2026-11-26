@@ -18,8 +18,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # shellcheck source=lib/constants.sh
 source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 
-# Note: Upstream & vendor mirror URLs (URL_DOCKER_GPG_*, URL_AWS_CLI_V2, URL_VM_RELEASE,
-# URL_TELEGRAM_API, URL_SUPABASE_UPSTREAM, etc.) are centralized in lib/constants.sh.
+# Note: Upstream & vendor mirror URLs (URL_DOCKER_GPG_*, URL_AWS_CLI_V2,
+# URL_SUPABASE_UPSTREAM, etc.) are centralized in lib/constants.sh.
 
 # Validate a single URL via HTTP HEAD / GET
 # Arguments:
@@ -69,8 +69,6 @@ preflight_check_urls() {
     validate_external_url "$URL_DOCKER_GPG_DEBIAN" "Docker CE GPG (Debian)" || failures=$((failures + 1))
     validate_external_url "$URL_DOCKER_RPM_REPO" "Docker CE Repo (RHEL/CentOS)" || failures=$((failures + 1))
     validate_external_url "$URL_AWS_CLI_V2" "AWS CLI v2 Bundle" || failures=$((failures + 1))
-    validate_external_url "$URL_VM_RELEASE" "VictoriaMetrics Release" || failures=$((failures + 1))
-    validate_external_url "$URL_TELEGRAM_API" "Telegram Bot API" || failures=$((failures + 1))
     validate_external_url "$URL_SUPABASE_WEB" "Supabase Upstream Repo" || failures=$((failures + 1))
 
     echo "================================================================================"

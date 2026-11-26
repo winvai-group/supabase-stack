@@ -15,7 +15,7 @@ Use this skill when provisioning new host machines, deploying updates, or restar
 ## Deployment Workflow
 
 ### 1. Pre-Deployment Validation & Mirror Health Sweep
-Before initiating remote host bootstrapping or hardening, execute non-destructive connectivity checks and verify that all external package repositories and upstream mirrors are reachable:
+Before initiating remote host bootstrapping or deployment, execute non-destructive connectivity checks and verify that all external package repositories and upstream mirrors are reachable:
 ```bash
 # Verify external download mirrors, GPG keys, and APIs
 ./bin/supabase-stack check-urls
@@ -25,7 +25,7 @@ Before initiating remote host bootstrapping or hardening, execute non-destructiv
 ```
 
 ### 2. Bootstrap & Remote Synchronization
-Bootstrap remote machine prerequisites (Docker, Docker Compose, UFW, disk checks) and synchronize project files:
+Bootstrap remote machine prerequisites (Docker, Docker Compose, autonomous `DOCKER-USER` container perimeter, disk checks) and synchronize project files:
 ```bash
 ./bin/supabase-stack -e <env> setup
 ```

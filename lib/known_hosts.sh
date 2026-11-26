@@ -75,23 +75,17 @@ ssh_keyscan_host() {
 ssh_auto_remediate_known_hosts() {
     log_warn "Remediating SSH known_hosts for environment '${TARGET_ENV:-dev}'..."
 
-    local default_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
-    local custom_p="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
-    local active_p="${TARGET_PORT:-$default_p}"
+    local active_p="${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
 
     # 1. Clean and refresh target host
     if [[ -n "${TARGET_HOST:-}" ]]; then
         ssh_remove_known_host_entry "${TARGET_HOST}" "${active_p}"
-        ssh_remove_known_host_entry "${TARGET_HOST}" "${default_p}"
-        ssh_remove_known_host_entry "${TARGET_HOST}" "${custom_p}"
         ssh_keyscan_host "${TARGET_HOST}" "${active_p}" || true
     fi
 
     # 2. Clean target domain entries if configured
     if [[ -n "${TARGET_DOMAIN:-}" ]]; then
         ssh_remove_known_host_entry "${TARGET_DOMAIN}" "${active_p}"
-        ssh_remove_known_host_entry "${TARGET_DOMAIN}" "${default_p}"
-        ssh_remove_known_host_entry "${TARGET_DOMAIN}" "${custom_p}"
     fi
 
     # 3. Clean jump host entries if active

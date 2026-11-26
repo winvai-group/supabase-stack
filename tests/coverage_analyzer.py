@@ -27,10 +27,6 @@ def get_shell_files() -> List[str]:
             if f.endswith(".sh"):
                 files.append(os.path.join(lib_dir, f))
 
-    exporter = os.path.join(PROJECT_ROOT, "services", "supabase-exporter.sh")
-    if os.path.isfile(exporter):
-        files.append(exporter)
-
     return files
 
 

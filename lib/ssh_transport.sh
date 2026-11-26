@@ -162,7 +162,7 @@ remote_copy() {
 remote_fetch() {
     local src="$1"
     local dest="$2"
-    local timeout_secs="${3:-${DEFAULT_HARDEN_TIMEOUT_SEC:-60}}"
+    local timeout_secs="${3:-${DEFAULT_OPERATION_TIMEOUT_SEC:-60}}"
 
     local helper_path=""
     if _needs_askpass; then

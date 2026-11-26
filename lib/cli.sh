@@ -22,8 +22,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/known_hosts.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 # shellcheck source=lib/hosts.sh
 source "$(dirname "${BASH_SOURCE[0]}")/hosts.sh"
-# shellcheck source=lib/harden.sh
-source "$(dirname "${BASH_SOURCE[0]}")/harden.sh"
+# shellcheck source=lib/docker_perimeter.sh
+source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
 # shellcheck source=lib/deploy.sh
 source "$(dirname "${BASH_SOURCE[0]}")/deploy.sh"
 
@@ -44,9 +44,8 @@ Global Options:
   -v, --version                Show version information and exit
 
 Deployment & Lifecycle Commands:
-  harden                       Harden target host (standalone firewall, custom SSH port, access user, VM)
-  setup [options]              Bootstrap target host, sync files, and start stack
-                               Flags: --harden, --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
+  setup [options]              Bootstrap target host, Docker perimeter, sync files, and start stack
+                               Flags: --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
                                       -j|--jump, --no-jump, --clean-known-hosts,
                                       --update-images, --skip-image-cache, --force-renewal
   start | up                   Start the stack (docker compose up -d --wait)
@@ -77,15 +76,15 @@ Configuration & Inspection:
   printenv <service>           Print environment variables of container
   studio-credentials           Print Supabase Studio URL, username, and password
 
-Verification & Helpers:
+Verification, Perimeter & Helpers:
   check-urls                   Check accessibility of external upstream mirrors & APIs
   check-connection             Test SSH connectivity to the target host
   clean-known-hosts            Safely remove stale host keys for target & jump hosts
   refresh-known-hosts          Prune stale keys and scan fresh host keys into known_hosts
-  verify                       Run end-to-end service health checks
-  security-check               Inspect security hardening and active ports
+  docker-perimeter | perimeter Configure autonomous DOCKER-USER container perimeter isolation
+  check-perimeter              Verify DOCKER-USER chain isolation and IPv4 forwarding
+  verify                       Run end-to-end service health & perimeter checks
   reboot [--wait|-w]           Gracefully reboot target host (with optional recovery wait)
-  tg-bot <command>             Manage Telegram bot (start|stop|status|test)
   remove-superuser             Enforce non-superuser model & reassign DB objects
   hosts [options]              Display or apply domain hosts entry (--windows, --apply)
   export-dev-ca                Export Dev Root CA certificate for Windows 11 trust store
@@ -158,32 +157,6 @@ cmd_check_connection() {
         log_info "Connection successful!"
         return 0
     fi
-
-    local default_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
-    local custom_p="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
-    if [[ "$TARGET_PORT" != "$default_p" ]]; then
-        log_info "Connection to port ${TARGET_PORT} failed. Probing default SSH port ${default_p}..."
-        local saved_p="$TARGET_PORT"
-        TARGET_PORT="$default_p"
-        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}"; then
-            log_warn "Host is listening on default SSH port ${default_p}, but configured port is ${saved_p}."
-            log_info "Run './bin/supabase-stack -e ${TARGET_ENV} harden' to migrate to custom port, or update ${ACTIVE_CONFIG_FILE}."
-            TARGET_PORT="$saved_p"
-            return 0
-        fi
-        TARGET_PORT="$saved_p"
-    elif [[ "$TARGET_PORT" != "$custom_p" ]]; then
-        log_info "Connection to port ${TARGET_PORT} failed. Probing custom hardened SSH port ${custom_p}..."
-        local saved_p="$TARGET_PORT"
-        TARGET_PORT="$custom_p"
-        if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}"; then
-            log_warn "Host is already hardened and listening on custom port ${custom_p}, but configured port is ${saved_p}."
-            log_info "Update ${ACTIVE_CONFIG_FILE} or use -p ${custom_p}."
-            TARGET_PORT="$saved_p"
-            return 0
-        fi
-        TARGET_PORT="$saved_p"
-    fi
     die "Connection failed to ${TARGET_HOST}:${TARGET_PORT}"
 }
 
@@ -192,14 +165,9 @@ cmd_setup() {
     local with_aws=0
     local custom_dir=""
     local assume_yes=0
-    local do_harden=0
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --harden)
-                do_harden=1
-                shift
-                ;;
             --skip-deps)
                 skip_deps=1
                 shift
@@ -253,43 +221,10 @@ cmd_setup() {
         INSTALL_DIR="$custom_dir"
     fi
 
-    if [[ "$do_harden" -eq 1 ]]; then
-        harden_target_host "$TARGET_ENV"
-    fi
-
     prepare_target_host "$skip_deps" "$with_aws"
     sync_project_files
     configure_target_env
     start_target_stack
-    update_config_deployed_flag "$TARGET_ENV" "true"
-}
-
-cmd_security_check() {
-    local target_host="${TARGET_HOST:-localhost}"
-    local target_env="${TARGET_ENV:-dev}"
-    log_step "Running security check on ${target_host} (Environment: ${target_env})"
-    local default_ssh_p="${TARGET_SSH_DEFAULT_PORT:-${DEFAULT_SSH_PORT}}"
-    local custom_ssh_p="${TARGET_SSH_CUSTOM_PORT:-${DEFAULT_HARDENED_SSH_PORT}}"
-    local http_p="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
-    local https_p="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
-    local check_script="
-set -Eeuo pipefail
-echo '=== 1. Active Listening Ports ==='
-ss -tuln | grep -E ':('${http_p}'|'${https_p}'|'${custom_ssh_p}'|'${default_ssh_p}')\b' || true
-
-echo ''
-echo '=== 2. Firewall Perimeter Policy ==='
-iptables -L INPUT -n --line-numbers 2>/dev/null | head -n 12 || true
-
-echo ''
-echo '=== 3. Interactive User Accounts ==='
-grep -E ':(1[0-9]{3}):' /etc/passwd || true
-
-echo ''
-echo '=== 4. VictoriaMetrics & Security Daemons ==='
-systemctl is-active victoria-metrics node_exporter supabase-exporter.timer supabase-watchdog || true
-"
-    remote_sudo "$check_script" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
 }
 
 cmd_reboot() {

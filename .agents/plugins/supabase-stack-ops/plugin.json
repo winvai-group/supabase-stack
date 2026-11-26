@@ -1,5 +1,5 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "supabase-stack-ops",
-  "description": "Enterprise operations, deployment orchestration, and security hardening suite for self-hosted Supabase Stack."
+  "description": "Enterprise operations, deployment orchestration, and autonomous Docker perimeter isolation suite for self-hosted Supabase Stack."
 }

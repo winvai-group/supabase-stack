@@ -106,64 +106,37 @@ else
     exit 1
 fi
 
-# 7. Test resolving default and custom SSH ports
-echo -n "Test 7: Resolve default and custom SSH ports... "
+# 7. Test direct TARGET_PORT resolution from DEV_PORT / STAGE_PORT / PROD_PORT
+echo -n "Test 7: Direct TARGET_PORT resolution... "
+DEV_PORT="22222"
 resolve_env "dev"
-if [[ -n "${TARGET_SSH_DEFAULT_PORT:-}" && -n "${TARGET_SSH_CUSTOM_PORT:-}" ]]; then
-    echo "PASS (DEFAULT=$TARGET_SSH_DEFAULT_PORT, CUSTOM=$TARGET_SSH_CUSTOM_PORT)"
-else
-    echo "FAIL (TARGET_SSH_DEFAULT_PORT or TARGET_SSH_CUSTOM_PORT not resolved)"
+if [[ "$TARGET_PORT" != "22222" ]]; then
+    echo "FAIL (Expected TARGET_PORT=22222, got $TARGET_PORT)"
     exit 1
 fi
+DEV_PORT="22"
+resolve_env "dev"
+if [[ "$TARGET_PORT" != "22" ]]; then
+    echo "FAIL (Expected TARGET_PORT=22, got $TARGET_PORT)"
+    exit 1
+fi
+echo "PASS (PORT=$TARGET_PORT)"
 
-# 8. Test TARGET_PORT resolution via DEPLOYED flag
-echo -n "Test 8: Port resolution via DEPLOYED flag... "
-DEV_DEPLOYED="false"
-resolve_env "dev"
-if [[ "$TARGET_PORT" != "$TARGET_SSH_DEFAULT_PORT" ]]; then
-    echo "FAIL (DEV_DEPLOYED=false expected $TARGET_SSH_DEFAULT_PORT, got $TARGET_PORT)"
-    exit 1
-fi
-DEV_DEPLOYED="true"
-resolve_env "dev"
-if [[ "$TARGET_PORT" != "$TARGET_SSH_CUSTOM_PORT" ]]; then
-    echo "FAIL (DEV_DEPLOYED=true expected $TARGET_SSH_CUSTOM_PORT, got $TARGET_PORT)"
-    exit 1
-fi
-unset DEV_DEPLOYED
-echo "PASS"
-
-# 9. Test config example template invariants (no global SSH_PORT, only 2 port vars per machine)
-echo -n "Test 9: Template invariants (zero global SSH_PORT, 2 port vars per machine)... "
+# 8. Test config example template invariants (single immutable *_PORT per env, no hardening/monitoring)
+echo -n "Test 8: Template invariants (single *_PORT per env, zero hardening/monitoring)... "
 example_file="${SCRIPT_DIR}/../config/supabase-stack.conf.example"
-if grep -q "^SSH_PORT=" "$example_file"; then
-    echo "FAIL (Global SSH_PORT found in example config!)"
+if grep -q "^SSH_PORT=" "$example_file" || \
+   grep -qE "^(DEV|STAGE|PROD)_(SSH_DEFAULT_PORT|SSH_CUSTOM_PORT|DEPLOYED)=" "$example_file" || \
+   grep -qE "^(SERVER_PROFILE|MONITORING_ENGINE|TELEGRAM_BOT_TOKEN)=" "$example_file"; then
+    echo "FAIL (Legacy hardening, monitoring, or port migration variables found in example config!)"
     exit 1
 fi
-if grep -q "^DEV_PORT=" "$example_file" || grep -q "^STAGE_PORT=" "$example_file" || grep -q "^PROD_PORT=" "$example_file"; then
-    echo "FAIL (Legacy *_PORT variable found in example config!)"
-    exit 1
-fi
-if grep -q "^DEV_DEPLOYED=" "$example_file" && grep -q "^STAGE_DEPLOYED=" "$example_file" && grep -q "^PROD_DEPLOYED=" "$example_file"; then
+if grep -q "^DEV_PORT=" "$example_file" && \
+   grep -q "^STAGE_PORT=" "$example_file" && \
+   grep -q "^PROD_PORT=" "$example_file"; then
     echo "PASS"
 else
-    echo "FAIL (Missing *_DEPLOYED flags in example config!)"
-    exit 1
-fi
-
-# 10. Test update_config_deployed_flag & update_config_ssh_port
-echo -n "Test 10: update_config_deployed_flag & update_config_ssh_port... "
-tmp_cfg=$(mktemp /tmp/supa_test_cfg_XXXXXX)
-echo "DEV_DEPLOYED=\"false\"" > "$tmp_cfg"
-ACTIVE_CONFIG_FILE="$tmp_cfg"
-update_config_deployed_flag "dev" "true"
-if grep -q 'DEV_DEPLOYED="true"' "$tmp_cfg"; then
-    update_config_ssh_port "dev" "22222"
-    rm -f "$tmp_cfg" "${tmp_cfg}.bak."*
-    echo "PASS"
-else
-    echo "FAIL: Expected DEV_DEPLOYED=\"true\" in config"
-    rm -f "$tmp_cfg" "${tmp_cfg}.bak."*
+    echo "FAIL (Missing DEV_PORT, STAGE_PORT, or PROD_PORT in example config!)"
     exit 1
 fi
 

@@ -40,7 +40,7 @@ upstream_run() {
             timeout_secs="${DEFAULT_START_TIMEOUT_SEC:-600}"
             ;;
         logs)
-            timeout_secs="${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+            timeout_secs="${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
             ;;
         status|ps)
             timeout_secs="${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
@@ -115,7 +115,7 @@ _run_upstream_masked_util() {
 
 # Run upstream utils/generate-keys.sh supporting --update-env with secret masking
 upstream_generate_keys() {
-    _run_upstream_masked_util "generate-keys.sh" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}" "$@"
+    _run_upstream_masked_util "generate-keys.sh" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}" "$@"
 }
 
 # Run upstream utils/add-new-auth-keys.sh supporting --update-env with secret masking
@@ -144,13 +144,13 @@ upstream_upgrade_pg17() {
 # Run upstream utils/db-passwd.sh
 upstream_db_passwd() {
     log_step "Executing upstream utils/db-passwd.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-    remote_exec "cd '${INSTALL_DIR}' && sh utils/db-passwd.sh" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    remote_exec "cd '${INSTALL_DIR}' && sh utils/db-passwd.sh" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
 }
 
 # Run upstream utils/reassign-owner.sh
 upstream_reassign_owner() {
     log_step "Executing upstream utils/reassign-owner.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-    remote_exec "cd '${INSTALL_DIR}' && sh utils/reassign-owner.sh" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    remote_exec "cd '${INSTALL_DIR}' && sh utils/reassign-owner.sh" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
 }
 
 # Run upstream setup.sh supporting -p, --skip-deps, --with-aws, --ref, --head, -y

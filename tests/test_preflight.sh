@@ -23,11 +23,10 @@ echo -n "Test 1: Standard protocol ports constants... "
 if [[ "${DEFAULT_SSH_PORT}" -eq 22 && \
       "${DEFAULT_HTTP_PORT}" -eq 80 && \
       "${DEFAULT_HTTPS_PORT}" -eq 443 && \
-      "${DEFAULT_HARDENED_SSH_PORT}" -eq 22222 && \
-      "${DEFAULT_VM_PORT}" -eq 8428 && \
-      "${DEFAULT_NODE_EXPORTER_PORT}" -eq 9100 && \
       "${DEFAULT_MCP_LOCAL_PORT}" -eq 8000 && \
-      "${DEFAULT_TEMPLATES_PORT}" -eq 8088 ]]; then
+      "${DEFAULT_TEMPLATES_PORT}" -eq 8088 && \
+      "${DEFAULT_POSTGRES_PORT}" -eq 5432 && \
+      "${DEFAULT_POOLER_PORT}" -eq 6543 ]]; then
     echo "PASS"
 else
     echo "FAIL: Standard port constants missing or incorrect"
@@ -38,6 +37,7 @@ fi
 echo -n "Test 2: Operational timeout constants... "
 if [[ "${DEFAULT_CONNECT_TIMEOUT_SEC}" -gt 0 && \
       "${DEFAULT_COMMAND_TIMEOUT_SEC}" -gt 0 && \
+      "${DEFAULT_OPERATION_TIMEOUT_SEC}" -gt 0 && \
       "${DEFAULT_PROBE_TIMEOUT_SEC}" -gt 0 ]]; then
     echo "PASS"
 else
@@ -51,8 +51,7 @@ if [[ -n "${URL_DOCKER_GPG_UBUNTU}" && \
       -n "${URL_DOCKER_GPG_DEBIAN}" && \
       -n "${URL_DOCKER_RPM_REPO}" && \
       -n "${URL_AWS_CLI_V2}" && \
-      -n "${URL_VM_RELEASE}" && \
-      -n "${URL_TELEGRAM_API}" ]]; then
+      -n "${URL_SUPABASE_WEB}" ]]; then
     echo "PASS"
 else
     echo "FAIL: External URL definitions incomplete"

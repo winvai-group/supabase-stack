@@ -9,6 +9,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+# shellcheck source=lib/docker_perimeter.sh
+source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
 
 verify_stack_health() {
     log_step "Running health verification for environment '${TARGET_ENV}' on ${TARGET_HOST}"
@@ -129,5 +131,9 @@ else
     echo "Studio MCP Local Loopback: OK (Port 8000 not bound to host, MCP disabled out-of-the-box)"
 fi
 '
-    remote_exec "$verify_script" "${DEFAULT_HARDEN_TIMEOUT_SEC:-60}"
+    remote_exec "$verify_script" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
+
+    echo ""
+    echo "=== 7. Docker Perimeter Isolation (DOCKER-USER) ==="
+    verify_docker_perimeter
 }

@@ -16,16 +16,13 @@
 9. [Маскирование секретов в терминале (Zero Terminal Secret Exposure)](#9-маскирование-секретов-в-терминале-zero-terminal-secret-exposure)
 10. [Доступ к Supabase Studio из браузера Windows 11](#10-доступ-к-supabase-studio-из-браузера-windows-11)
 11. [Получение логина и пароля Studio](#11-получение-логина-и-пароля-studio)
-12. [Подготовка, развёртывание сервиса на все машины и настройка Telegram-бота](#12-подготовка-развёртывание-сервиса-на-все-машины-и-настройка-telegram-бота)
-    - [Архитектура и топология мульти-хостового кластера](#архитектура-и-топология-мульти-хостового-кластера)
+12. [Подготовка и автономное развёртывание на все машины](#12-подготовка-и-автономное-развёртывание-на-все-машины)
+    - [Тримодульная экосистема и варианты развёртывания](#тримодульная-экосистема-и-варианты-развёртывания)
     - [Шаг 1: Конфигурация (`config/supabase-stack.conf`)](#шаг-1-конфигурация-configsupabase-stackconf)
     - [Шаг 2: Предварительная проверка внешних зеркал](#шаг-2-предварительная-проверка-внешних-зеркал)
     - [Шаг 3: Проверка доступности и очистка known_hosts](#шаг-3-проверка-доступности-и-очистка-known_hosts)
-    - [Шаг 4: Усиление безопасности хостов (все машины)](#шаг-4-усиление-безопасности-хостов-все-машины)
-    - [Шаг 5: Проверка доставки уведомлений сторожевых демонов](#шаг-5-проверка-доставки-уведомлений-сторожевых-демонов)
-    - [Шаг 6: Развёртывание стека Supabase (Dev, Stage, Prod)](#шаг-6-развёртывание-стека-supabase-dev-stage-prod)
-    - [Шаг 7: Развёртывание и запуск интерактивного Telegram-бота](#шаг-7-развёртывание-и-запуск-интерактивного-telegram-бота)
-    - [Шаг 8: Сквозная проверка работоспособности и аудит безопасности](#шаг-8-сквозная-проверка-работоспособности-и-аудит-безопасности)
+    - [Шаг 4: Развёртывание стека Supabase и периметра Docker (Dev, Stage, Prod)](#шаг-4-развёртывание-стека-supabase-и-периметра-docker-dev-stage-prod)
+    - [Шаг 5: Проверка периметра и сквозное тестирование](#шаг-5-проверка-периметра-и-сквозное-тестирование)
 13. [Безопасность: удаление прав суперпользователя](#13-безопасность-удаление-прав-суперпользователя)
 14. [Кастомные шаблоны email](#14-кастомные-шаблоны-email)
 15. [Протокол S3 (S3 Gateway, SigV4)](#15-протокол-s3-s3-gateway-sigv4)
@@ -37,7 +34,18 @@
 
 ## 1. Обзор проекта
 
-Supabase Stack предоставляет автоматизированный и воспроизводимый процесс развёртывания официального стека Supabase Docker. Проект строго соблюдает **неизменяемость вендорных исходников** (`supabase-master/docker/*`) и управляет всеми этапами жизненного цикла через единый CLI-оркестратор и файл конфигурации.
+Supabase Stack — это автономный и воспроизводимый движок развёртывания self-hosted Supabase на базе официальных Docker-компонентов. Проект строго соблюдает **неизменяемость вендорных исходников** (`supabase-master/docker/*`) и предоставляет декларативное управление жизненным циклом со встроенной изоляцией периметра контейнеров Docker (`DOCKER-USER`).
+
+### Тримодульная экосистема инфраструктуры
+`supabase-stack` является частью модульной экосистемы из трёх независимых проектов, способных работать как **совместно**, так и **полностью автономно** на чистом Linux-сервере:
+1. **`my-server-2`**: Харденинг ОС по стандарту CIS, управление пользователями, миграция портов и ключей SSH, файрволы хоста (UFW/firewalld), DoH (`dnscrypt-proxy`) и аудит безопасности.
+2. **`supabase-stack` (Текущий репозиторий)**: Автономная оркестрация контейнеров Supabase, установка Docker Engine и Compose, маскирование секретов, SSL (Local CA / Let's Encrypt), кастомные шаблоны писем, Studio без прав суперпользователя, режимы безопасности MCP и нейтральная к файрволу хоста изоляция периметра `DOCKER-USER`.
+3. **`server-monitoring`**: VictoriaMetrics TSDB, Prometheus Node Exporter, экспортёры метрик и автономный Telegram-бот с вотчдогом.
+
+### Поддерживаемые модели развёртывания
+- **Все три модуля вместе**: `my-server-2` + `supabase-stack` + `server-monitoring`.
+- **Любая пара**: `my-server-2` + `supabase-stack` или `supabase-stack` + `server-monitoring`.
+- **Одиночный автономный запуск**: `supabase-stack` надёжно и безопасно разворачивается на чистом сервере даже если `my-server-2` никогда не запускался, автоматически закрывая порты контейнеров через `DOCKER-USER`.
 
 ### Поддерживаемые окружения
 | Окружение | Инфраструктура | Политика доменов | Сертификаты TLS / SSL | API Gateway |
@@ -52,10 +60,10 @@ Supabase Stack предоставляет автоматизированный �
 
 - **Неизменяемость исходников Supabase**: Все файлы в `supabase-master/docker/*` остаются строго read-only. Любые кастомизации накладываются через оверлеи Docker Compose (`COMPOSE_FILE`) и скрипты проекта.
 - **Маскирование секретов в реальном времени**: При развёртывании (`setup`) и генерации ключей все пароли, токены JWT и API-ключи автоматически перехватываются потоковым фильтром и маскируются в выводе терминала (`**************** [MASKED]`).
-- **Полная поддержка всех рабочих флагов**: CLI-оркестратор поддерживает абсолютно все флаги оригинальных вендорных скриптов (`run.sh`, `setup.sh`, `update.sh`, `reset.sh`, `utils/*.sh`), а также специализированные флаги безопасности, кэширования, Jump-хоста и интеграции с Windows 11.
-- **Автономный Watchdog и мульти-хостовый Telegram-бот**:
-  - На **каждом** сервере кластера (`dev`, `stage`, `prod`) работает автономный демон `supabase-watchdog.service` под непривилегированным пользователем `tg-monitor`, отправляющий прямые HTTPS POST алерты в Telegram при превышении порогов CPU (> 90%), RAM (> 90%), диска (> 85%) или падении контейнеров (с детализацией top-процессов).
-  - На dev-машине (или раннере) разворачивается интерактивный мульти-хостовый бот `supabase-tg-bot.service` на базе `python-telegram-bot` (v21+), предоставляющий кнопки управления кластером (`/status`, `/containers`, `/restart`, `/reboot`, `/fail2ban`, `/logs`).
+- **Полная поддержка всех рабочих флагов**: CLI-оркестратор поддерживает флаги оригинальных вендорных скриптов (`run.sh`, `setup.sh`, `update.sh`, `reset.sh`, `utils/*.sh`), а также специализированные флаги изоляции периметра Docker, кэширования, Jump-хоста и интеграции с Windows 11.
+- **Автономная изоляция периметра Docker (`DOCKER-USER`)**:
+  - При публикации портов контейнеров (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`) Docker создаёт правила `PREROUTING`, которые обходят файрвол хоста (UFW/firewalld).
+  - Модуль `lib/docker_perimeter.sh` автономно включает `net.ipv4.ip_forward=1`, настраивает цепочку `DOCKER-USER` (разрешая `ESTABLISHED,RELATED`, `127.0.0.1/32`, подсети RFC1918 и порты `HTTP_PORT`/`HTTPS_PORT` из WAN) и сбрасывает весь остальной внешний трафик (`-j DROP`) — не затрагивая `INPUT`, SSH, fail2ban, UFW или firewalld.
 - **Кэширование сертификатов Let's Encrypt (Stage & Prod)**: Автоматическое сохранение сертификатов, учетных записей ACME и параметров DH в локальном каталоге `cache/certs/` (в `.gitignore`). Предотвращает исчерпание лимитов Let's Encrypt при повторных развёртываниях.
 - **Кэширование образов контейнеров (Dev)**: Потоковая передача архивов образов (`cache/images/*.tar`) через SSH для ускорения тестирования чистых установок без повторной загрузки из интернета.
 - **Интеграция со Studio из Windows 11**: Утилиты для автоматического обновления `hosts` (`C:\Windows\System32\drivers\etc\hosts`) с созданием резервных копий и экспорт корневого сертификата Dev Root CA для браузеров.
@@ -86,6 +94,7 @@ supabase-stack/
 │   ├── ssh_auth.sh               # Аутентификация SSH, ключи и обработчик askpass
 │   ├── ssh_transport.sh          # Транспортный уровень SSH/SCP, повторы и запуск команд
 │   ├── docker.sh                 # Диспетчер Docker Compose и команд run.sh
+│   ├── docker_perimeter.sh       # Автономная изоляция периметра контейнеров DOCKER-USER
 │   ├── ssl.sh                    # Генератор сертификатов OpenSSL SAN и управление Let's Encrypt
 │   ├── templates.sh              # Развертывание HTML-шаблонов писем и настройка GoTrue
 │   ├── superuser.sh              # Лишение Studio прав суперпользователя и перенос схемы public
@@ -94,17 +103,10 @@ supabase-stack/
 │   ├── upstream.sh               # Диспетчер оригинальных скриптов Docker и их флагов
 │   ├── studio.sh                 # Извлечение учетных данных Studio и настройка доступа Windows 11
 │   ├── deploy.sh                 # Подготовка хоста, синхронизация и запуск стека
-│   ├── verify.sh                 # Сквозное автоматизированное тестирование всех сервисов
+│   ├── verify.sh                 # Сквозное автоматизированное тестирование сервисов и периметра
 │   ├── hosts.sh                  # Помощник настройки /etc/hosts и hosts в Windows 11
 │   ├── cache_certs.sh            # Управление локальным кэшем сертификатов SSL (Stage и Prod)
 │   ├── cache_images.sh           # Управление локальным кэшем образов контейнеров (Dev)
-│   ├── users_sec.sh              # Контроль политик пользователей и прав sudo
-│   ├── sshd_sec.sh               # Усиление демона SSH и миграция на порт 22222
-│   ├── firewall_sec.sh           # Автономный 3-портовый файрвол и изоляция DOCKER-USER
-│   ├── monitoring_sec.sh         # Настройка мониторинга VictoriaMetrics
-│   ├── telegram_sec.sh           # Установка сторожевого демона и мульти-хостового Telegram-бота
-│   ├── telegram_deploy.sh        # Сборка окружения и развертывание сервиса Telegram-бота
-│   ├── harden.sh                 # Главный оркестратор усиления безопасности хоста
 │   └── preflight.sh              # Проверка внешних зеркал и сетевой доступности
 ├── .githooks/                    # Git-хуки жизненного цикла
 │   └── pre-commit                # Автоматический pre-commit гейт (аудит секретов и синхронизация документации)
@@ -129,7 +131,6 @@ supabase-stack/
 │   │   ├── verify-stack/         # Сквозная проверка и тесты здоровья
 │   │   ├── manage-secrets/       # Генерация, маскирование и ротация секретов
 │   │   ├── studio-windows-access/# Интеграция с браузером Windows 11 и hosts
-│   │   ├── server-hardening/     # Автономное усиление безопасности хоста
 │   │   └── secure-mcp/           # Безопасный туннель и конфигурация MCP
 │   ├── agents/                   # Специализированные субагенты
 │   ├── hooks.json                # Обработчики событий жизненного цикла
@@ -159,22 +160,6 @@ supabase-stack/
 │   ├── Manage-HostsFile.ps1      # Управление файлом hosts с бэкапом и восстановлением
 │   ├── Start-McpTunnel.ps1       # Оркестратор защищенного MCP SSH-туннеля для Windows 11
 │   └── Modules/HostsManager/     # Модуль PowerShell (PSM1 / PSD1)
-├── services/                     # Фоновые службы и демоны
-│   ├── supabase-exporter.sh      # Экспортер метрик контейнеров Supabase в Prometheus
-│   ├── supabase-watchdog.py      # Автономный сторожевой демон мониторинга хоста
-│   ├── supabase-tg-bot.py        # Мульти-хостовый интерактивный Telegram-бот
-│   └── tg_bot/                   # Модульный пакет логики Telegram-бота
-│       ├── cache.py              # Фоновый воркер телеметрии
-│       ├── config.py             # Загрузка токенов и ID владельца
-│       ├── containers.py         # Команды инспекции контейнеров
-│       ├── executor.py           # Обертка удаленного выполнения через SSH
-│       ├── fail2ban.py           # Мониторинг защиты от подбора паролей
-│       ├── logs.py               # Чтение логов безопасности
-│       ├── probe.py              # Опрос метрик хостов
-│       ├── reboot.py             # Диалоги безопасного ребута хоста и стека
-│       ├── router.py             # Интерактивный роутер колбэков и меню
-│       ├── status.py             # Отображение сводки здоровья кластера
-│       └── utils.py              # Форматирование сообщений
 ├── templates/
 │   └── email/                    # Адаптивные HTML-шаблоны транзакционных писем
 ├── tests/
@@ -186,8 +171,8 @@ supabase-stack/
 │   ├── test_cache.sh             # Тесты локального кэша сертификатов и образов
 │   ├── test_hosts.sh             # Тесты модуля управления hosts
 │   ├── test_docker.sh            # Тесты интеграции с Docker
+│   ├── test_docker_perimeter.sh  # Тесты автономной изоляции периметра DOCKER-USER
 │   ├── test_modules.sh           # Тесты модулей ядра стека
-│   ├── test_harden.sh            # Тесты усиления безопасности и мониторинга
 │   ├── test_agents.sh            # Тесты каталога кастомизаций Antigravity
 │   ├── test_preflight.sh         # Тесты констант и проверки зеркал
 │   ├── test_mcp.sh               # Модульные тесты Model Context Protocol (MCP)
@@ -229,7 +214,7 @@ supabase-stack/
    cp config/supabase-stack.conf.example config/supabase-stack.conf
    chmod 600 config/supabase-stack.conf
    ```
-2. Укажите параметры серверов, домены, учетные данные и настройки Telegram в `config/supabase-stack.conf`:
+2. Укажите параметры серверов, домены, учетные данные и настройки SMTP в `config/supabase-stack.conf`:
 
 ```ini
 # Глобальные параметры стека
@@ -238,23 +223,9 @@ STACK_COMPOSE_OVERRIDES="logs:nginx"
 STACK_ENABLE_S3_PROTOCOL="true"
 STACK_REMOVE_SUPERUSER="true"
 STACK_ENABLE_CUSTOM_EMAIL="true"
-
-# Профиль усиления безопасности
-SERVER_PROFILE="standalone"
-SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5... user@workstation"
-
-# Комплекс мониторинга и Telegram-сторож
-MONITORING_ENGINE="victoriametrics"
-VICTORIAMETRICS_RETENTION="1m"
-VICTORIA_METRICS_URL="http://127.0.0.1:8428"
-TELEGRAM_BOT_TOKEN="123456789:ABCdefGHIjklMNOpqrsTUVwxyz"
-TELEGRAM_OWNER_ID="123456789"
-ALERT_CPU_THRESHOLD="90.0"
-ALERT_RAM_THRESHOLD="90.0"
-ALERT_DISK_THRESHOLD="85.0"
-ALERT_CHECK_INTERVAL="30"
-ALERT_COOLDOWN_SEC="900"
-TELEGRAM_BOT_RUNNER="dev"
+MCP_MODE="disabled"
+MCP_LOCAL_PORT=8000
+DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
 
 # Глобальная конфигурация релея SMTP
 SMTP_HOST="<SMTP_HOST>"
@@ -275,9 +246,7 @@ JUMP_PASS=""
 
 # Окружение Dev (локальная машина / Linux в VMware)
 DEV_HOST="<DEV_HOST_IP>"
-DEV_SSH_DEFAULT_PORT="22"
-DEV_SSH_CUSTOM_PORT="22222"
-DEV_DEPLOYED="false"
+DEV_PORT="22"                       # SSH-порт целевого сервера (например, 22 или кастомный порт)
 DEV_USER="developer"
 DEV_AUTH_METHOD="password"          # "password" | "key" | "both"
 DEV_PASS="<DEV_PASSWORD>"
@@ -288,9 +257,7 @@ DEV_SUDO_PASS="<DEV_PASSWORD>"
 
 # Окружение Stage (облачный Staging VPS)
 STAGE_HOST="<STAGE_HOST_IP>"
-STAGE_SSH_DEFAULT_PORT="22"
-STAGE_SSH_CUSTOM_PORT="22222"
-STAGE_DEPLOYED="false"
+STAGE_PORT="22"                     # SSH-порт целевого сервера (например, 22 или кастомный порт)
 STAGE_USER="root"
 STAGE_AUTH_METHOD="password"
 STAGE_PASS="<STAGE_PASSWORD>"
@@ -301,9 +268,7 @@ STAGE_SUDO_PASS=""
 
 # Окружение Prod (облачный Production VPS)
 PROD_HOST="<PROD_HOST_IP>"
-PROD_SSH_DEFAULT_PORT="22"
-PROD_SSH_CUSTOM_PORT="22222"
-PROD_DEPLOYED="false"
+PROD_PORT="22"                      # SSH-порт целевого сервера (например, 22 или кастомный порт)
 PROD_USER="deployer"
 PROD_AUTH_METHOD="key"
 PROD_PASS=""
@@ -391,18 +356,9 @@ PROD_SUDO_PASS=""
 
 ### Команды развёртывания и жизненного цикла
 
-#### `harden`
-Выполняет 9-фазное комплексное усиление безопасности хоста: применяет оптимизацию ядра sysctl, создает непривилегированного пользователя доступа, переносит порт SSH на 22222, отключает root-доступ по SSH, настраивает 3-портовый файрвол (HTTP 80, HTTPS 443, SSH 22222) с изоляцией `DOCKER-USER`, разворачивает VictoriaMetrics TSDB & node_exporter и устанавливает автономного сторожа `supabase-watchdog.service`.
-```bash
-./bin/supabase-stack -e dev harden
-./bin/supabase-stack -e stage -j harden
-./bin/supabase-stack -e prod -j harden
-```
-
 #### `setup` (синоним: `init`)
-Устанавливает пакеты ОС и Docker, синхронизирует проектные файлы, настраивает `.env`, генерирует сертификаты SSL, подключает оверлеи Compose, запускает контейнеры и переназначает права на схему БД.
+Устанавливает пакеты ОС и Docker Engine, настраивает автономную изоляцию периметра контейнеров `DOCKER-USER`, синхронизирует проектные файлы, настраивает `.env`, генерирует сертификаты SSL, подключает оверлеи Compose, запускает контейнеры и переназначает права на схему БД.
 - **Поддерживаемые флаги**:
-  - `--harden`: Выполнить полное усиление безопасности сервера перед развёртыванием стека.
   - `--skip-deps`: Пропустить установку системных пакетов и Docker Engine (если уже установлены).
   - `--with-aws`: Установить пакет AWS CLI v2 на целевой хост.
   - `-p`, `--project-dir <dir>`: Задать каталог установки на удаленном сервере (по умолчанию `/opt/supabase-project`).
@@ -415,11 +371,11 @@ PROD_SUDO_PASS=""
   - `--force-renewal`: Принудительно выпустить новые сертификаты Let's Encrypt в обход кэша.
 
 ```bash
-# Базовое развёртывание на dev с кэшированием образов
+# Базовое развёртывание на dev с кэшированием образов и изоляцией DOCKER-USER
 ./bin/supabase-stack -e dev setup
 
-# Развёртывание на stage через Jump-хост с предварительным усилением безопасности
-./bin/supabase-stack -e stage setup --harden -j
+# Развёртывание на stage через Jump-хост
+./bin/supabase-stack -e stage setup -j
 
 # Развёртывание на prod через Jump-хост с очисткой known_hosts и обновлением сертификата
 ./bin/supabase-stack -e prod setup --clean-known-hosts --force-renewal -j
@@ -623,16 +579,16 @@ PROD_SUDO_PASS=""
 
 ---
 
-### Проверка, сеть и вспомогательные утилиты
+### Проверка, периметр и вспомогательные утилиты
 
 #### `check-urls`
-Предварительная валидация внешних зеркал и точек загрузки (GPG-репозитории Docker, архив AWS CLI v2, релизы VictoriaMetrics, API Telegram Bot, репозиторий Supabase на GitHub).
+Предварительная валидация внешних зеркал и точек загрузки (GPG-репозитории Docker, архив AWS CLI v2, репозиторий Supabase на GitHub).
 ```bash
 ./bin/supabase-stack check-urls
 ```
 
 #### `check-connection`
-Проверяет сетевую доступность и SSH-аутентификацию с интеллектуальным перебором портов (проверяет настроенный порт, стандартный порт 22 и защищенный порт 22222).
+Проверяет сетевую доступность и SSH-аутентификацию на настроенном порту (`DEV_PORT`, `STAGE_PORT` или `PROD_PORT`).
 ```bash
 ./bin/supabase-stack -e dev check-connection
 ./bin/supabase-stack -e stage -j check-connection
@@ -645,8 +601,24 @@ PROD_SUDO_PASS=""
 ./bin/supabase-stack -e stage refresh-known-hosts
 ```
 
+#### `docker-perimeter` (синоним: `perimeter`)
+Настраивает автономную изоляцию периметра контейнеров Docker через `lib/docker_perimeter.sh`: включает `net.ipv4.ip_forward=1`, настраивает цепочку `DOCKER-USER` для блокировки внешнего доступа из WAN к портам контейнеров (`5432`, `6543`, `8000`) с разрешением только `ESTABLISHED,RELATED`, `127.0.0.1/32`, подсетей RFC1918 и `HTTP_PORT`/`HTTPS_PORT`, а также сохраняет правила через `netfilter-persistent` без вмешательства в `INPUT`, UFW, firewalld, SSH или fail2ban.
+```bash
+./bin/supabase-stack -e dev docker-perimeter
+./bin/supabase-stack -e stage -j perimeter
+./bin/supabase-stack -e prod -j docker-perimeter
+```
+
+#### `check-perimeter`
+Проверяет состояние цепочки `DOCKER-USER`, связь `FORWARD -> DOCKER-USER`, завершающее правило `DROP` и `net.ipv4.ip_forward=1` на целевом сервере.
+```bash
+./bin/supabase-stack -e dev check-perimeter
+./bin/supabase-stack -e stage -j check-perimeter
+./bin/supabase-stack -e prod -j check-perimeter
+```
+
 #### `verify`
-Запускает полный цикл сквозных проверок здоровья: статус контейнеров, авторизованный доступ к Studio по HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, S3 Gateway `/storage/v1/s3` с проверкой SigV4, Logflare analytics `/health`, Vector collector `/health`, доступность кастомных шаблонов писем, владение объектами базы данных и изоляцию Studio MCP Server (проверяет, что внешний доступ по WAN возвращает 403 Forbidden, а локальный loopback отвечает при включенном режиме).
+Запускает полный цикл сквозных проверок здоровья: статус контейнеров, авторизованный доступ к Studio по HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, S3 Gateway `/storage/v1/s3` с проверкой SigV4, Logflare analytics `/health`, Vector collector `/health`, доступность кастомных шаблонов писем, владение объектами базы данных, изоляцию Studio MCP Server (проверяет, что внешний доступ по WAN возвращает 403 Forbidden, а локальный loopback отвечает при включенном режиме) и изоляцию периметра `DOCKER-USER`.
 ```bash
 ./bin/supabase-stack -e dev verify
 ./bin/supabase-stack -e stage -j verify
@@ -685,14 +657,6 @@ PROD_SUDO_PASS=""
 .\scripts\Start-McpTunnel.ps1 -Stop -LocalPort 8000
 ```
 
-#### `security-check`
-Проверяет контур безопасности хоста: активные прослушиваемые внешние порты, цепочки правил netfilter/iptables, список интерактивных пользователей и статус демонов VictoriaMetrics и сторожа.
-```bash
-./bin/supabase-stack -e dev security-check
-./bin/supabase-stack -e stage -j security-check
-./bin/supabase-stack -e prod -j security-check
-```
-
 #### `reboot [options]`
 Выполняет корректную перезагрузку целевого хоста. При указании флага `--wait` (`-w`) ожидает завершения перезагрузки, восстановления сетевого подключения и возврата аптайма хоста.
 - **Поддерживаемые флаги**:
@@ -728,37 +692,6 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 Экспортирует сгенерированный сертификат Dev Root CA (`dev-root-ca.crt`) с dev-машины для установки в доверенные корневые сертификаты Windows 11.
 ```bash
 ./bin/supabase-stack -e dev export-dev-ca
-```
-
----
-
-### Управление Telegram-ботом и сторожевыми демонами
-
-#### `tg-bot <subcommand>`
-Управляет автономными сторожевыми демонами и интерактивным мульти-хостовым Telegram-ботом.
-- **Поддерживаемые подкоманды**:
-  - `deploy`: Упаковывает код бота (`services/supabase-tg-bot.py`, `services/tg_bot/`, `config/supabase-stack.conf`), переносит на dev-хост, создает виртуальное окружение Python, устанавливает библиотеки (`python-telegram-bot>=21.0`, `httpx>=0.27.0`), регистрирует и активирует службу systemd `supabase-tg-bot.service`.
-  - `start`: Запускает службу Telegram-бота на dev-хосте.
-  - `stop`: Останавливает службу Telegram-бота.
-  - `restart`: Перезапускает службу Telegram-бота.
-  - `status`: Проверяет статус работы службы Telegram-бота.
-  - `test`: Отправляет тестовое диагностическое уведомление администратору в Telegram (`TELEGRAM_OWNER_ID`) через официальный API Telegram Bot.
-
-```bash
-# Развернуть интерактивного бота на dev-хосте
-./bin/supabase-stack tg-bot deploy
-
-# Запустить или перезапустить службу бота
-./bin/supabase-stack tg-bot start
-./bin/supabase-stack tg-bot restart
-
-# Проверить статус службы
-./bin/supabase-stack tg-bot status
-
-# Отправить тестовое уведомление владельцу бота
-./bin/supabase-stack -e dev tg-bot test
-./bin/supabase-stack -e stage -j tg-bot test
-./bin/supabase-stack -e prod -j tg-bot test
 ```
 
 ---
@@ -939,11 +872,11 @@ Password:       <GENERATED_STUDIO_PASSWORD>
 
 ---
 
-## 12. Подготовка, развёртывание сервиса на все машины и настройка Telegram-бота
+## 12. Подготовка и автономное развёртывание на все машины
 
-Данный раздел содержит полный, воспроизводимый порядок команд для подготовки операционной системы, усиления безопасности, развёртывания стека Supabase на **все три машины** (**Dev**, **Stage**, **Prod**) и запуска автономных сторожевых демонов и интерактивного Telegram-бота.
+Данный раздел содержит воспроизводимый порядок команд для подготовки, развёртывания и верификации стека Supabase на **Dev**, **Stage** и **Prod** — как автономно на чистых серверах Linux, так и совместно с `my-server-2` (харденинг ОС) и `server-monitoring` (VictoriaMetrics и Telegram-мониторинг).
 
-### Архитектура и топология мульти-хостового кластера
+### Тримодульная экосистема и варианты развёртывания
 
 ```
                   ┌──────────────────────────────────────────────┐
@@ -959,40 +892,26 @@ Password:       <GENERATED_STUDIO_PASSWORD>
 │  (VMware / Linux)    │ │   (Облачный VPS #1)  │ │   (Облачный VPS #2)  │
 ├──────────────────────┤ ├──────────────────────┤ ├──────────────────────┤
 │ • Supabase Stack     │ │ • Supabase Stack     │ │ • Supabase Stack     │
-│ • VictoriaMetrics    │ │ • VictoriaMetrics    │ │ • VictoriaMetrics    │
-│ • Служба Watchdog    │ │ • Служба Watchdog    │ │ • Служба Watchdog    │
-│ • Мульти-хост TG-бот │ │                      │ │                      │
-│   (systemd-раннер)   │ │                      │ │                      │
-└──────────┬───────────┘ └──────────┬───────────┘ └──────────┬───────────┘
-           │                        │                        │
-           │ (Исходящий HTTPS POST) │ (Исходящий HTTPS POST) │ (Исходящий HTTPS POST)
-           ▼                        ▼                        ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                   Telegram Bot API (api.telegram.org)                  │
-│                                   │                                    │
-│                                   ▼                                    │
-│               Устройство администратора (TELEGRAM_OWNER_ID)            │
-└────────────────────────────────────────────────────────────────────────┘
+│ • Периметр DOCKER-USER│ │ • Периметр DOCKER-USER│ │ • Периметр DOCKER-USER│
+│ • Опционально:       │ │ • Опционально:       │ │ • Опционально:       │
+│   my-server-2 и      │ │   my-server-2 и      │ │   my-server-2 и      │
+│   server-monitoring  │ │   server-monitoring  │ │   server-monitoring  │
+└──────────────────────┘ └──────────────────────┘ └──────────────────────┘
 ```
-
-1. **На каждом целевом сервере** (`dev`, `stage`, `prod`) работает автономная служба `supabase-watchdog.service`. Она локально опрашивает метрики системы (CPU, RAM, диск, здоровье контейнеров Docker, баны Fail2ban) и при авариях мгновенно отправляет тревожные оповещения с детализацией top-процессов напрямую в Telegram на ID владельца (`TELEGRAM_OWNER_ID`).
-2. **На машине `dev`** (или указанном раннере) дополнительно разворачивается интерактивная служба мульти-хостового бота `supabase-tg-bot.service`. Бот опрашивает все серверы кластера и предоставляет интерактивные кнопки управления в Telegram (`/status`, `/containers`, `/restart`, `/reboot`, `/fail2ban`, `/logs`).
 
 ---
 
 ### Шаг 1: Конфигурация (`config/supabase-stack.conf`)
 
-Убедитесь, что файл `config/supabase-stack.conf` заполнен актуальными параметрами:
-- `TELEGRAM_BOT_TOKEN`: Токен бота, полученный у `@BotFather`.
-- `TELEGRAM_OWNER_ID`: Числовой Telegram ID администратора (от `@userinfobot`).
-- `TELEGRAM_BOT_RUNNER="dev"`: Хост, на котором будет запущен интерактивный бот.
+Убедитесь, что файл `config/supabase-stack.conf` заполнен актуальными параметрами серверов:
+- `DEV_PORT`, `STAGE_PORT`, `PROD_PORT`: SSH-порт целевого сервера (например, `22` на чистом сервере или кастомный порт, если хост уже защищён через `my-server-2`).
 - `USE_JUMP_HOST="true"` (или используйте флаг `-j` / `--jump`), если подключение к Stage и Prod требует проксирования через бастион.
 
 ---
 
 ### Шаг 2: Предварительная проверка внешних зеркал
 
-Перед внесением изменений убедитесь в доступности upstream-репозиториев и внешних API:
+Перед внесением изменений убедитесь в доступности upstream-репозиториев и зеркал:
 ```bash
 ./bin/supabase-stack check-urls
 ```
@@ -1001,7 +920,7 @@ Password:       <GENERATED_STUDIO_PASSWORD>
 
 ### Шаг 3: Проверка доступности и очистка known_hosts
 
-Точечно очистите старые отпечатки ключей от прошлых установок ОС и подтвердите соединение со всеми тремя машинами:
+Точечно очистите старые отпечатки ключей от прошлых установок ОС и подтвердите соединение со всеми машинами:
 
 ```bash
 # 1. Dev-машина
@@ -1019,56 +938,13 @@ Password:       <GENERATED_STUDIO_PASSWORD>
 
 ---
 
-### Шаг 4: Усиление безопасности хостов (все машины)
+### Шаг 4: Развёртывание стека Supabase и периметра Docker (Dev, Stage, Prod)
 
-Выполните процедуру hardening для всех трех серверов. Оркестратор:
-- Оптимизирует параметры ядра sysctl (`net.ipv4.ip_forward=1`, `tcp_syncookies=1`, лимиты inotify).
-- Создает непривилегированного пользователя доступа и запрещает прямой вход root по SSH.
-- Переносит порт SSH на `22222`.
-- Устанавливает автономный файрвол с 3 открытыми портами (HTTP 80, HTTPS 443, SSH 22222) и изоляцией `DOCKER-USER`.
-- Устанавливает VictoriaMetrics TSDB (`http://127.0.0.1:8428`), node_exporter и таймер сбора метрик Supabase.
-- Устанавливает и запускает автономный сторожевой демон `supabase-watchdog.service`.
-
-Выполните на всех узлах:
-```bash
-# Усиление безопасности Dev-хоста
-./bin/supabase-stack -e dev harden
-
-# Усиление безопасности Staging VPS (через Jump-хост)
-./bin/supabase-stack -e stage -j harden
-
-# Усиление безопасности Production VPS (через Jump-хост)
-./bin/supabase-stack -e prod -j harden
-```
-
-*(Примечание: Флаг `--harden` также можно передать прямо в команду `setup`).*
-
----
-
-### Шаг 5: Проверка доставки уведомлений сторожевых демонов
-
-Отправьте тестовое оповещение с каждого сервера для проверки исходящей маршрутизации к API Telegram:
-```bash
-# Тест с Dev-машины
-./bin/supabase-stack -e dev tg-bot test
-
-# Тест со Staging VPS
-./bin/supabase-stack -e stage -j tg-bot test
-
-# Тест с Production VPS
-./bin/supabase-stack -e prod -j tg-bot test
-```
-*Убедитесь, что в Telegram пришли сообщения с каждого сервера с указанием имени хоста, окружения и активного профиля безопасности.*
-
----
-
-### Шаг 6: Развёртывание стека Supabase (Dev, Stage, Prod)
-
-Разверните контейнеры стека, криптографические ключи, сертификаты SSL и права доступа к базе данных:
+При выполнении `setup` оркестратор устанавливает Docker Engine, автоматически настраивает автономную изоляцию периметра `DOCKER-USER` (`lib/docker_perimeter.sh`), генерирует маскированные секреты, выпускает SSL-сертификаты и применяет модель базы данных без суперпользователя:
 
 #### А. Окружение Dev (`dev`)
 ```bash
-# Развёртывание стека (подготовка, генерация ключей, OpenSSL SAN SSL, запуск контейнеров)
+# Развёртывание стека (подготовка, периметр DOCKER-USER, генерация ключей, OpenSSL SAN SSL, запуск)
 ./bin/supabase-stack -e dev setup
 
 # Добавление сопоставления домена в /etc/hosts на рабочей станции
@@ -1077,20 +953,14 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 # Экспорт Dev Root CA для добавления в доверенные сертификаты Windows 11
 ./bin/supabase-stack -e dev export-dev-ca
 
-# Сквозная проверка работоспособности сервисов
-./bin/supabase-stack -e dev verify
-
 # Получение учетных данных Studio
 ./bin/supabase-stack -e dev --studio-credentials
 ```
 
 #### Б. Окружение Staging (`stage`)
 ```bash
-# Развёртывание через Jump-хост (автоматический Let's Encrypt SSL, оверлеи Compose)
+# Развёртывание через Jump-хост (периметр DOCKER-USER, автоматический Let's Encrypt SSL, оверлеи Compose)
 ./bin/supabase-stack -e stage -j setup
-
-# Сквозная проверка работоспособности сервисов
-./bin/supabase-stack -e stage -j verify
 
 # Получение учетных данных Studio
 ./bin/supabase-stack -e stage -j --studio-credentials
@@ -1101,11 +971,8 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 
 #### В. Окружение Production (`prod`)
 ```bash
-# Развёртывание стека на Production (Let's Encrypt SSL, non-superuser Studio, SMTP-релей)
+# Развёртывание стека на Production (периметр DOCKER-USER, Let's Encrypt SSL, non-superuser Studio, SMTP-релей)
 ./bin/supabase-stack -e prod -j setup
-
-# Сквозная проверка работоспособности сервисов
-./bin/supabase-stack -e prod -j verify
 
 # Получение учетных данных Studio
 ./bin/supabase-stack -e prod -j --studio-credentials
@@ -1116,52 +983,27 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 
 ---
 
-### Шаг 7: Развёртывание и запуск интерактивного Telegram-бота
+### Шаг 5: Проверка периметра и сквозное тестирование
 
-Разверните интерактивного мульти-хостового Telegram-бота на dev-хосте (или выделенном раннере):
-
-```bash
-# 1. Упаковка кода, перенос, создание venv, установка зависимостей и systemd-юнита
-./bin/supabase-stack tg-bot deploy
-
-# 2. Запуск службы интерактивного бота
-./bin/supabase-stack tg-bot start
-
-# 3. Проверка статуса службы
-./bin/supabase-stack tg-bot status
-```
-
-#### Интерактивные команды в Telegram:
-Откройте диалог с ботом в Telegram и используйте следующие команды:
-- `/start` или `/help`: Открывает интерактивное меню и справку по командам.
-- `/status`: Отображает реальное состояние **всех трех окружений** (`DEV`, `STAGE`, `PROD`): нагрузку CPU, занятость RAM, свободное место на диске и uptime.
-- `/containers`: Инспектирует статус всех контейнеров Docker стека Supabase на всех хостах.
-- `/restart`: Выводит меню с кнопками выбора хоста для перезапуска стека Supabase.
-- `/reboot`: Безопасная перезагрузка операционной системы хоста с диалогом подтверждения.
-- `/fail2ban`: Отображает статус защиты от атак и список заблокированных IP-адресов.
-- `/logs`: Выводит последние записи журнала безопасности и событий SSH.
-
----
-
-### Шаг 8: Сквозная проверка работоспособности и аудит безопасности
-
-Выполните итоговый аудит контура безопасности на всех серверах кластера:
+Проверьте изоляцию контейнеров `DOCKER-USER` и выполните сквозную диагностику сервисов на всех узлах:
 
 ```bash
-# Аудит Dev-машины
-./bin/supabase-stack -e dev security-check
+# Проверка Dev-машины
+./bin/supabase-stack -e dev check-perimeter
+./bin/supabase-stack -e dev verify
 
-# Аудит Staging VPS
-./bin/supabase-stack -e stage -j security-check
+# Проверка Staging VPS
+./bin/supabase-stack -e stage -j check-perimeter
+./bin/supabase-stack -e stage -j verify
 
-# Аудит Production VPS
-./bin/supabase-stack -e prod -j security-check
+# Проверка Production VPS
+./bin/supabase-stack -e prod -j check-perimeter
+./bin/supabase-stack -e prod -j verify
 ```
 
 Каждая проверка подтверждает:
-1. Открыты только 3 легитимных внешних порта (HTTP 80, HTTPS 443, SSH 22222).
-2. Политика iptables сбрасывает весь несанкционированный входящий трафик.
-3. Службы VictoriaMetrics, node_exporter и `supabase-watchdog` находятся в активном состоянии.
+1. Включён `net.ipv4.ip_forward=1`, а цепочка `DOCKER-USER` блокирует внешний доступ из WAN к портам контейнеров (`5432`, `6543`, `8000`), не затрагивая файрвол хоста (`UFW`/`firewalld`).
+2. Все контейнеры Supabase, HTTPS-прокси, шлюз S3 SigV4, конвейер Logflare/Vector, шаблоны email, владение объектами БД и изоляция MCP работают корректно.
 
 ---
 
@@ -1278,7 +1120,13 @@ bash .agents/scripts/check-readme-sync.sh --pre-commit
 bash .agents/scripts/audit-secrets.sh
 ```
 
-Git-хук `pre-commit` автоматически настроен в `.githooks/pre-commit` (`git config core.hooksPath .githooks`), гарантируя выполнение обеих проверок перед каждым коммитом. Для строго внутренних изменений без влияния на документацию коммит подтверждается через `DOCS_INTERNAL=1 git commit`.
+Git-хук `pre-commit` автоматически настроен в `.githooks/pre-commit` (`git config core.hooksPath .githooks`), гарантируя проверку синтаксиса, политики веток, гигиены секретов и синхронизации документации перед каждым коммитом. Для строго внутренних изменений без влияния на документацию коммит подтверждается через `DOCS_INTERNAL=1 git commit`.
+
+### Трёхветковая модель Git (`develop` -> `stage` -> `main`)
+Названия веток напрямую соответствуют трём профилям развёртывания проекта (`dev`, `stage`, `prod`):
+- **`develop`**: Ветка активной разработки и интеграции (профиль `dev`). Все ветки функциональности (`feat/*`), исправлений (`fix/*`) и рефакторинга вливаются в `develop` после прохождения `./tests/run_all.sh` и pre-commit аудитов.
+- **`stage`**: Ветка предпродакшн-проверки (профиль `stage`). Прямые коммиты разработки блокируются хуком `.githooks/pre-commit`; обновление выполняется продвижением проверенного состояния из `develop`.
+- **`main`**: Каноническая релизная ветка продакшена (профиль `prod`). Прямые коммиты разработки блокируются хуком `.githooks/pre-commit`; обновление выполняется продвижением проверенного состояния из `stage`.
 
 ---
 

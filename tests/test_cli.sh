@@ -51,13 +51,15 @@ else
     exit 1
 fi
 
-# 5. Test upstream and helper commands in help output
-echo -n "Test 5: Upstream and helper commands documented in help... "
+# 5. Test upstream, perimeter, and helper commands in help output
+echo -n "Test 5: Upstream, perimeter, and helper commands documented in help... "
 if echo "$help_output" | grep -q "generate-keys" && \
    echo "$help_output" | grep -q "add-new-auth-keys" && \
    echo "$help_output" | grep -q "rotate-new-api-keys" && \
    echo "$help_output" | grep -q "upgrade-pg17" && \
    echo "$help_output" | grep -q "clean-known-hosts" && \
+   echo "$help_output" | grep -q "docker-perimeter" && \
+   echo "$help_output" | grep -q "check-perimeter" && \
    echo "$help_output" | grep -q -- "--jump" && \
    echo "$help_output" | grep -q "reboot" && \
    echo "$help_output" | grep -q "mcp-tunnel" && \
@@ -80,8 +82,8 @@ fi
 echo -n "Test 7: lib/cli.sh unit functions (parse_global_cli_args, cmd_hosts)... "
 # shellcheck source=lib/cli.sh
 source "${SCRIPT_DIR}/../lib/cli.sh"
-parse_global_cli_args -e stage -c "config/test.conf" -j --clean-known-hosts setup --harden
-if [[ "$TARGET_ENV" == "stage" && "$CUSTOM_CONFIG" == "config/test.conf" && "${CLI_USE_JUMP:-0}" -eq 1 && "${CLEAN_KNOWN_HOSTS_FLAG:-0}" -eq 1 && "${CLI_ARGS[0]}" == "setup" && "${CLI_ARGS[1]}" == "--harden" ]]; then
+parse_global_cli_args -e stage -c "config/test.conf" -j --clean-known-hosts setup --skip-deps
+if [[ "$TARGET_ENV" == "stage" && "$CUSTOM_CONFIG" == "config/test.conf" && "${CLI_USE_JUMP:-0}" -eq 1 && "${CLEAN_KNOWN_HOSTS_FLAG:-0}" -eq 1 && "${CLI_ARGS[0]}" == "setup" && "${CLI_ARGS[1]}" == "--skip-deps" ]]; then
     (
         show_hosts() { echo "MOCK_HOSTS"; }
         show_windows_hosts() { echo "MOCK_WIN"; }
@@ -96,22 +98,18 @@ else
     exit 1
 fi
 
-# 8. Test cmd_setup, cmd_reboot, cmd_security_check mock execution
-echo -n "Test 8: lib/cli.sh dispatch helpers (cmd_setup, cmd_reboot, cmd_security_check)... "
+# 8. Test cmd_setup, cmd_reboot mock execution
+echo -n "Test 8: lib/cli.sh dispatch helpers (cmd_setup, cmd_reboot)... "
 (
     TARGET_HOST="127.0.0.1"
     TARGET_ENV="dev"
-    harden_target_host() { return 0; }
     prepare_target_host() { return 0; }
     sync_project_files() { return 0; }
     configure_target_env() { return 0; }
     start_target_stack() { return 0; }
-    update_config_deployed_flag() { return 0; }
     execute_target_reboot() { return 0; }
-    remote_sudo() { return 0; }
-    cmd_setup --harden -p /tmp/test-project >/dev/null 2>&1
+    cmd_setup --skip-deps -p /tmp/test-project >/dev/null 2>&1
     cmd_reboot -w --timeout 10 >/dev/null 2>&1
-    cmd_security_check >/dev/null 2>&1
     exit 0
 )
 echo "PASS"

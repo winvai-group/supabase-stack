@@ -16,7 +16,7 @@ Execute the full verification engine:
 
 ## Inspected Capabilities
 
-The verification suite evaluates 5 core out-of-the-box features:
+The verification suite evaluates 6 core out-of-the-box features:
 
 1. **Edge Proxy & TLS Encryption**:
    - Checks HTTPS connectivity on port 443.
@@ -38,3 +38,6 @@ The verification suite evaluates 5 core out-of-the-box features:
 5. **Observability Pipeline**:
    - Queries Logflare Analytics and Vector log collector services.
    - Verifies internal Nginx custom email template distribution endpoint (`/email-templates/`).
+
+6. **Autonomous Docker Perimeter Isolation (`DOCKER-USER`)**:
+   - Verifies `net.ipv4.ip_forward=1`, `FORWARD -> DOCKER-USER` jump, HTTP/HTTPS allow rules, and trailing `DROP` policy without touching host `INPUT` rules.

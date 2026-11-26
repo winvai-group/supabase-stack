@@ -24,6 +24,8 @@ source "${PROJECT_ROOT}/lib/known_hosts.sh"
 source "${PROJECT_ROOT}/lib/ssh.sh"
 # shellcheck source=lib/docker.sh
 source "${PROJECT_ROOT}/lib/docker.sh"
+# shellcheck source=lib/docker_perimeter.sh
+source "${PROJECT_ROOT}/lib/docker_perimeter.sh"
 # shellcheck source=lib/ssl.sh
 source "${PROJECT_ROOT}/lib/ssl.sh"
 # shellcheck source=lib/templates.sh
@@ -48,18 +50,6 @@ source "${PROJECT_ROOT}/lib/hosts.sh"
 source "${PROJECT_ROOT}/lib/cache_certs.sh"
 # shellcheck source=lib/cache_images.sh
 source "${PROJECT_ROOT}/lib/cache_images.sh"
-# shellcheck source=lib/users_sec.sh
-source "${PROJECT_ROOT}/lib/users_sec.sh"
-# shellcheck source=lib/sshd_sec.sh
-source "${PROJECT_ROOT}/lib/sshd_sec.sh"
-# shellcheck source=lib/firewall_sec.sh
-source "${PROJECT_ROOT}/lib/firewall_sec.sh"
-# shellcheck source=lib/monitoring_sec.sh
-source "${PROJECT_ROOT}/lib/monitoring_sec.sh"
-# shellcheck source=lib/telegram_sec.sh
-source "${PROJECT_ROOT}/lib/telegram_sec.sh"
-# shellcheck source=lib/harden.sh
-source "${PROJECT_ROOT}/lib/harden.sh"
 # shellcheck source=lib/preflight.sh
 source "${PROJECT_ROOT}/lib/preflight.sh"
 # shellcheck source=lib/cli.sh
@@ -100,9 +90,6 @@ fi
 
 # Dispatch command
 case "$COMMAND" in
-    harden)
-        harden_target_host "$TARGET_ENV"
-        ;;
     setup|init)
         cmd_setup "$@"
         ;;
@@ -154,19 +141,17 @@ case "$COMMAND" in
     clean-known-hosts|refresh-known-hosts)
         ssh_auto_remediate_known_hosts
         ;;
+    docker-perimeter|perimeter)
+        configure_docker_perimeter "$@"
+        ;;
+    check-perimeter)
+        verify_docker_perimeter "$@"
+        ;;
     verify)
         verify_stack_health
         ;;
-    security-check)
-        cmd_security_check
-        ;;
     reboot)
         cmd_reboot "$@"
-        ;;
-    tg-bot)
-        subcmd="${1:-status}"
-        shift || true
-        manage_multihost_bot "$subcmd"
         ;;
     remove-superuser)
         enforce_remove_superuser

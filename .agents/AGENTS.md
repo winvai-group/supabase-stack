@@ -8,7 +8,7 @@ This file defines catalog-level operational protocols and delegation rules for A
 
 The `.agents/` catalog organizes all autonomous capabilities into cohesive packages:
 - **`rules/`**: Declarative invariants and constraints that shape agent behavior across the codebase.
-- **`skills/`**: Multi-step executable operational procedures (deployment, verification, key rotation, Windows integration, hardening).
+- **`skills/`**: Multi-step executable operational procedures (deployment, verification, key rotation, Windows integration, MCP security).
 - **`agents/`**: Declarations for specialized concurrent subagents (`supabase-architect`, `deployment-verifier`, `security-auditor`).
 - **`hooks.json`**: Pre-tool and post-tool lifecycle handlers enforcing safety and execution audits.
 - **`mcp_config.json`**: Model Context Protocol servers connecting tools and live infrastructure context.
@@ -62,5 +62,4 @@ Skills are loaded into agent context on demand:
 - **`verify-stack`**: Triggered when validating container health, SSL certificates, or API endpoints.
 - **`manage-secrets`**: Triggered when generating keys, rotating JWT secrets, or configuring SMTP credentials.
 - **`studio-windows-access`**: Triggered when assisting Windows 11 host configuration, hosts file edits, or Dev CA installation.
-- **`server-hardening`**: Triggered when applying host firewall rules, SSH port hardening, VictoriaMetrics metrics, or Telegram watchdog bots.
 - **`secure-mcp`**: Triggered when configuring, tunneling, inspecting, or connecting AI assistants to Studio Model Context Protocol (MCP) servers.
