@@ -17,5 +17,5 @@ description: "Mandatory millisecond-precision automated backup policy before any
    Example in PowerShell: `hosts.bak.20261108_231039_869` (`yyyyMMdd_HHmmss_fff`).
 
 3. **Helper Function Reference**:
-   - In shell scripts, always use the standardized helper `create_backup()` provided in [`lib/common.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/common.sh).
+   - In shell scripts, always use the standardized helper `create_backup()` provided in [`lib/common.sh`](../../lib/common.sh).
    - In PowerShell scripts/modules, always implement `New-HostsBackup` / `Backup-HostsFile` generating the exact millisecond format and matching regex `^\S+\.bak\.\d{8}_\d{6}_\d{3}$`.

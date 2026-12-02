@@ -49,9 +49,9 @@ When executing any task or generating code, all subagents and skills MUST strict
 ## 3. Subagent Delegation Protocols
 
 When addressing complex operational tasks:
-- **Architecture & Compose Overlays**: Consult or delegate to the [`supabase-architect`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents/agents/supabase-architect.md) subagent.
-- **Health Checks & Integration Testing**: Delegate probe sweeps to the [`deployment-verifier`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents/agents/deployment-verifier.md) subagent.
-- **Pre-Commit Auditing & Security Analysis**: Delegate security validation to the [`security-auditor`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents/agents/security-auditor.md) subagent.
+- **Architecture & Compose Overlays**: Consult or delegate to the [`supabase-architect`](agents/supabase-architect.md) subagent.
+- **Health Checks & Integration Testing**: Delegate probe sweeps to the [`deployment-verifier`](agents/deployment-verifier.md) subagent.
+- **Pre-Commit Auditing & Security Analysis**: Delegate security validation to the [`security-auditor`](agents/security-auditor.md) subagent.
 
 ---
 

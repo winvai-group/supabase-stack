@@ -36,16 +36,16 @@ upstream_run() {
         pull)
             timeout_secs="${DEFAULT_PULL_TIMEOUT_SEC:-1800}"
             ;;
-        start|up|restart|recreate)
+        start | up | restart | recreate)
             timeout_secs="${DEFAULT_START_TIMEOUT_SEC:-600}"
             ;;
         logs)
             timeout_secs="${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
             ;;
-        status|ps)
+        status | ps)
             timeout_secs="${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
             ;;
-        secrets|printenv)
+        secrets | printenv)
             local unmask="false"
             for arg in "${args[@]:-}"; do
                 if [[ "$arg" == "--unmask" ]]; then

@@ -20,13 +20,13 @@ echo "=== Running Constants & Pre-Flight Validation Tests ==="
 
 # 1. Test presence and validity of protocol ports
 echo -n "Test 1: Standard protocol ports constants... "
-if [[ "${DEFAULT_SSH_PORT}" -eq 22 && \
-      "${DEFAULT_HTTP_PORT}" -eq 80 && \
-      "${DEFAULT_HTTPS_PORT}" -eq 443 && \
-      "${DEFAULT_MCP_LOCAL_PORT}" -eq 8000 && \
-      "${DEFAULT_TEMPLATES_PORT}" -eq 8088 && \
-      "${DEFAULT_POSTGRES_PORT}" -eq 5432 && \
-      "${DEFAULT_POOLER_PORT}" -eq 6543 ]]; then
+if [[ "${DEFAULT_SSH_PORT}" -eq 22 &&
+    "${DEFAULT_HTTP_PORT}" -eq 80 &&
+    "${DEFAULT_HTTPS_PORT}" -eq 443 &&
+    "${DEFAULT_MCP_LOCAL_PORT}" -eq 8000 &&
+    "${DEFAULT_TEMPLATES_PORT}" -eq 8088 &&
+    "${DEFAULT_POSTGRES_PORT}" -eq 5432 &&
+    "${DEFAULT_POOLER_PORT}" -eq 6543 ]]; then
     echo "PASS"
 else
     echo "FAIL: Standard port constants missing or incorrect"
@@ -35,10 +35,10 @@ fi
 
 # 2. Test operational timeouts constants
 echo -n "Test 2: Operational timeout constants... "
-if [[ "${DEFAULT_CONNECT_TIMEOUT_SEC}" -gt 0 && \
-      "${DEFAULT_COMMAND_TIMEOUT_SEC}" -gt 0 && \
-      "${DEFAULT_OPERATION_TIMEOUT_SEC}" -gt 0 && \
-      "${DEFAULT_PROBE_TIMEOUT_SEC}" -gt 0 ]]; then
+if [[ "${DEFAULT_CONNECT_TIMEOUT_SEC}" -gt 0 &&
+    "${DEFAULT_COMMAND_TIMEOUT_SEC}" -gt 0 &&
+    "${DEFAULT_OPERATION_TIMEOUT_SEC}" -gt 0 &&
+    "${DEFAULT_PROBE_TIMEOUT_SEC}" -gt 0 ]]; then
     echo "PASS"
 else
     echo "FAIL: Operational timeouts invalid"
@@ -47,11 +47,11 @@ fi
 
 # 3. Test URL catalog constants
 echo -n "Test 3: External URL catalog definitions... "
-if [[ -n "${URL_DOCKER_GPG_UBUNTU}" && \
-      -n "${URL_DOCKER_GPG_DEBIAN}" && \
-      -n "${URL_DOCKER_RPM_REPO}" && \
-      -n "${URL_AWS_CLI_V2}" && \
-      -n "${URL_SUPABASE_WEB}" ]]; then
+if [[ -n "${URL_DOCKER_GPG_UBUNTU}" &&
+    -n "${URL_DOCKER_GPG_DEBIAN}" &&
+    -n "${URL_DOCKER_RPM_REPO}" &&
+    -n "${URL_AWS_CLI_V2}" &&
+    -n "${URL_SUPABASE_WEB}" ]]; then
     echo "PASS"
 else
     echo "FAIL: External URL definitions incomplete"

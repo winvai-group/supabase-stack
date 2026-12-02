@@ -61,8 +61,8 @@ echo -n "Test 1: studio.sh credentials presenter & export_dev_ca mock... "
         return 0
     }
     out=$(show_studio_credentials)
-    if echo "$out" | grep -q "Supabase Studio Access & Credentials" && \
-       echo "$out" | grep -q "dev.supabase.local"; then
+    if echo "$out" | grep -q "Supabase Studio Access & Credentials" &&
+        echo "$out" | grep -q "dev.supabase.local"; then
         tmp_ca=$(mktemp /tmp/supa_test_ca_XXXXXX)
         export_dev_ca "$tmp_ca" >/dev/null 2>&1
         rm -f "$tmp_ca"
@@ -167,7 +167,7 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow mock... "
         return 0
     }
     remote_stream_in() {
-        cat > /dev/null
+        cat >/dev/null
         return 0
     }
     export SKIP_IMAGE_CACHE=1

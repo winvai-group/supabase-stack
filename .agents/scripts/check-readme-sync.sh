@@ -44,13 +44,13 @@ echo "=== Running Documentation & Bilingual Synchronization Audit ==="
 # 1. Verify existence of both README files
 echo "1. Checking documentation files existence..."
 if [[ -f "$README_EN" ]]; then
-    log_pass "English README.md found ($(wc -l < "$README_EN") lines)"
+    log_pass "English README.md found ($(wc -l <"$README_EN") lines)"
 else
     log_fail "English README.md is missing!"
 fi
 
 if [[ -f "$README_RU" ]]; then
-    log_pass "Russian README_RU.md found ($(wc -l < "$README_RU") lines)"
+    log_pass "Russian README_RU.md found ($(wc -l <"$README_RU") lines)"
 else
     log_fail "Russian README_RU.md is missing!"
 fi
@@ -198,8 +198,10 @@ CURRENT_BRANCH=$(cd "$ROOT_DIR" && git branch --show-current 2>/dev/null || echo
 if [[ "$MODE" == "pre-commit" ]]; then
     if [[ -n "$STAGED_CODE_FILES" ]]; then
         echo "  [INFO] Staged codebase files detected:"
-        echo "$STAGED_CODE_FILES" | sed 's/^/    - /'
-        
+        while IFS= read -r line; do
+            echo "    - ${line}"
+        done <<<"$STAGED_CODE_FILES"
+
         DOCS_STAGED=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null | grep -E '^(README\.md|README_RU\.md)$' || true)
         if [[ -z "$DOCS_STAGED" ]]; then
             if [[ "${DOCS_INTERNAL:-0}" == "1" || "${DOCS_SYNC_SKIP:-0}" == "1" || "${INTERNAL_CHANGE:-0}" == "1" ]]; then

@@ -56,7 +56,7 @@ _build_askpass_helper() {
     local target_host="${TARGET_HOST:-}"
     local target_pass="${TARGET_PASS:-}"
 
-    cat <<EOF > "$helper_path"
+    cat <<EOF >"$helper_path"
 #!/bin/sh
 prompt="\$1"
 if [ -n "${jump_ip}" ] && echo "\$prompt" | grep -q "${jump_ip}"; then

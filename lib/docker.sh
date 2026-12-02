@@ -21,7 +21,9 @@ run_upstream() {
 # Run raw docker compose command on target environment
 run_docker_compose() {
     local args=("$@")
-    local full_cmd="cd '${INSTALL_DIR}' && docker compose $(printf '%q ' "${args[@]}")"
+    local quoted_args
+    quoted_args="$(printf '%q ' "${args[@]}")"
+    local full_cmd="cd '${INSTALL_DIR}' && docker compose ${quoted_args}"
     remote_exec "$full_cmd" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
 }
 

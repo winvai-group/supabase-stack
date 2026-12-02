@@ -1,0 +1,24 @@
+---
+extends: default
+
+ignore: |
+  supabase-master/
+  cache/
+  volumes/
+
+rules:
+  line-length:
+    max: 160
+    level: warning
+  document-start: disable
+  truthy:
+    allowed-values: ['true', 'false', 'on', 'off']
+  comments:
+    min-spaces-from-content: 1
+  indentation:
+    spaces: 2
+    indent-sequences: consistent
+  brackets:
+    max-spaces-inside: 1
+  braces:
+    max-spaces-inside: 1

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# .agents/hooks/git-hooks/pre-commit - Unified Git Pre-Commit Verification Gate
+# ==============================================================================
+set -Eeuo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+GIT_DIR_PATH="$(git rev-parse --git-dir 2>/dev/null || echo "${REPO_ROOT}/.git")"
+CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+
+echo "=== Running Supabase Stack Pre-Commit Verification Gate ==="
+
+# 0. Protected branch guard (allow promotion merge commits when MERGE_HEAD exists)
+if [[ ("${CURRENT_BRANCH}" == "main" || "${CURRENT_BRANCH}" == "stage") && ! -f "${GIT_DIR_PATH}/MERGE_HEAD" && -z "${ALLOW_PROTECTED_BRANCH_COMMIT:-}" ]]; then
+    echo "=== [PRE-COMMIT ERROR] Direct commits to protected branch '${CURRENT_BRANCH}' are prohibited! ===" >&2
+    echo "Workflow: feat/* -> develop -> stage -> main" >&2
+    echo "Commit changes on 'develop' (or a feature branch) and promote via PR." >&2
+    exit 1
+fi
+
+# 1. Bash syntax check
+mapfile -t sh_files < <(
+    find "${REPO_ROOT}/bin" "${REPO_ROOT}/lib" "${REPO_ROOT}/tests" \
+        "${REPO_ROOT}/.agents/scripts" "${REPO_ROOT}/.agents/hooks" "${REPO_ROOT}/.githooks" \
+        -type f \( -name "*.sh" -o -path "*/bin/supabase-stack" -o -name "pre-commit" -o -name "pre-push" \) \
+        2>/dev/null | sort
+)
+if ! bash -n "${sh_files[@]}"; then
+    echo "=== [PRE-COMMIT ERROR] Bash syntax validation (bash -n) failed! ===" >&2
+    exit 1
+fi
+
+# 2. Secret, magic number, and standalone GitHub audits
+if [[ -f "${REPO_ROOT}/.agents/scripts/audit-secrets.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/audit-secrets.sh"
+fi
+if [[ -f "${REPO_ROOT}/.agents/scripts/audit-magic-numbers.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/audit-magic-numbers.sh"
+fi
+if [[ -f "${REPO_ROOT}/.agents/scripts/audit-github.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/audit-github.sh"
+fi
+
+# 3. Documentation and bilingual sync audit
+if [[ -f "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh" --pre-commit
+fi
+
+echo "=== [PRE-COMMIT PASSED] Codebase, secrets, and documentation verified ==="
+exit 0

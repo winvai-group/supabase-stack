@@ -26,5 +26,5 @@ description: "Network routing boundary and mandatory jump host proxying for publ
    - Backward compatibility: Legacy per-environment overrides (`DEV_JUMP_*`, `STAGE_JUMP_*`, `PROD_JUMP_*`) remain supported if explicitly specified.
 
 3. **Immediate Diagnostic Feedback & Known Hosts Safety**:
-   If any command fails or hangs, immediately identify whether the target is an external public IP and route the connection through the designated proxy host without stalling. Always use the SSH abstraction helper in [`lib/ssh.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh.sh).
-   If a host key mismatch occurs due to OS reinstallation or server re-creation, automated remediation in [`lib/known_hosts.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/known_hosts.sh) safely updates the host key without manual intervention or destructive host file wipes.
+   If any command fails or hangs, immediately identify whether the target is an external public IP and route the connection through the designated proxy host without stalling. Always use the SSH abstraction helper in [`lib/ssh.sh`](../../lib/ssh.sh).
+   If a host key mismatch occurs due to OS reinstallation or server re-creation, automated remediation in [`lib/known_hosts.sh`](../../lib/known_hosts.sh) safely updates the host key without manual intervention or destructive host file wipes.

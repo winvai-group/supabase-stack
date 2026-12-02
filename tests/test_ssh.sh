@@ -16,7 +16,7 @@ echo "=== Running SSH & Known Hosts Tests ==="
 # 1. Test targeted safe known_hosts key removal without affecting unrelated hosts
 echo -n "Test 1: Safe targeted known_hosts entry removal... "
 tmp_kh=$(mktemp /tmp/supa_test_kh_XXXXXX)
-cat << 'EOF' > "$tmp_kh"
+cat <<'EOF' >"$tmp_kh"
 192.0.2.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLDDUMMYKEY11111111111111111111111111
 [192.0.2.10]:22222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOLDDUMMYKEY22222222222222222222222222
 github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOTHERVALIDKEY33333333333333333333333333
@@ -108,7 +108,7 @@ fi
 echo -n "Test 8: remote_* wrappers unit execution... "
 (
     tmp_bin_dir=$(mktemp -d /tmp/supa_mock_bin_XXXXXX)
-    cat <<'EOF' > "${tmp_bin_dir}/ssh"
+    cat <<'EOF' >"${tmp_bin_dir}/ssh"
 #!/usr/bin/env bash
 if [[ "$*" =~ echo.*REMOTE_TEST_OK ]]; then
     echo "REMOTE_TEST_OK"
@@ -116,16 +116,16 @@ if [[ "$*" =~ echo.*REMOTE_TEST_OK ]]; then
 fi
 exit 0
 EOF
-    cat <<'EOF' > "${tmp_bin_dir}/scp"
+    cat <<'EOF' >"${tmp_bin_dir}/scp"
 #!/usr/bin/env bash
 exit 0
 EOF
-    cat <<'EOF' > "${tmp_bin_dir}/ssh-keyscan"
+    cat <<'EOF' >"${tmp_bin_dir}/ssh-keyscan"
 #!/usr/bin/env bash
 echo "192.0.2.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTKEY"
 exit 0
 EOF
-    cat <<'EOF' > "${tmp_bin_dir}/ssh-keygen"
+    cat <<'EOF' >"${tmp_bin_dir}/ssh-keygen"
 #!/usr/bin/env bash
 exit 0
 EOF
@@ -154,12 +154,12 @@ echo "PASS"
 echo -n "Test 9: ssh_keyscan_host and auto_remediate helpers... "
 (
     tmp_bin_dir=$(mktemp -d /tmp/supa_mock_bin_XXXXXX)
-    cat <<'EOF' > "${tmp_bin_dir}/ssh-keyscan"
+    cat <<'EOF' >"${tmp_bin_dir}/ssh-keyscan"
 #!/usr/bin/env bash
 echo "192.0.2.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTKEY"
 exit 0
 EOF
-    cat <<'EOF' > "${tmp_bin_dir}/ssh-keygen"
+    cat <<'EOF' >"${tmp_bin_dir}/ssh-keygen"
 #!/usr/bin/env bash
 exit 0
 EOF

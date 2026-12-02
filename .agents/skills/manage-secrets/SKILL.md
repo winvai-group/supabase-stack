@@ -8,7 +8,7 @@ description: Handles generation, masking, and rotation of Supabase JWT secrets, 
 Use this skill when generating new deployment keys, rotating JWT secrets or API keys, managing database credentials, or verifying that console output remains strictly masked.
 
 ## Principles of Secret Safety
-- **Zero Console Leakage**: All keys and credentials output by upstream scripts must pass through [`lib/mask.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/mask.sh).
+- **Zero Console Leakage**: All keys and credentials output by upstream scripts must pass through [`lib/mask.sh`](../../../lib/mask.sh).
 - **Masking Pattern**: Secrets appear in terminal output only as `**************** [MASKED]`.
 - **Atomic Environment Updates**: Key rotation scripts update `.env` on target systems atomically.
 

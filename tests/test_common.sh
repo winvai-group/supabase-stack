@@ -27,11 +27,11 @@ log_out=$(
         log_error "error message"
     } 2>&1
 )
-if echo "$log_out" | grep -q "\[INFO\].*info message" && \
-   echo "$log_out" | grep -q "\[SUCCESS\].*success message" && \
-   echo "$log_out" | grep -q "===> step message" && \
-   echo "$log_out" | grep -q "\[WARN\].*warn message" && \
-   echo "$log_out" | grep -q "\[ERROR\].*error message"; then
+if echo "$log_out" | grep -q "\[INFO\].*info message" &&
+    echo "$log_out" | grep -q "\[SUCCESS\].*success message" &&
+    echo "$log_out" | grep -q "===> step message" &&
+    echo "$log_out" | grep -q "\[WARN\].*warn message" &&
+    echo "$log_out" | grep -q "\[ERROR\].*error message"; then
     echo "PASS"
 else
     echo "FAIL: Unexpected logging output"
@@ -40,7 +40,7 @@ fi
 
 # 2. Test die() function aborts with non-zero exit code
 echo -n "Test 2: die() terminates process with exit code... "
-if ( die "fatal error" ) 2>/dev/null; then
+if (die "fatal error") 2>/dev/null; then
     echo "FAIL: die() should have failed subshell"
     exit 1
 else
@@ -64,7 +64,7 @@ rm -rf "$tmp_test_dir"
 # 4. Test backup_file and create_backup millisecond-precision naming
 echo -n "Test 4: backup_file and create_backup helpers... "
 tmp_file=$(mktemp /tmp/supa_test_bk_XXXXXX)
-echo "original content" > "$tmp_file"
+echo "original content" >"$tmp_file"
 
 backup_file "$tmp_file"
 create_backup "$tmp_file"

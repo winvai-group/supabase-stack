@@ -8,16 +8,16 @@ This directory contains technical architecture specifications, operational runbo
 
 | Document | Language | Description |
 | :--- | :--- | :--- |
-| [`architecture.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/architecture.md) | English | System architecture, control vs. data planes, Docker Compose overlays, and security model. |
-| [`production-guide.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/production-guide.md) | English | Operational runbook for production maintenance, key rotation, certificate caching, and hardening. |
-| [`plan.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/plan.md) | English | Comprehensive implementation plan, phase decomposition, and requirements mapping. |
-| [`walkthrough.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/docs/walkthrough.md) | English | Verification walkthrough with automated test results, probe executions, and Windows 11 setup. |
+| [`architecture.md`](architecture.md) | English | System architecture, control vs. data planes, Docker Compose overlays, and security model. |
+| [`production-guide.md`](production-guide.md) | English | Operational runbook for production maintenance, key rotation, certificate caching, and hardening. |
+| [`plan.md`](plan.md) | English | Comprehensive implementation plan, phase decomposition, and requirements mapping. |
+| [`walkthrough.md`](walkthrough.md) | English | Verification walkthrough with automated test results, probe executions, and Windows 11 setup. |
 
 ---
 
 ## Antigravity Agent Guidelines
 
 For AI agents and automated assistants working in this repository:
-- Consult [`../AGENTS.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/AGENTS.md) at the workspace root for global invariants and operational rules.
-- Consult [`.agents/AGENTS.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents/AGENTS.md) for catalog scope and subagent delegation workflows.
-- Explore skills under [`.agents/skills/`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents/skills) and modular rules under [`.agents/rules/`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents/rules).
+- Consult [`../AGENTS.md`](../AGENTS.md) at the workspace root for global invariants and operational rules.
+- Consult [`../.agents/AGENTS.md`](../.agents/AGENTS.md) for catalog scope and subagent delegation workflows.
+- Explore skills under [`../.agents/skills/`](../.agents/skills) and modular rules under [`../.agents/rules/`](../.agents/rules).

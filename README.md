@@ -17,7 +17,7 @@ A production-grade, modular orchestration and management service for self-hostin
 10. [Supabase Studio Access from Windows 11](#10-supabase-studio-access-from-windows-11)
 11. [Studio Credentials Retrieval](#11-studio-credentials-retrieval)
 12. [Multi-Host Preparation & Standalone Deployment Workflow](#12-multi-host-preparation--standalone-deployment-workflow)
-    - [Three-Module Ecosystem & Deployment Topologies](#three-module-ecosystem--deployment-topologies)
+    - [Standalone Deployment Topologies](#standalone-deployment-topologies)
     - [Step 1: Configuration (`config/supabase-stack.conf`)](#step-1-configuration-configsupabase-stackconf)
     - [Step 2: Pre-Flight Mirror & Network Sweep](#step-2-pre-flight-mirror--network-sweep)
     - [Step 3: Connectivity & Known Hosts Clean](#step-3-connectivity--known-hosts-clean)
@@ -27,25 +27,20 @@ A production-grade, modular orchestration and management service for self-hostin
 14. [Custom Email Templates](#14-custom-email-templates)
 15. [S3 Protocol Endpoint (SigV4)](#15-s3-protocol-endpoint-sigv4)
 16. [Local Caching & Performance Optimization](#16-local-caching--performance-optimization)
-17. [Verification & Testing](#17-verification--testing)
+17. [Verification, CI/CD & Private GitHub Setup](#17-verification-cicd--private-github-setup)
 18. [Translations](#18-translations)
 
 ---
 
 ## 1. Overview
 
-Supabase Stack is an autonomous, reproducible self-hosted Supabase deployment engine built on official Supabase Docker components. It preserves strict immutability of upstream vendor files (`supabase-master/docker/*`) while providing a configuration-driven control plane with built-in Docker container perimeter isolation (`DOCKER-USER`).
+Supabase Stack is a 100% standalone, autonomous, reproducible self-hosted Supabase deployment engine built on official Supabase Docker components. It preserves strict immutability of upstream vendor files (`supabase-master/docker/*`) while providing a configuration-driven control plane with built-in Docker container perimeter isolation (`DOCKER-USER`) and host-neutral port conflict preflight (`lib/port_guard.sh`).
 
-### Three-Module Infrastructure Ecosystem
-`supabase-stack` is part of a modular three-project infrastructure suite designed to run either **together** or **completely standalone** on a clean Linux host:
-1. **`my-server-2`**: OS CIS hardening, user management, SSH port/key migration, host firewalls (UFW/firewalld), DoH (`dnscrypt-proxy`), and OS security auditing.
-2. **`supabase-stack` (This Repository)**: Autonomous Supabase container orchestration, Docker Engine/Compose provisioning, secret masking, SSL (Local CA / Let's Encrypt), custom email templates, non-superuser Studio, MCP security modes, and host-firewall-neutral `DOCKER-USER` perimeter isolation.
-3. **`server-monitoring`**: VictoriaMetrics TSDB, Prometheus Node Exporter, metric exporters, and autonomous Telegram watchdog/bot.
-
-### Supported Deployment Combinations
-- **All three together**: `my-server-2` + `supabase-stack` + `server-monitoring`.
-- **Any pair**: `my-server-2` + `supabase-stack`, or `supabase-stack` + `server-monitoring`.
-- **Standalone**: `supabase-stack` deploys cleanly and securely on a bare Linux server where `my-server-2` was never executed, autonomously protecting published container ports via `DOCKER-USER`.
+### Standalone Autonomous Architecture
+`supabase-stack` operates cleanly on any standard Linux host (bare or pre-configured) with zero external project dependencies:
+- **Autonomous Container Orchestration**: Automates Docker Engine & Compose installation, registry mirror setup, IPv4 prioritization, secret masking, SSL (Local CA / Let's Encrypt), custom email templates, non-superuser Studio, and MCP security modes.
+- **Host-Firewall-Neutral `DOCKER-USER` Perimeter**: Protects published container ports (`5432`, `6543`, `8000`) from WAN access without altering host `INPUT`, UFW, firewalld, SSH, or fail2ban rules.
+- **Host-Neutral Port Conflict Preflight (`lib/port_guard.sh`)**: Checks `HTTP_PORT` and `HTTPS_PORT` before starting `supabase-nginx`, failing fast with PID diagnostics by default (`PORT_CONFLICT_POLICY="fail"`) or optionally reclaiming ports from host `nginx.service` (`PORT_CONFLICT_POLICY="stop-host-nginx"`).
 
 ### Supported Environments
 | Environment | Target Infrastructure | Domain Policy | TLS / SSL Certificate | API Gateway |
@@ -100,7 +95,9 @@ supabase-stack/
 │   ├── templates.sh              # Responsive email templates and GoTrue integration
 │   ├── superuser.sh              # Studio non-superuser enforcer and DB object reassigner
 │   ├── mask.sh                   # Stream filter masking passwords and secrets on stdout
-│   ├── mcp.sh                    # Model Context Protocol (MCP) RBAC and SSH tunnel tooling
+│   ├── mcp.sh                    # Model Context Protocol (MCP) RBAC, status & client config
+│   ├── mcp_tunnel.sh             # Secure SSH tunnel lifecycle for Studio MCP access
+│   ├── port_guard.sh             # Edge proxy port conflict preflight & policy enforcement
 │   ├── upstream.sh               # Upstream Docker script and utility flag dispatcher
 │   ├── studio.sh                 # Studio credentials extractor and Windows 11 access helpers
 │   ├── deploy.sh                 # Host bootstrap, synchronization, and stack launcher
@@ -109,8 +106,11 @@ supabase-stack/
 │   ├── cache_certs.sh            # SSL certificate local cache manager (Stage & Prod)
 │   ├── cache_images.sh           # Container image local cache manager (Dev)
 │   └── preflight.sh              # Pre-flight upstream mirror and network validation
-├── .githooks/                    # Git lifecycle hooks
-│   └── pre-commit                # Automated pre-commit gate (secret audit & doc sync)
+├── .githooks/                    # Compatibility pre-commit hook entrypoint
+│   └── pre-commit                # Delegates to .agents/hooks/git-hooks/pre-commit
+├── .github/workflows/            # GitHub Actions CI/CD pipelines
+│   ├── ci.yml                    # Lint, security audits, unit tests & promotion gatekeeper
+│   └── release.yml               # Automated SemVer tagging & GitHub Release workflow
 ├── AGENTS.md                     # Antigravity agent operational guidelines & invariants
 ├── .agents/                      # Antigravity workspace customization catalog
 │   ├── AGENTS.md                 # Rules applicable within the customization catalog
@@ -126,22 +126,39 @@ supabase-stack/
 │   │   ├── mcp-security.md
 │   │   ├── readme-sync-invariant.md
 │   │   ├── multi-distro-support.md
+│   │   ├── tri-branch-workflow.md
+│   │   ├── github-readiness.md
+│   │   ├── semver-and-tagging.md
+│   │   ├── agents-evolution.md
 │   │   └── lifecycle-hooks-safety.md
 │   ├── skills/                   # Reusable operational & engineering workflows
 │   │   ├── deploy-environment/   # Multi-tier provisioning & deployment
 │   │   ├── verify-stack/         # Health probes & end-to-end integration tests
 │   │   ├── manage-secrets/       # Secret generation, masking & JWT/API key rotation
 │   │   ├── studio-windows-access/# Windows 11 browser integration & hosts management
-│   │   └── secure-mcp/           # Secure Model Context Protocol tunneling & config
+│   │   ├── secure-mcp/           # Secure Model Context Protocol tunneling & config
+│   │   ├── tri-branch-workflow/  # Worktree, check, PR & promotion automation
+│   │   ├── release-version/      # SemVer VERSION & CHANGELOG.md bumping
+│   │   └── github-readiness-audit/ # Standalone audit & GitHub Free repo bootstrap
 │   ├── agents/                   # Custom specialized subagents
-│   ├── hooks.json                # PreToolUse, PostToolUse and Stop event hooks
+│   ├── hooks/                    # Git hook installer and pre-commit / pre-push gates
+│   ├── hooks.json                # Enabled PreToolUse & PostToolUse event hooks
 │   ├── mcp_config.json           # Workspace Model Context Protocol server definitions
-│   ├── scripts/                  # Automated helper & audit scripts
+│   ├── scripts/                  # Automated workflow, formatting & audit scripts
+│   │   ├── lib/common.sh         # Shared logging and repo helpers
+│   │   ├── dev-workflow.sh       # Tri-branch orchestrator (worktree, check, PR, release)
+│   │   ├── format-code.sh        # shfmt code formatter (--check / --fix)
+│   │   ├── audit-magic-numbers.sh# Zero hardcoded IPs/ports audit
+│   │   ├── audit-github.sh       # Governance, portable links & standalone audit
 │   │   ├── audit-secrets.sh      # Zero secret and operational data audit
 │   │   ├── check-readme-sync.sh  # Documentation & bilingual sync checker
+│   │   ├── release-version.sh    # SemVer & CHANGELOG.md release bumper
+│   │   ├── worktree-cleanup.sh   # Safe worktree & merged branch pruner
+│   │   ├── bootstrap-github.sh   # GitHub repository settings & Free-plan bootstrap
+│   │   ├── configure-branch-protection.sh # Branch protection (--allow-free-plan)
 │   │   ├── post-tool-audit.sh    # PostToolUse verification handler
 │   │   └── pre-tool-audit.sh     # PreToolUse safety gate handler
-│   └── plugins/                  # Workspace bundled plugins
+│   └── plugins/                  # Workspace bundled plugins (supabase-stack-ops)
 ├── cache/                        # Local untracked storage for certs & container images
 │   ├── certs/                    # Let's Encrypt archives (stage, prod)
 │   └── images/                   # Exported container image archives (*.tar) & manifest
@@ -173,6 +190,7 @@ supabase-stack/
 │   ├── test_hosts.sh             # lib/hosts.sh unit tests
 │   ├── test_docker.sh            # lib/docker.sh unit tests
 │   ├── test_docker_perimeter.sh  # Autonomous DOCKER-USER perimeter isolation tests
+│   ├── test_port_guard.sh        # Edge proxy port conflict preflight & policy tests
 │   ├── test_modules.sh           # Core modules unit & mock tests
 │   ├── test_agents.sh            # Antigravity catalog & agents tests
 │   ├── test_preflight.sh         # Constants & pre-flight mirror sweep tests
@@ -184,6 +202,16 @@ supabase-stack/
 ├── supabase-master/              # Official upstream Supabase repository (read-only)
 │   └── docker/                   # Upstream compose files and utility scripts
 ├── supabase-stack.sh             # Convenience symlink to bin/supabase-stack
+├── VERSION                       # Semantic Versioning single source of truth
+├── CHANGELOG.md                  # Release changelog (Keep a Changelog)
+├── LICENSE                       # Project license (MIT)
+├── SECURITY.md                   # Security invariants & vulnerability reporting
+├── CONTRIBUTING.md               # Tri-branch contribution workflow & standards
+├── Makefile                      # Unified lint, test, audit & tri-branch targets
+├── .editorconfig                 # Consistent indentation and line endings
+├── .yamllint.yml                 # YAML linting configuration
+├── .gitleaks.toml                # Gitleaks secret scanning allowlist & rules
+├── .pre-commit-config.yaml       # Pre-commit framework hook definitions
 ├── .gitignore                    # Version control exclusions protecting secrets
 ├── .gitattributes                # Consistent LF line endings
 ├── README.md                     # Canonical English documentation
@@ -227,6 +255,12 @@ STACK_ENABLE_CUSTOM_EMAIL="true"
 MCP_MODE="disabled"
 MCP_LOCAL_PORT=8000
 DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
+
+# Edge proxy public port binding & host port conflict policy
+HTTP_PORT="80"
+HTTPS_PORT="443"
+PROXY_BIND_ADDR="0.0.0.0"           # Set to 127.0.0.1 if behind an external reverse proxy
+PORT_CONFLICT_POLICY="fail"         # "fail" (host-neutral default) | "stop-host-nginx"
 
 # Global SMTP Relay Configuration
 SMTP_HOST="<SMTP_HOST>"
@@ -350,7 +384,7 @@ Every command accepts the following global options:
 | `--clean-known-hosts` | | None | Safely prune stale `known_hosts` entry before executing command |
 | `--studio-credentials` | `-s` | None | Display Studio URL, login, and password (can run standalone) |
 | `--help` | `-h` | None | Show usage instructions and available subcommands |
-| `--version` | `-v` | None | Show version information (`v1.1.0`) |
+| `--version` | `-v` | None | Show version information (`v1.0.0`) |
 
 ---
 
@@ -645,7 +679,7 @@ Manages secure Model Context Protocol access via encrypted SSH tunnel in accorda
 ./bin/supabase-stack mcp-status dev
 ```
 
-For Windows 11 workstations, use the dedicated PowerShell script [`scripts/Start-McpTunnel.ps1`](file:///home/antigravity/antigtavity-projects/supabase-stack/scripts/Start-McpTunnel.ps1):
+For Windows 11 workstations, use the dedicated PowerShell script [`scripts/Start-McpTunnel.ps1`](scripts/Start-McpTunnel.ps1):
 ```powershell
 # Foreground tunnel to dev environment
 .\scripts\Start-McpTunnel.ps1 -Environment dev
@@ -874,9 +908,9 @@ For the production VPS:
 
 ## 12. Multi-Host Preparation & Standalone Deployment Workflow
 
-This section covers complete, reproducible commands to prepare, deploy, and verify Supabase Stack across **Dev**, **Stage**, and **Prod** — either standalone on clean Linux hosts or integrated with `my-server-2` (OS hardening) and `server-monitoring` (VictoriaMetrics + Telegram alerts).
+This section covers complete, reproducible commands to prepare, deploy, and verify Supabase Stack autonomously across **Dev**, **Stage**, and **Prod** on any clean or pre-configured Linux host.
 
-### Three-Module Ecosystem & Deployment Topologies
+### Standalone Deployment Topologies
 
 ```
                   ┌──────────────────────────────────────────────┐
@@ -892,10 +926,8 @@ This section covers complete, reproducible commands to prepare, deploy, and veri
 │  (VMware / Linux)    │ │   (Cloud VPS #1)     │ │   (Cloud VPS #2)     │
 ├──────────────────────┤ ├──────────────────────┤ ├──────────────────────┤
 │ • Supabase Stack     │ │ • Supabase Stack     │ │ • Supabase Stack     │
+│ • Port Guard         │ │ • Port Guard         │ │ • Port Guard         │
 │ • DOCKER-USER Chain  │ │ • DOCKER-USER Chain  │ │ • DOCKER-USER Chain  │
-│ • Optional:          │ │ • Optional:          │ │ • Optional:          │
-│   my-server-2 &      │ │   my-server-2 &      │ │   my-server-2 &      │
-│   server-monitoring  │ │   server-monitoring  │ │   server-monitoring  │
 └──────────────────────┘ └──────────────────────┘ └──────────────────────┘
 ```
 
@@ -904,7 +936,8 @@ This section covers complete, reproducible commands to prepare, deploy, and veri
 ### Step 1: Configuration (`config/supabase-stack.conf`)
 
 Ensure `config/supabase-stack.conf` is populated with target host parameters:
-- `DEV_PORT`, `STAGE_PORT`, `PROD_PORT`: SSH port of each target host (e.g. `22` on a clean server, or custom port if `my-server-2` was already applied).
+- `DEV_PORT`, `STAGE_PORT`, `PROD_PORT`: SSH port of each target host (e.g. `22` on a clean server, or a custom SSH port on an already-configured host).
+- `HTTP_PORT`, `HTTPS_PORT`, `PROXY_BIND_ADDR`, `PORT_CONFLICT_POLICY`: Configure edge proxy ports and host conflict behavior (`"fail"` host-neutral default aborts before `docker compose up` with PID diagnostics; `"stop-host-nginx"` stops/disables `nginx.service` if it owns the port).
 - `USE_JUMP_HOST="true"` (or pass `--jump` via CLI) if staging and production VPS require proxying through your bastion gateway.
 
 ---
@@ -1103,30 +1136,64 @@ Downloading the full container stack (~3.5 GB) from public registries on every c
 
 ---
 
-## 17. Verification & Testing
+## 17. Verification, CI/CD & Private GitHub Setup
 
-Execute the automated test suite covering CLI parsing, secret masking, configuration loading, SSL generation, Docker Compose dispatching, SSH connectivity, MCP tunnels, and documentation synchronization:
+Execute the full quality gate (bash syntax, ShellCheck, `shfmt`, YAML validation, magic-number/GitHub/secret audits, bilingual doc parity, and all unit tests + 100% function coverage):
 ```bash
+make check
+# Or run the test suite directly:
 ./tests/run_all.sh
 ```
 
-### Documentation & Secret Audits
-Prior to creating any git commit (especially into `develop`), execute the automated verification checks:
+### Automated Lifecycle & Git Hooks (`Makefile` + `.agents/scripts/dev-workflow.sh`)
 ```bash
-# Verify documentation synchronization and bilingual parity
-bash .agents/scripts/check-readme-sync.sh --pre-commit
+# Install local pre-commit & pre-push hooks (.agents/hooks/git-hooks)
+make hooks
 
-# Audit repository for hardcoded credentials, tokens, or operational literals
-bash .agents/scripts/audit-secrets.sh
+# Create isolated feature worktree from develop
+make worktree-new BRANCH=feat/my-feature
+
+# Run lint, audits, and tests
+make check
+
+# Rebase onto develop, run checks, push, and open PR -> develop
+make pr-develop
+
+# Promote verified develop -> stage
+make promote-stage
+
+# Bump VERSION & CHANGELOG.md on stage and open Release PR -> main
+make release-pr BUMP=minor
 ```
 
-The git pre-commit hook is automatically configured in `.githooks/pre-commit` (`git config core.hooksPath .githooks`), safeguarding syntax, branch governance, secret hygiene, and bilingual doc sync on every commit. For strictly internal changes without documentation impact, commits can be confirmed with `DOCS_INTERNAL=1 git commit`.
+For strictly internal changes without operational documentation impact, commits can be confirmed with `DOCS_INTERNAL=1 git commit`.
 
 ### Tri-Branch Git Workflow (`develop` -> `stage` -> `main`)
 Branch names map directly to the project's three environment profiles (`dev`, `stage`, `prod`):
-- **`develop`**: Active integration and development branch (`dev` profile). All feature (`feat/*`), bugfix (`fix/*`), and refactor branches target `develop` after passing `./tests/run_all.sh` and pre-commit audits.
-- **`stage`**: Pre-production staging promotion branch (`stage` profile). Direct development commits are blocked by `.githooks/pre-commit`; promoted from verified `develop` states.
-- **`main`**: Canonical production release branch (`prod` profile). Direct development commits are blocked by `.githooks/pre-commit`; promoted from verified `stage` states.
+- **`develop`**: Active integration and development branch (`dev` profile). All feature (`feat/*`), bugfix (`fix/*`), and refactor branches target `develop` after passing `make check`.
+- **`stage`**: Pre-production staging promotion branch (`stage` profile). Direct development commits/pushes are blocked by local hooks and CI `Tri-Branch Promotion Gatekeeper`; promoted from verified `develop` states via PR.
+- **`main`**: Canonical production release branch (`prod` profile). Promoted from verified `stage` states via Release PR (`VERSION` + `CHANGELOG.md`), triggering `.github/workflows/release.yml` to tag `v<VERSION>` and publish a GitHub Release.
+
+### Private GitHub Repository Setup (GitHub Free Plan)
+
+1. **Verify clean Git history before pushing** (must return empty — no `.conf`, `.env`, `.key`, `.pem`, `.crt`, or `.bak` files):
+   ```bash
+   git log --all --name-only --pretty=format: | grep -E '\.(conf|env|key|pem|crt|bak)$' || echo "History clean"
+   ```
+2. **Create private repository & push the 3 official branches**:
+   ```bash
+   gh auth status
+   gh repo create <owner>/supabase-stack --private --source=. --remote=origin
+   ALLOW_PROTECTED_BRANCH_PUSH=1 git push -u origin main stage develop
+   gh repo edit <owner>/supabase-stack --default-branch main
+   ```
+3. **Bootstrap repository settings (`--allow-free-plan`)**:
+   ```bash
+   make hooks
+   .agents/scripts/bootstrap-github.sh --allow-free-plan --skip-secrets
+   ```
+   - **GitHub Free Private Repo Note**: GitHub's Branch Protection API returns `HTTP 403 (Upgrade to GitHub Pro)` on private repositories under the Free plan. Passing `--allow-free-plan` catches `HTTP 403`, prints a warning, and exits `0` cleanly — relying on **local Git hooks (`pre-commit`, `pre-push`)** and the **CI `Tri-Branch Promotion Gatekeeper`** for governance.
+   - **Secrets & Variables**: Protected GitHub Environments also require Pro on private repos. Keep deployments workstation-driven (`--skip-secrets`) or store optional CI/CD credentials as repository-level secrets (`gh secret set STAGE_HOST`, etc.).
 
 ---
 

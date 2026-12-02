@@ -29,7 +29,8 @@ get_image_cache_dir() {
             local common_git
             common_git=$(git rev-parse --git-common-dir 2>/dev/null || true)
             if [[ -n "$common_git" && -d "$(dirname "$common_git")/cache/images" ]]; then
-                local fallback_dir="$(dirname "$common_git")/cache/images"
+                local fallback_dir
+                fallback_dir="$(dirname "$common_git")/cache/images"
                 if find "$fallback_dir" -maxdepth 1 -name "*.tar" -size +0c 2>/dev/null | grep -q .; then
                     echo "$fallback_dir"
                     return 0
@@ -55,8 +56,9 @@ get_stack_images() {
 
     if [[ -z "$images" ]]; then
         # Fallback to local compose resolution if remote is offline
-        local compose_dir="$(resolve_local_vendor_dir)"
-        local overlays_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/overlays"
+        local compose_dir overlays_dir
+        compose_dir="$(resolve_local_vendor_dir)"
+        overlays_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/overlays"
         if [[ -d "$compose_dir" && -f "${compose_dir}/docker-compose.yml" ]]; then
             images=$(cd "$compose_dir" && docker compose -f docker-compose.yml -f docker-compose.logs.yml -f docker-compose.nginx.yml -f "${overlays_dir}/docker-compose.custom.yml" config --images 2>/dev/null || true)
         fi
@@ -165,14 +167,14 @@ save_image_cache() {
         log_step "Streaming image from ${TARGET_HOST}: ${img} -> ${safe_name}.tar"
         local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}"
         local exit_code=0
-        remote_stream_out "docker save '${img}'" "$stream_timeout" > "$tar_path" || exit_code=$?
+        remote_stream_out "docker save '${img}'" "$stream_timeout" >"$tar_path" || exit_code=$?
 
         if [[ $exit_code -ne 0 || ! -s "$tar_path" ]]; then
             rm -f "$tar_path"
             log_warn "Failed to save image ${img} (exit code: $exit_code)."
         else
             local size
-            size=$(ls -lh "$tar_path" | awk '{print $5}')
+            size=$(du -h "$tar_path" 2>/dev/null | awk '{print $1}')
             log_info "Saved ${img} (${size})"
             saved=$((saved + 1))
         fi
@@ -187,10 +189,10 @@ save_image_cache() {
             local fn
             fn=$(basename "$f")
             local sz
-            sz=$(ls -lh "$f" | awk '{print $5}')
+            sz=$(du -h "$f" 2>/dev/null | awk '{print $1}')
             printf "%-50s %s\n" "$fn" "$sz"
         done
-    } > "$manifest"
+    } >"$manifest"
 
     log_info "Image cache complete: ${saved} saved, ${cached} existing, total: ${total}."
     return 0
@@ -241,7 +243,7 @@ load_image_cache() {
         log_step "Streaming cached image to ${TARGET_HOST}: $(basename "$tar_file")"
         local stream_timeout="${DEFAULT_IMAGE_STREAM_TIMEOUT_SEC:-600}"
         local exit_code=0
-        remote_stream_in "docker load" "$stream_timeout" < "$tar_file" || exit_code=$?
+        remote_stream_in "docker load" "$stream_timeout" <"$tar_file" || exit_code=$?
 
         if [[ $exit_code -eq 0 ]]; then
             loaded=$((loaded + 1))
@@ -287,7 +289,7 @@ show_image_cache_status() {
             echo "Status:          EMPTY (No container images cached yet)"
         else
             echo "Cached Archives:"
-            ls -lh "$cache_dir"/*.tar 2>/dev/null | awk '{printf "  %-50s %s\n", $9, $5}'
+            find "$cache_dir" -maxdepth 1 -name "*.tar" -exec du -h {} + 2>/dev/null | awk '{printf "  %-50s %s\n", $2, $1}'
         fi
     fi
 

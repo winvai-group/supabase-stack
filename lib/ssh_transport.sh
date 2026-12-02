@@ -34,7 +34,7 @@ remote_exec() {
     fi
 
     local -a ssh_opts
-    read -r -a ssh_opts <<< "$(_build_ssh_opts)"
+    read -r -a ssh_opts <<<"$(_build_ssh_opts)"
 
     local err_log
     err_log=$(mktemp /tmp/supa_ssh_err_XXXXXX)
@@ -42,22 +42,22 @@ remote_exec() {
 
     if [[ -n "$helper_path" ]]; then
         DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2> "$err_log" || exit_code=$?
+            timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
     else
-        timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2> "$err_log" || exit_code=$?
+        timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
     fi
 
     # Host key mismatch detection & transparent retry
     if [[ $exit_code -ne 0 ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null; then
         log_warn "Host key verification failed for ${TARGET_HOST}:${TARGET_PORT}. Safely refreshing known_hosts..."
         ssh_auto_remediate_known_hosts
-        read -r -a ssh_opts <<< "$(_build_ssh_opts)"
+        read -r -a ssh_opts <<<"$(_build_ssh_opts)"
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2> "$err_log" || exit_code=$?
+                timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
         else
-            timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2> "$err_log" || exit_code=$?
+            timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
         fi
     # Transient connection drop / banner timeout detection & fast retry
     elif [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
@@ -65,9 +65,9 @@ remote_exec() {
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2> "$err_log" || exit_code=$?
+                timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
         else
-            timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2> "$err_log" || exit_code=$?
+            timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
         fi
     fi
 
@@ -91,7 +91,7 @@ remote_exec_live() {
     fi
 
     local -a ssh_opts
-    read -r -a ssh_opts <<< "$(_build_ssh_opts)"
+    read -r -a ssh_opts <<<"$(_build_ssh_opts)"
 
     local exit_code=0
     if [[ -n "$helper_path" ]]; then
@@ -117,7 +117,7 @@ remote_copy() {
     fi
 
     local -a scp_opts
-    read -r -a scp_opts <<< "$(_build_scp_opts)"
+    read -r -a scp_opts <<<"$(_build_scp_opts)"
 
     local err_log
     err_log=$(mktemp /tmp/supa_scp_err_XXXXXX)
@@ -133,7 +133,7 @@ remote_copy() {
     if [[ $exit_code -ne 0 ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null; then
         log_warn "Host key verification failed during copy to ${TARGET_HOST}. Remediating known_hosts..."
         ssh_auto_remediate_known_hosts
-        read -r -a scp_opts <<< "$(_build_scp_opts)"
+        read -r -a scp_opts <<<"$(_build_scp_opts)"
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
@@ -147,9 +147,9 @@ remote_copy() {
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2> "$err_log" || exit_code=$?
+                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2>"$err_log" || exit_code=$?
         else
-            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2> "$err_log" || exit_code=$?
+            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2>"$err_log" || exit_code=$?
         fi
     fi
 
@@ -170,7 +170,7 @@ remote_fetch() {
     fi
 
     local -a scp_opts
-    read -r -a scp_opts <<< "$(_build_scp_opts)"
+    read -r -a scp_opts <<<"$(_build_scp_opts)"
 
     local err_log
     err_log=$(mktemp /tmp/supa_scp_err_XXXXXX)
@@ -186,7 +186,7 @@ remote_fetch() {
     if [[ $exit_code -ne 0 ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null; then
         log_warn "Host key verification failed during fetch from ${TARGET_HOST}. Remediating known_hosts..."
         ssh_auto_remediate_known_hosts
-        read -r -a scp_opts <<< "$(_build_scp_opts)"
+        read -r -a scp_opts <<<"$(_build_scp_opts)"
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
@@ -200,9 +200,9 @@ remote_fetch() {
         exit_code=0
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2> "$err_log" || exit_code=$?
+                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2>"$err_log" || exit_code=$?
         else
-            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2> "$err_log" || exit_code=$?
+            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2>"$err_log" || exit_code=$?
         fi
     fi
 

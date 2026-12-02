@@ -53,7 +53,7 @@ generate_dev_ssl() {
 
     # 3. Create OpenSSL ext file for SAN (Subject Alternative Names)
     local ext_file="${output_dir}/san.cnf"
-    cat <<EOF > "$ext_file"
+    cat <<EOF >"$ext_file"
 authorityKeyIdentifier=keyid,issuer
 basicConstraints=CA:FALSE
 keyUsage = digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment
@@ -77,7 +77,7 @@ EOF
         -extfile "$ext_file" 2>/dev/null
 
     # 5. Build fullchain and chain
-    cat "$srv_crt" "$ca_crt" > "$fullchain"
+    cat "$srv_crt" "$ca_crt" >"$fullchain"
     cp "$ca_crt" "$chain"
 
     # 6. Generate DH parameters
@@ -104,9 +104,9 @@ deploy_ssl_to_target() {
 
         # Transfer certificates
         remote_copy "${local_tmp}/fullchain.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/fullchain.pem"
-        remote_copy "${local_tmp}/privkey.pem"   "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/privkey.pem"
-        remote_copy "${local_tmp}/chain.pem"     "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/chain.pem"
-        remote_copy "${local_tmp}/dhparam.pem"   "${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/dhparam.pem"
+        remote_copy "${local_tmp}/privkey.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/privkey.pem"
+        remote_copy "${local_tmp}/chain.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/chain.pem"
+        remote_copy "${local_tmp}/dhparam.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/dhparam.pem"
 
         # Synchronize certificates into docker volume supabase_nginx_letsencrypt for jonasal/nginx-certbot
         local sync_vol_script="

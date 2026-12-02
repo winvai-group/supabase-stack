@@ -18,6 +18,10 @@ readonly DEFAULT_SSH_PORT=22
 readonly DEFAULT_HTTP_PORT=80
 readonly DEFAULT_HTTPS_PORT=443
 
+# Edge Proxy Binding & Port Conflict Guard Defaults
+readonly DEFAULT_PORT_CONFLICT_POLICY="fail"
+readonly DEFAULT_PROXY_BIND_ADDR="0.0.0.0"
+
 # Supabase Internal & Infrastructure Service Ports
 readonly DEFAULT_KONG_HTTP_PORT=8000
 readonly DEFAULT_KONG_HTTPS_PORT=8443

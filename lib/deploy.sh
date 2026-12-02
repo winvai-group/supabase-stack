@@ -33,6 +33,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/cache_certs.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/cache_images.sh"
 # shellcheck source=lib/docker_perimeter.sh
 source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
+# shellcheck source=lib/port_guard.sh
+source "$(dirname "${BASH_SOURCE[0]}")/port_guard.sh"
 
 # Resolve local vendor docker directory
 resolve_local_vendor_dir() {
@@ -41,7 +43,8 @@ resolve_local_vendor_dir() {
         return 0
     fi
 
-    local candidate="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
+    local candidate
+    candidate="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
     if [[ -d "$candidate" ]]; then
         echo "$candidate"
         return 0
@@ -192,48 +195,30 @@ if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
 fi
 
 # Configure Docker daemon defaults (registry mirror, concurrency throttling & log rotation)
-install -m "\$DIR_MODE" -d /etc/docker
+install -m \"\$DIR_MODE\" -d /etc/docker
 if [ ! -f /etc/docker/daemon.json ]; then
-    if [ -n "\$DOCKER_MIRROR" ]; then
-        cat << EOF_DOCKER > /etc/docker/daemon.json
-{
-  \"registry-mirrors\": [
-    \"\$DOCKER_MIRROR\"
-  ],
-  \"log-driver\": \"json-file\",
-  \"log-opts\": {
-    \"max-size\": \"50m\",
-    \"max-file\": \"3\"
-  },
-  \"max-concurrent-downloads\": 2
-}
-EOF_DOCKER
-    else
-        cat << 'EOF_DOCKER' > /etc/docker/daemon.json
-{
-  \"log-driver\": \"json-file\",
-  \"log-opts\": {
-    \"max-size\": \"50m\",
-    \"max-file\": \"3\"
-  },
-  \"max-concurrent-downloads\": 2
-}
-EOF_DOCKER
-    fi
-elif [ -n "\$DOCKER_MIRROR" ] && ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
+    mirror_line=''
+    [ -n \"\$DOCKER_MIRROR\" ] && mirror_line=\"  \\\"registry-mirrors\\\": [\\\"\$DOCKER_MIRROR\\\"],\"
+    {
+        echo '{'
+        [ -n \"\$mirror_line\" ] && printf '%s\n' \"\$mirror_line\"
+        printf '  \"log-driver\": \"json-file\",\n  \"log-opts\": {\"max-size\": \"50m\", \"max-file\": \"3\"},\n  \"max-concurrent-downloads\": 2\n}\n'
+    } > /etc/docker/daemon.json
+elif [ -n \"\$DOCKER_MIRROR\" ] && ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
     if command -v jq >/dev/null 2>&1; then
-        jq --arg m "\$DOCKER_MIRROR" '. + {"registry-mirrors": [\$m]}' /etc/docker/daemon.json > /etc/docker/daemon.json.tmp && mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
+        jq --arg m \"\$DOCKER_MIRROR\" '. + {\"registry-mirrors\": [\$m]}' /etc/docker/daemon.json > /etc/docker/daemon.json.tmp && mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
     fi
 fi
 
-# Start docker and configure group
+# Start docker and configure group (avoid world-writable 0666 socket)
 systemctl enable --now docker
 usermod -aG docker '${TARGET_USER}' || true
-chmod 666 /var/run/docker.sock 2>/dev/null || true
+chgrp docker /var/run/docker.sock 2>/dev/null || true
+chmod 660 /var/run/docker.sock 2>/dev/null || true
 "
     remote_sudo "$prep_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-600}"
     # Reset local SSH ControlMaster multiplexing socket so new group membership takes effect
-    rm -f /tmp/supa_ssh_${TARGET_HOST}_* 2>/dev/null || true
+    rm -f /tmp/supa_ssh_"${TARGET_HOST}"_* 2>/dev/null || true
     # Configure autonomous Docker container perimeter (DOCKER-USER chain)
     configure_docker_perimeter
     log_info "Target host prerequisites, Docker, and perimeter isolation verified."
@@ -282,6 +267,9 @@ configure_target_env() {
     if [[ "$TARGET_SSL_MODE" == "self-signed" ]]; then
         use_local_ca="1"
     fi
+    local http_port="${TARGET_HTTP_PORT:-${HTTP_PORT:-${DEFAULT_HTTP_PORT}}}"
+    local https_port="${TARGET_HTTPS_PORT:-${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}}"
+    local proxy_bind_addr="${TARGET_PROXY_BIND_ADDR:-${PROXY_BIND_ADDR:-${DEFAULT_PROXY_BIND_ADDR}}}"
 
     # Active compose file layer
     local compose_file="docker-compose.yml:docker-compose.logs.yml:docker-compose.nginx.yml:docker-compose.custom.yml"
@@ -318,21 +306,14 @@ sed -i.old \
     .env
 rm -f .env.old
 
-# Configure USE_LOCAL_CA
-if grep -q '^USE_LOCAL_CA=' .env; then
-    sed -i.old -e 's|^USE_LOCAL_CA=.*$|USE_LOCAL_CA=${use_local_ca}|' .env
-    rm -f .env.old
-else
-    echo 'USE_LOCAL_CA=${use_local_ca}' >> .env
-fi
-
-# Layer COMPOSE_FILE
-if grep -q '^COMPOSE_FILE=' .env; then
-    sed -i.old -e 's|^COMPOSE_FILE=.*$|COMPOSE_FILE=${compose_file}|' .env
-    rm -f .env.old
-else
-    echo 'COMPOSE_FILE=${compose_file}' >> .env
-fi
+for kv in \"USE_LOCAL_CA=${use_local_ca}\" \"COMPOSE_FILE=${compose_file}\" \"HTTP_PORT=${http_port}\" \"HTTPS_PORT=${https_port}\" \"PROXY_BIND_ADDR=${proxy_bind_addr}\"; do
+    k=\${kv%%=*}
+    if grep -q \"^\${k}=\" .env; then
+        sed -i.old -e \"s|^\${k}=.*\$|\${kv}|\" .env && rm -f .env.old
+    else
+        printf '%s\n' \"\$kv\" >> .env
+    fi
+done
 
 # Generate secrets using upstream generators only on fresh installation (masked console output)
 if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
@@ -355,6 +336,9 @@ fi
 # 4. Pull and start stack
 start_target_stack() {
     log_step "Preparing container images and starting Supabase Stack on ${TARGET_HOST}"
+
+    # Preflight port conflict check before image pull / docker compose up
+    check_and_resolve_port_conflicts
 
     # Load local image cache archives for dev environment if available
     if [[ "${TARGET_ENV}" == "dev" && "${SKIP_IMAGE_CACHE:-0}" != "1" && "${UPDATE_IMAGES:-0}" != "1" ]]; then

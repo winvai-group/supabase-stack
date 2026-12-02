@@ -47,7 +47,7 @@ printf '%s|%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
     fi
 
     local localhost_alias="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
-    local https_port="${DEFAULT_HTTPS_PORT:-443}"
+    local https_port="${TARGET_HTTPS_PORT:-${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}}"
 
     cat <<EOF
 

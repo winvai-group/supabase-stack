@@ -1,16 +1,16 @@
 # Supabase Stack System Architecture
 
-This document provides a comprehensive technical overview of the **Supabase Stack** autonomous self-hosting deployment architecture, detailing the three-module infrastructure ecosystem, control plane, data plane, and security boundaries.
+This document provides a comprehensive technical overview of the **Supabase Stack** autonomous self-hosting deployment architecture, detailing its standalone design, control plane, data plane, and security boundaries.
 
 ---
 
-## 1. Three-Module Infrastructure Ecosystem
+## 1. Autonomous Standalone Design
 
-The infrastructure is decomposed into three independent, autonomous, and interoperable modules that work in any combination (all three together, any pair, or standalone on a clean Linux server):
+`supabase-stack` is a completely self-contained, autonomous Supabase deployment and lifecycle orchestrator. It runs cleanly on any standard Linux host (bare or pre-configured) with zero dependencies on external orchestration or monitoring tools:
 
-1. **Host Hardening & Provisioning (`my-server-2`)**: CIS OS hardening, user management, SSH port/key migration, host firewalls (UFW/firewalld), DoH (`dnscrypt-proxy`), and security auditing.
-2. **Self-Hosted Supabase Engine (`supabase-stack`)**: Container orchestration, Docker Engine & Compose provisioning, real-time secret masking, SSL (Local CA / Let's Encrypt), custom email templates, non-superuser Studio, MCP isolation, and **autonomous Docker container perimeter isolation (`DOCKER-USER`)**.
-3. **Infrastructure Monitoring (`server-monitoring`)**: VictoriaMetrics TSDB, Prometheus Node Exporter, container/security metric exporters, and autonomous Telegram watchdog/bot.
+- **Self-Contained Provisioning**: Automates Docker Engine & Compose installation, registry mirror setup, IPv4 prioritization, and LVM disk expansion.
+- **Autonomous Container Perimeter (`DOCKER-USER`)**: Protects published container ports (PostgreSQL, Supavisor, Kong/Envoy) without touching host firewalls (`INPUT`, UFW, firewalld, SSH, or fail2ban).
+- **Host-Neutral Port Guard (`lib/port_guard.sh`)**: Checks `HTTP_PORT` and `HTTPS_PORT` before starting `supabase-nginx`, failing fast with PID diagnostics by default (`PORT_CONFLICT_POLICY="fail"`) or optionally reclaiming ports from host `nginx.service` (`PORT_CONFLICT_POLICY="stop-host-nginx"`).
 
 ---
 

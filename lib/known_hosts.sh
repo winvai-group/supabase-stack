@@ -64,7 +64,7 @@ ssh_keyscan_host() {
     local scanned_keys
     scanned_keys=$(timeout "${timeout_secs}s" ssh-keyscan -p "$port" -T "$timeout_secs" -H "$host" 2>/dev/null || true)
     if [[ -n "$scanned_keys" ]]; then
-        echo "$scanned_keys" >> "$kh_file"
+        echo "$scanned_keys" >>"$kh_file"
         log_info "Synchronized fresh SSH host key for ${host}:${port} into ${kh_file}"
         return 0
     fi

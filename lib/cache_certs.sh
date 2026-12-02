@@ -44,9 +44,9 @@ is_cert_cache_valid() {
 
     # Extract certificate text from archive
     local cert_text
-    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || \
-                tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null || \
-                tar -xzf "$archive" -O --wildcards '*fullchain*.pem' 2>/dev/null || true)
+    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null ||
+        tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null ||
+        tar -xzf "$archive" -O --wildcards '*fullchain*.pem' 2>/dev/null || true)
 
     if [[ -z "$cert_text" ]]; then
         return 1
@@ -179,11 +179,11 @@ show_cert_cache_status() {
     fi
 
     local size
-    size=$(ls -lh "$archive" | awk '{print $5}')
+    size=$(du -h "$archive" 2>/dev/null | awk '{print $1}')
     local cert_text
-    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null || \
-                tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null || \
-                tar -xzf "$archive" -O --wildcards '*fullchain*.pem' 2>/dev/null || true)
+    cert_text=$(tar -xzf "$archive" -O --wildcards '*archive/*/cert*.pem' 2>/dev/null ||
+        tar -xzf "$archive" -O --wildcards '*cert*.pem' 2>/dev/null ||
+        tar -xzf "$archive" -O --wildcards '*fullchain*.pem' 2>/dev/null || true)
 
     if [[ -z "$cert_text" ]]; then
         echo "Status:       INVALID (Archive does not contain expected certificate)"

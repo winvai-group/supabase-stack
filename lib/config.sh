@@ -195,6 +195,32 @@ resolve_env() {
     TARGET_MCP_LOCAL_PORT="${MCP_LOCAL_PORT:-${DEFAULT_MCP_LOCAL_PORT}}"
     TARGET_DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR:-${DEFAULT_DOCKER_REGISTRY_MIRROR}}"
 
+    # Edge proxy ports, bind address & host port-conflict policy
+    HTTP_PORT="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
+    HTTPS_PORT="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
+    PROXY_BIND_ADDR="${PROXY_BIND_ADDR:-${DEFAULT_PROXY_BIND_ADDR}}"
+    PORT_CONFLICT_POLICY="${PORT_CONFLICT_POLICY:-${DEFAULT_PORT_CONFLICT_POLICY}}"
+    TARGET_HTTP_PORT="${HTTP_PORT}"
+    TARGET_HTTPS_PORT="${HTTPS_PORT}"
+    TARGET_PROXY_BIND_ADDR="${PROXY_BIND_ADDR}"
+    TARGET_PORT_CONFLICT_POLICY="${PORT_CONFLICT_POLICY}"
+
+    if ! [[ "${HTTP_PORT}" =~ ^[0-9]+$ ]] || ((HTTP_PORT < 1 || HTTP_PORT > 65535)); then
+        die "Invalid HTTP_PORT: '${HTTP_PORT}'. Must be an integer between 1 and 65535."
+    fi
+    if ! [[ "${HTTPS_PORT}" =~ ^[0-9]+$ ]] || ((HTTPS_PORT < 1 || HTTPS_PORT > 65535)); then
+        die "Invalid HTTPS_PORT: '${HTTPS_PORT}'. Must be an integer between 1 and 65535."
+    fi
+    if [[ -z "${PROXY_BIND_ADDR}" ]]; then
+        die "Invalid PROXY_BIND_ADDR: value cannot be empty."
+    fi
+    case "${PORT_CONFLICT_POLICY}" in
+        fail | stop-host-nginx) ;;
+        *)
+            die "Invalid PORT_CONFLICT_POLICY: '${PORT_CONFLICT_POLICY}'. Allowed values: fail, stop-host-nginx"
+            ;;
+    esac
+
     # Validate essential host settings
     if [[ -z "$TARGET_HOST" ]]; then
         die "Host is not configured for environment '${env}'. Check ${ACTIVE_CONFIG_FILE}"
