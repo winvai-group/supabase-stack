@@ -338,7 +338,7 @@ start_target_stack() {
     log_step "Preparing container images and starting Supabase Stack on ${TARGET_HOST}"
 
     # Preflight port conflict check before image pull / docker compose up
-    check_and_resolve_port_conflicts
+    check_and_resolve_port_conflicts || return 1
 
     # Load local image cache archives for dev environment if available
     if [[ "${TARGET_ENV}" == "dev" && "${SKIP_IMAGE_CACHE:-0}" != "1" && "${UPDATE_IMAGES:-0}" != "1" ]]; then

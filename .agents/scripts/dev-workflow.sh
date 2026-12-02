@@ -58,7 +58,7 @@ cmd_check() {
         agent_log_success "yamllint passed."
     elif command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then
         while IFS= read -r yf; do
-            python3 -c "import sys, yaml; yaml.safe_load(open(sys.argv[1]))" "$yf"
+            python3 -c "import sys, yaml; yaml.compose(open(sys.argv[1]))" "$yf"
         done < <(find "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" -type f \( -name "*.yml" -o -name "*.yaml" \) 2>/dev/null)
         agent_log_success "YAML syntax validation (PyYAML fallback) passed."
     fi
@@ -165,9 +165,9 @@ cmd_release_pr() {
     local new_ver
     new_ver="$(tr -d '[:space:]' <"${REPO_ROOT}/VERSION")"
     git add VERSION CHANGELOG.md
-    DOCS_INTERNAL=1 git commit -m "chore(release): prepare v${new_ver}"
+    ALLOW_PROTECTED_BRANCH_COMMIT=1 DOCS_INTERNAL=1 git commit -m "chore(release): prepare v${new_ver}"
     cmd_check
-    timeout 30s git push origin stage
+    ALLOW_PROTECTED_BRANCH_PUSH=1 timeout 30s git push origin stage
     timeout 15s gh pr create --base main --head stage \
         --title "release: v${new_ver}" \
         --body "Release promotion \`stage\` -> \`main\` for **v${new_ver}**." || true

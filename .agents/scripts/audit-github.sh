@@ -51,10 +51,10 @@ if [[ -f "${REPO_ROOT}/VERSION" ]]; then
     fi
 fi
 
-# 3. Validate YAML files with PyYAML if available
+# 3. Validate YAML files with PyYAML if available (use yaml.compose to allow Compose tags like !override)
 if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then
     while IFS= read -r yml_file; do
-        if ! python3 -c "import sys, yaml; yaml.safe_load(open(sys.argv[1]))" "$yml_file" >/dev/null 2>&1; then
+        if ! python3 -c "import sys, yaml; yaml.compose(open(sys.argv[1]))" "$yml_file" >/dev/null 2>&1; then
             agent_log_error "Invalid YAML syntax: ${yml_file#"${REPO_ROOT}"/}"
             ERRORS=$((ERRORS + 1))
         fi
@@ -63,7 +63,7 @@ fi
 
 # 4. Build external-reference & machine-path regexes via concatenation so this
 #    audit script scans itself without self-matching literals.
-ext_pat='my-''server|server-''monitoring|linux-''hardening|Victoria''Metrics|Node ''Exporter|monitoring_''sec|telegram_''sec|telegram_''deploy|users_''sec|sshd_''sec|firewall_''sec|harden\.''sh'
+ext_pat='my-''server|server-''monitoring|linux-''hardening|Victoria''Metrics|Node ''Exporter|watch''dog|monitoring_''sec|telegram_''sec|telegram_''deploy|users_''sec|sshd_''sec|firewall_''sec|harden\.''sh'
 path_pat='/home/''antigravity|file:///''home/'
 
 # Collect all repository text files (excluding .git, supabase-master, cache, volumes)

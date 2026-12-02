@@ -59,9 +59,11 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 ss_out=''
+sock_tool='ss'
 if command -v ss >/dev/null 2>&1; then
     ss_out=\$(ss -tulpn 2>/dev/null || true)
 elif command -v netstat >/dev/null 2>&1; then
+    sock_tool='netstat'
     ss_out=\$(netstat -tulpn 2>/dev/null || true)
 fi
 
@@ -71,13 +73,14 @@ fi
 
 for target_port in \"\$HTTP_P\" \"\$HTTPS_P\"; do
     # Match lines where local address column ends with :<target_port>
-    matches=\$(printf '%s\n' \"\$ss_out\" | awk -v p=\"\$target_port\" -v b=\"\$BIND_ADDR\" -v any=\"\$ANY_IP\" '
+    matches=\$(printf '%s\n' \"\$ss_out\" | awk -v p=\"\$target_port\" -v b=\"\$BIND_ADDR\" -v any=\"\$ANY_IP\" -v tool=\"\$sock_tool\" '
         \$1 ~ /^(tcp|udp)/ {
-            local_addr = \$5
+            local_addr = (tool == \"netstat\") ? \$4 : \$5
             if (local_addr == \"\" || local_addr !~ (\":\" p \"\$\")) next
             host_part = local_addr
             sub(\":\" p \"\$\", \"\", host_part)
             gsub(/^\\[|\\]\$/, \"\", host_part)
+            sub(/%.*\$/, \"\", host_part)
             # Conflict if either target bind_addr or listener is wildcard, or host_part matches bind_addr
             if (b == any || b == \"::\" || host_part == any || host_part == \"*\" || host_part == \"::\" || host_part == \"\" || host_part == b) {
                 print \$0
@@ -98,10 +101,16 @@ for target_port in \"\$HTTP_P\" \"\$HTTPS_P\"; do
             ;;
     esac
 
-    # Extract first external process name and PID from ss users:(('proc',pid=123,...))
+    # Extract first external process name and PID from ss users:(('proc',pid=123,...)) or netstat <pid>/<proc>
     first_line=\$(printf '%s\n' \"\$matches\" | head -n1)
-    proc_name=\$(printf '%s\n' \"\$first_line\" | sed -nE 's/.*users:\\(\\(\"([^\"]+)\".*/\\1/p' | head -n1)
-    pid_num=\$(printf '%s\n' \"\$first_line\" | sed -nE 's/.*pid=([0-9]+).*/\\1/p' | head -n1)
+    if [ \"\$sock_tool\" = 'netstat' ]; then
+        pid_prog=\$(printf '%s\n' \"\$first_line\" | awk '{print \$NF}')
+        pid_num=\$(printf '%s\n' \"\$pid_prog\" | sed -nE 's|^([0-9]+)/.*|\\1|p')
+        proc_name=\$(printf '%s\n' \"\$pid_prog\" | sed -nE 's|^[0-9]+/([^:[:space:]]+).*|\\1|p')
+    else
+        proc_name=\$(printf '%s\n' \"\$first_line\" | sed -nE 's/.*users:\\(\\(\"([^\"]+)\".*/\\1/p' | head -n1)
+        pid_num=\$(printf '%s\n' \"\$first_line\" | sed -nE 's/.*pid=([0-9]+).*/\\1/p' | head -n1)
+    fi
     [ -z \"\$proc_name\" ] && proc_name='unknown'
     [ -z \"\$pid_num\" ] && pid_num='0'
 

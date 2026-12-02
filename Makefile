@@ -58,7 +58,7 @@ yamllint:
 		yamllint -c .yamllint.yml .github overlays .pre-commit-config.yaml; \
 		echo "[PASS] yamllint passed."; \
 	else \
-		python3 -c "import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob('.github/**/*.yml', recursive=True) + glob.glob('overlays/*.yml') + ['.pre-commit-config.yaml', '.yamllint.yml']]"; \
+		python3 -c "import glob, yaml; [yaml.compose(open(f)) for f in glob.glob('.github/**/*.yml', recursive=True) + glob.glob('overlays/*.yml') + ['.pre-commit-config.yaml', '.yamllint.yml']]"; \
 		echo "[PASS] YAML syntax validated (PyYAML fallback)."; \
 	fi
 

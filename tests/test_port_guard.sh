@@ -17,6 +17,8 @@ source "${PROJECT_ROOT}/lib/constants.sh"
 source "${PROJECT_ROOT}/lib/config.sh"
 # shellcheck source=lib/port_guard.sh
 source "${PROJECT_ROOT}/lib/port_guard.sh"
+# shellcheck source=lib/deploy.sh
+source "${PROJECT_ROOT}/lib/deploy.sh"
 
 echo "=== Running Port Guard Preflight & Policy Tests ==="
 
@@ -190,14 +192,63 @@ echo -n "Test 6: Invalid PORT_CONFLICT_POLICY and port validation in lib/config.
 )
 echo "PASS"
 
-# 7. Compose overlay and verify.sh dynamic port wiring
-echo -n "Test 7: Compose overlay PROXY_BIND_ADDR and verify.sh dynamic HTTPS_PORT... "
-if grep -q 'PROXY_BIND_ADDR' "${PROJECT_ROOT}/overlays/docker-compose.custom.yml" &&
+# 7. Compose overlay !override, PROXY_BIND_ADDR, and verify.sh dynamic port wiring
+echo -n "Test 7: Compose overlay !override, PROXY_BIND_ADDR, and verify.sh dynamic HTTPS_PORT... "
+if grep -qE 'ports:[[:space:]]*!override' "${PROJECT_ROOT}/overlays/docker-compose.custom.yml" &&
+    grep -q 'PROXY_BIND_ADDR' "${PROJECT_ROOT}/overlays/docker-compose.custom.yml" &&
     grep -q 'TARGET_HTTPS_PORT' "${PROJECT_ROOT}/lib/verify.sh"; then
+    vendor_dir="$(resolve_local_vendor_dir)"
+    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && [[ -d "$vendor_dir" ]]; then
+        merged_ports="$(
+            PROXY_BIND_ADDR=127.0.0.1 HTTP_PORT=8080 HTTPS_PORT=8443 \
+                PROXY_DOMAIN=test.local CERTBOT_EMAIL=test@test.local DASHBOARD_USERNAME=u DASHBOARD_PASSWORD=p \
+                docker compose \
+                -f "${vendor_dir}/docker-compose.yml" \
+                -f "${vendor_dir}/docker-compose.nginx.yml" \
+                -f "${PROJECT_ROOT}/overlays/docker-compose.custom.yml" \
+                config --format json 2>/dev/null |
+                python3 -c 'import sys, json; d = json.load(sys.stdin); print(" ".join(str(p.get("published", "")) + "@" + str(p.get("host_ip", "")) for p in d["services"]["nginx"]["ports"]))'
+        )"
+        [[ "$merged_ports" == "8080@127.0.0.1 8443@127.0.0.1" ]] || {
+            echo "FAIL (unexpected merged compose ports: ${merged_ports})"
+            exit 1
+        }
+    fi
     echo "PASS"
 else
     echo "FAIL"
     exit 1
 fi
+
+# 8. netstat fallback when ss is absent + start_target_stack aborts before compose up
+echo -n "Test 8: netstat fallback & start_target_stack preflight abort before compose up... "
+(
+    tmp_bin=$(mktemp -d /tmp/supa_pg_test_XXXXXX)
+    _setup_mock_env "$tmp_bin" 'exit 1' 'exit 0' 'exit 3'
+    printf '#!/usr/bin/env bash\ncat <<EOF\ntcp        0      0 0.0.0.0:443             0.0.0.0:*               LISTEN      6543/caddy\nEOF\n' >"${tmp_bin}/netstat"
+    chmod +x "${tmp_bin}/netstat"
+    export PATH="${tmp_bin}:${PATH}"
+    remote_sudo() {
+        bash -c 'command() { if [ "${1:-}" = "-v" ] && [ "${2:-}" = "ss" ]; then return 1; fi; builtin command "$@"; }; '"$1"
+    }
+    raw_ns=$(inspect_port_conflicts 80 443 "0.0.0.0")
+    rm -rf "$tmp_bin"
+    [[ "$raw_ns" == "CONFLICT|443|caddy|6543|inactive" ]]
+)
+(
+    export SKIP_IMAGE_CACHE=1
+    compose_called=0
+    check_and_resolve_port_conflicts() { return 1; }
+    ensure_stack_images_ready() { compose_called=1; }
+    remote_exec_live() { compose_called=1; }
+    remote_exec() {
+        compose_called=1; return 1
+    }
+    if start_target_stack >/dev/null 2>&1; then
+        exit 1
+    fi
+    [[ "$compose_called" -eq 0 ]]
+)
+echo "PASS"
 
 echo "All port guard unit tests passed successfully!"
