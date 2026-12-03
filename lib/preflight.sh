@@ -66,8 +66,6 @@ preflight_check_urls() {
     echo "================================================================================"
 
     validate_external_url "$URL_DOCKER_GPG_UBUNTU" "Docker CE GPG (Ubuntu)" || failures=$((failures + 1))
-    validate_external_url "$URL_DOCKER_GPG_DEBIAN" "Docker CE GPG (Debian)" || failures=$((failures + 1))
-    validate_external_url "$URL_DOCKER_RPM_REPO" "Docker CE Repo (RHEL/CentOS)" || failures=$((failures + 1))
     validate_external_url "$URL_AWS_CLI_V2" "AWS CLI v2 Bundle" || failures=$((failures + 1))
     validate_external_url "$URL_SUPABASE_WEB" "Supabase Upstream Repo" || failures=$((failures + 1))
 

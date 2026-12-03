@@ -24,7 +24,7 @@ description: "Mandatory synchronization and verification of README.md and README
    - `README.md` and `README_RU.md` MUST maintain identical structural parity:
      - Matching numbered section hierarchy and titles.
      - Matching CLI command tables, subcommands, and flags.
-     - Reciprocal language switch links in section 18 and header.
+     - Reciprocal language switch links in the final Translations section and header.
      - Identical code blocks, parameter names, and file paths (never translate code or variable names).
 
 4. **Zero Hardcoded Environment Data in Documentation**:

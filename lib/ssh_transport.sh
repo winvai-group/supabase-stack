@@ -33,6 +33,8 @@ remote_exec() {
         helper_path=$(_build_askpass_helper)
     fi
 
+    _ensure_ssh_control_master "$helper_path"
+
     local -a ssh_opts
     read -r -a ssh_opts <<<"$(_build_ssh_opts)"
 
@@ -50,7 +52,9 @@ remote_exec() {
     # Host key mismatch detection & transparent retry
     if [[ $exit_code -ne 0 ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null; then
         log_warn "Host key verification failed for ${TARGET_HOST}:${TARGET_PORT}. Safely refreshing known_hosts..."
+        ssh_reset_control_master
         ssh_auto_remediate_known_hosts
+        _ensure_ssh_control_master "$helper_path"
         read -r -a ssh_opts <<<"$(_build_ssh_opts)"
         exit_code=0
         if [[ -n "$helper_path" ]]; then
@@ -59,16 +63,22 @@ remote_exec() {
         else
             timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
         fi
-    # Transient connection drop / banner timeout detection & fast retry
-    elif [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
-        sleep 2
-        exit_code=0
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
-        else
-            timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
-        fi
+    # Transient connection reset / UFW rate-limit cooldown retry
+    elif [[ $exit_code -ne 0 ]] && grep -qE "(Connection reset|Connection refused|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; then
+        local retry_delay
+        for retry_delay in 8 15; do
+            ssh_reset_control_master
+            sleep "$retry_delay"
+            _ensure_ssh_control_master "$helper_path"
+            exit_code=0
+            if [[ -n "$helper_path" ]]; then
+                DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+                    timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
+            else
+                timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
+            fi
+            [[ $exit_code -eq 0 ]] && break
+        done
     fi
 
     if [[ $exit_code -ne 0 && -s "$err_log" ]]; then
@@ -89,6 +99,8 @@ remote_exec_live() {
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
+
+    _ensure_ssh_control_master "$helper_path"
 
     local -a ssh_opts
     read -r -a ssh_opts <<<"$(_build_ssh_opts)"
@@ -115,6 +127,8 @@ remote_copy() {
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
+
+    _ensure_ssh_control_master "$helper_path"
 
     local -a scp_opts
     read -r -a scp_opts <<<"$(_build_scp_opts)"
@@ -169,6 +183,8 @@ remote_fetch() {
         helper_path=$(_build_askpass_helper)
     fi
 
+    _ensure_ssh_control_master "$helper_path"
+
     local -a scp_opts
     read -r -a scp_opts <<<"$(_build_scp_opts)"
 
@@ -221,6 +237,8 @@ remote_stream_in() {
         helper_path=$(_build_askpass_helper)
     fi
 
+    _ensure_ssh_control_master "$helper_path"
+
     local -a ssh_opts
     read -ra ssh_opts < <(_build_ssh_opts)
 
@@ -245,6 +263,8 @@ remote_stream_out() {
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
+
+    _ensure_ssh_control_master "$helper_path"
 
     local -a ssh_opts
     read -ra ssh_opts < <(_build_ssh_opts)

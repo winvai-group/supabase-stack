@@ -151,9 +151,10 @@ echo -n "Test 5: upstream.sh utility dispatchers & key management mock... "
 )
 echo "PASS"
 
-# 6. Test deploy.sh & verify.sh mock workflows
-echo -n "Test 6: deploy.sh & verify.sh orchestration workflow mock... "
+# 6. Test deploy.sh & verify.sh mock workflows & OS validation policy
+echo -n "Test 6: deploy.sh & verify.sh orchestration workflow & Ubuntu 24.04/26.04 guard... "
 (
+    os_gate_ok=1
     remote_exec() {
         echo "DEPLOY_OK"
         return 0
@@ -163,6 +164,12 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow mock... "
         return 0
     }
     remote_sudo() {
+        local cmd="$1"
+        if echo "$cmd" | grep -q "REQ_OS_VERSIONS='24.04 26.04'" &&
+            echo "$cmd" | grep -q "Unsupported OS" &&
+            ! echo "$cmd" | grep -qE 'dnf|centos|rhel|almalinux'; then
+            os_gate_ok=0
+        fi
         return 0
     }
     remote_copy() {
@@ -176,6 +183,7 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow mock... "
     v_dir=$(resolve_local_vendor_dir)
     if [[ -d "$v_dir" ]]; then
         prepare_target_host 1 0 >/dev/null 2>&1
+        [[ "$os_gate_ok" -eq 0 ]] || exit 1
         sync_project_files >/dev/null 2>&1
         configure_target_env >/dev/null 2>&1
         start_target_stack >/dev/null 2>&1

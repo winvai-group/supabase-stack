@@ -70,10 +70,18 @@ readonly VERSION
 TARGET_ENV="dev"
 CUSTOM_CONFIG=""
 SHOW_STUDIO_CREDS_FLAG=0
+UPDATE_SUPABASE_MASTER_FLAG=0
 
 # Parse global options via cli.sh
 parse_global_cli_args "$@"
 set -- "${CLI_ARGS[@]}"
+
+# If --update-supabase-master flag was passed, sync upstream repo cleanly
+if [[ "$UPDATE_SUPABASE_MASTER_FLAG" -eq 1 ]]; then
+    load_config "$CUSTOM_CONFIG"
+    update_supabase_master "$@"
+    exit 0
+fi
 
 # If studio credentials flag was passed without a command, execute it directly
 if [[ "$SHOW_STUDIO_CREDS_FLAG" -eq 1 && $# -eq 0 ]]; then
@@ -136,6 +144,9 @@ case "$COMMAND" in
         ;;
     upstream-setup)
         upstream_setup "$@"
+        ;;
+    update-supabase-master)
+        update_supabase_master "$@"
         ;;
     studio-credentials | studio-creds)
         show_studio_credentials

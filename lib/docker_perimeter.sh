@@ -69,9 +69,6 @@ if ! command -v iptables >/dev/null 2>&1 || { [ ! -f /usr/share/netfilter-persis
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq >/dev/null 2>&1 || true
         apt-get install -y -qq iptables iptables-persistent netfilter-persistent >/dev/null 2>&1 || true
-    elif command -v dnf >/dev/null 2>&1; then
-        dnf install -y -q iptables iptables-services >/dev/null 2>&1 || true
-        systemctl enable iptables >/dev/null 2>&1 || true
     fi
 fi
 

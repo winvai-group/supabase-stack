@@ -62,7 +62,7 @@ ssh_keyscan_host() {
     chmod "${FILE_MODE_SECURE:-0600}" "$kh_file"
 
     local scanned_keys
-    scanned_keys=$(timeout "${timeout_secs}s" ssh-keyscan -p "$port" -T "$timeout_secs" -H "$host" 2>/dev/null || true)
+    scanned_keys=$(timeout "${timeout_secs}s" ssh-keyscan -t ed25519 -p "$port" -T "$timeout_secs" -H "$host" 2>/dev/null || true)
     if [[ -n "$scanned_keys" ]]; then
         echo "$scanned_keys" >>"$kh_file"
         log_info "Synchronized fresh SSH host key for ${host}:${port} into ${kh_file}"

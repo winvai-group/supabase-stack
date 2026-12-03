@@ -44,6 +44,14 @@ STACK_ENABLE_CUSTOM_EMAIL="true"
 MCP_MODE="disabled"
 MCP_LOCAL_PORT=8000
 
+# Upstream Vendor Repository Synchronization (--update-supabase-master)
+# SUPABASE_UPSTREAM_REPO: Official Supabase Git URL (SSH default)
+# SUPABASE_UPSTREAM_REF: Optional branch, tag, or commit (empty = track upstream HEAD)
+# SUPABASE_UPSTREAM_DEPTH: Shallow clone/fetch depth (1 = shallow, 0 = full history)
+SUPABASE_UPSTREAM_REPO="git@github.com:supabase/supabase.git"
+SUPABASE_UPSTREAM_REF=""
+SUPABASE_UPSTREAM_DEPTH=1
+
 # Docker Hub registry mirror for fast, throttle-free image downloads
 # Recommended for environments with ISP/DPI throttling or bandwidth restrictions
 # Default: "https://dockerhub.timeweb.cloud" (leave empty to use official docker.io)

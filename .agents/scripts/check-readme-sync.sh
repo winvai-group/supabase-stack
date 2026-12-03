@@ -130,7 +130,7 @@ if [[ $missing_cmds_en -eq 0 && $missing_cmds_ru -eq 0 ]]; then
 fi
 
 # Global flags
-GLOBAL_FLAGS=("-e" "--env" "-c" "--config" "-j" "--jump" "--no-jump" "--clean-known-hosts" "-s" "--studio-credentials" "-h" "--help" "-v" "--version")
+GLOBAL_FLAGS=("-e" "--env" "-c" "--config" "-j" "--jump" "--no-jump" "--clean-known-hosts" "--update-supabase-master" "-s" "--studio-credentials" "-h" "--help" "-v" "--version")
 for flag in "${GLOBAL_FLAGS[@]}"; do
     if ! grep -q -- "$flag" "$README_EN"; then
         log_fail "Global flag '$flag' not found in README.md"

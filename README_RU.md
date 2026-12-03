@@ -27,8 +27,7 @@
 14. [Кастомные шаблоны email](#14-кастомные-шаблоны-email)
 15. [Протокол S3 (S3 Gateway, SigV4)](#15-протокол-s3-s3-gateway-sigv4)
 16. [Локальное кэширование и оптимизация производительности](#16-локальное-кэширование-и-оптимизация-производительности)
-17. [Автоматизированное тестирование, CI/CD и приватный GitHub](#17-автоматизированное-тестирование-cicd-и-приватный-github)
-18. [Английская версия](#18-английская-версия)
+17. [Английская версия](#17-английская-версия)
 
 ---
 
@@ -191,6 +190,7 @@ supabase-stack/
 │   ├── test_docker_perimeter.sh  # Тесты автономной изоляции периметра DOCKER-USER
 │   ├── test_port_guard.sh        # Тесты проверки конфликтов портов и политики прокси
 │   ├── test_modules.sh           # Тесты модулей ядра стека
+│   ├── test_upstream_sync.sh     # Тесты синхронизации supabase-master с upstream Git
 │   ├── test_agents.sh            # Тесты каталога кастомизаций Antigravity
 │   ├── test_preflight.sh         # Тесты констант и проверки зеркал
 │   ├── test_mcp.sh               # Модульные тесты Model Context Protocol (MCP)
@@ -222,10 +222,10 @@ supabase-stack/
 ## 4. Поддерживаемые операционные системы и требования
 
 ### Поддерживаемые серверные ОС
-Любой современный дистрибутив Linux с поддержкой systemd и Docker Engine:
-- **Семейство Debian / Ubuntu**: Debian 11+, актуальные релизы Ubuntu LTS и др.
-- **Семейство RHEL / Fedora**: RHEL 8+, CentOS Stream, Rocky Linux, AlmaLinux, Fedora и др.
-- **Другие дистрибутивы**: Любой POSIX-совместимый Linux с systemd и Docker Engine.
+Целевые серверы строго ограничены **Ubuntu Server 24.04 LTS** и **Ubuntu Server 26.04 LTS** (`ID="ubuntu"`, `VERSION_ID` — `24.04` или `26.04`):
+- **Ubuntu Server 24.04 LTS** (`noble`) с systemd, APT и Docker Engine
+- **Ubuntu Server 26.04 LTS** (`resolute`) с systemd, APT и Docker Engine
+- Любые другие дистрибутивы Linux и неподдерживаемые версии Ubuntu отклоняются на этапе предварительной проверки ОС.
 
 ### Зависимости на рабочей машине
 - `bash` (v4.4+)
@@ -382,6 +382,7 @@ PROD_SUDO_PASS=""
 | `--jump`, `--use-jump` | `-j` | Нет | Принудительно маршрутизировать операцию через централизованный Jump-хост |
 | `--no-jump`, `--direct` | | Нет | Принудительно подключиться напрямую к IP хоста (в обход Jump-хоста) |
 | `--clean-known-hosts` | | Нет | Безопасно удалить старые ключи хоста из `known_hosts` перед запуском |
+| `--update-supabase-master` | | Нет | Клонировать или обновить (fast-forward) локальный `supabase-master/` из `git@github.com:supabase/supabase.git` |
 | `--studio-credentials` | `-s` | Нет | Отобразить URL, логин и пароль Supabase Studio (может запускаться без команды) |
 | `--help` | `-h` | Нет | Показать справку по командам и флагам |
 | `--version` | `-v` | Нет | Вывести версию оркестратора (`v1.0.0`) |
@@ -494,6 +495,18 @@ PROD_SUDO_PASS=""
 `-p <dir>`, `--skip-deps`, `--with-aws`, `--ref <ref>`, `--head`, `-y`.
 ```bash
 ./bin/supabase-stack -e dev upstream-setup --skip-deps -y
+```
+
+#### `--update-supabase-master` (или `update-supabase-master`)
+Безопасно клонирует или обновляет (fast-forward) локальный каталог `supabase-master/` (путь вычисляется динамически относительно корня репозитория) из официального upstream Git (`DEFAULT_SUPABASE_UPSTREAM_REPO="git@github.com:supabase/supabase.git"`). Гарантирует неизменность файлов Supabase, проверяет чистоту рабочего дерева, задаёт явные таймауты SSH/Git и сверяет URL `origin`.
+- **Поддерживаемые параметры**:
+  - `--ref <branch|tag>`: Указать целевую ветку или тег upstream (по умолчанию отслеживает `HEAD` / `SUPABASE_UPSTREAM_REF`).
+  - `--repo <url>`: Переопределить URL upstream-репозитория Git (по умолчанию `SUPABASE_UPSTREAM_REPO`).
+  - `--dir <path>`: Переопределить локальный целевой каталог (по умолчанию `<repo_root>/supabase-master`).
+  - `--depth <N>`: Глубина клонирования/получения (`1` по умолчанию; `0` для полной истории).
+```bash
+./bin/supabase-stack --update-supabase-master
+./bin/supabase-stack --update-supabase-master --ref master
 ```
 
 ---
@@ -921,14 +934,14 @@ Password:       <GENERATED_STUDIO_PASSWORD>
            ┌─────────────────────┼─────────────────────┐
            │ (Прямой SSH)        │ (SSH через Бастион) │ (SSH через Бастион)
            ▼                     ▼                     ▼
-┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐
-│       DEV HOST       │ │      STAGE HOST      │ │      PROD HOST       │
-│  (VMware / Linux)    │ │   (Облачный VPS #1)  │ │   (Облачный VPS #2)  │
-├──────────────────────┤ ├──────────────────────┤ ├──────────────────────┤
-│ • Supabase Stack     │ │ • Supabase Stack     │ │ • Supabase Stack     │
-│ • Port Guard         │ │ • Port Guard         │ │ • Port Guard         │
-│ • Периметр DOCKER-USER│ │ • Периметр DOCKER-USER│ │ • Периметр DOCKER-USER│
-└──────────────────────┘ └──────────────────────┘ └──────────────────────┘
+┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐
+│       DEV HOST         │ │      STAGE HOST        │ │      PROD HOST         │
+│  (VMware / Linux)      │ │   (Облачный VPS #1)    │ │   (Облачный VPS #2)    │
+├────────────────────────┤ ├────────────────────────┤ ├────────────────────────┤
+│ • Supabase Stack       │ │ • Supabase Stack       │ │ • Supabase Stack       │
+│ • Port Guard           │ │ • Port Guard           │ │ • Port Guard           │
+│ • Периметр DOCKER-USER │ │ • Периметр DOCKER-USER │ │ • Периметр DOCKER-USER │
+└────────────────────────┘ └────────────────────────┘ └────────────────────────┘
 ```
 
 ---
@@ -1136,67 +1149,6 @@ Let's Encrypt ограничивает выпуск одинаковых сер�
 
 ---
 
-## 17. Автоматизированное тестирование, CI/CD и приватный GitHub
-
-Запуск полной проверки качества (синтаксис Bash, ShellCheck, `shfmt`, YAML-валидация, аудит магических чисел/GitHub/секретов, двуязычный паритет документации и все модульные тесты + 100% покрытие функций):
-```bash
-make check
-# Или прямой запуск тестовой сюиты:
-./tests/run_all.sh
-```
-
-### Автоматизация цикла разработки и Git-хуки (`Makefile` + `.agents/scripts/dev-workflow.sh`)
-```bash
-# Установка локальных pre-commit и pre-push хуков (.agents/hooks/git-hooks)
-make hooks
-
-# Создание изолированного worktree от ветки develop
-make worktree-new BRANCH=feat/my-feature
-
-# Полная проверка линтеров, аудитов и тестов
-make check
-
-# Rebase на develop, проверка, push и создание PR -> develop
-make pr-develop
-
-# Продвижение проверенной ветки develop -> stage
-make promote-stage
-
-# Обновление VERSION и CHANGELOG.md на stage и создание Release PR -> main
-make release-pr BUMP=minor
-```
-
-Для строго внутренних изменений без влияния на документацию коммит подтверждается через `DOCS_INTERNAL=1 git commit`.
-
-### Трёхветковая модель Git (`develop` -> `stage` -> `main`)
-Названия веток напрямую соответствуют трём профилям развёртывания проекта (`dev`, `stage`, `prod`):
-- **`develop`**: Ветка активной разработки и интеграции (профиль `dev`). Все ветки функциональности (`feat/*`), исправлений (`fix/*`) и рефакторинга вливаются в `develop` после прохождения `make check`.
-- **`stage`**: Ветка предпродакшн-проверки (профиль `stage`). Прямые коммиты и push блокируются локальными хуками и CI `Tri-Branch Promotion Gatekeeper`; обновление выполняется продвижением проверенного состояния из `develop` через PR.
-- **`main`**: Каноническая релизная ветка продакшена (профиль `prod`). Обновляется через Release PR из `stage` (`VERSION` + `CHANGELOG.md`), что запускает `.github/workflows/release.yml` для создания тега `v<VERSION>` и публикации GitHub Release.
-
-### Настройка приватного репозитория GitHub (тариф GitHub Free)
-
-1. **Проверка чистоты Git-истории перед отправкой** (вывод должен быть пустым — без `.conf`, `.env`, `.key`, `.pem`, `.crt`, `.bak`):
-   ```bash
-   git log --all --name-only --pretty=format: | grep -E '\.(conf|env|key|pem|crt|bak)$' || echo "History clean"
-   ```
-2. **Создание приватного репозитория и отправка трёх официальных веток**:
-   ```bash
-   gh auth status
-   gh repo create <owner>/supabase-stack --private --source=. --remote=origin
-   ALLOW_PROTECTED_BRANCH_PUSH=1 git push -u origin main stage develop
-   gh repo edit <owner>/supabase-stack --default-branch main
-   ```
-3. **Инициализация настроек репозитория (`--allow-free-plan`)**:
-   ```bash
-   make hooks
-   .agents/scripts/bootstrap-github.sh --allow-free-plan --skip-secrets
-   ```
-   - **Ограничение приватных репозиториев на GitHub Free**: API защиты веток GitHub возвращает `HTTP 403 (Upgrade to GitHub Pro)` для приватных репозиториев на бесплатном тарифе. Флаг `--allow-free-plan` корректно перехватывает `HTTP 403`, выводит предупреждение и завершается с кодом `0` — защита веток обеспечивается **локальными Git-хуками (`pre-commit`, `pre-push`)** и **CI `Tri-Branch Promotion Gatekeeper`**.
-   - **Секреты и переменные**: Защищённые GitHub Environments на приватных репозиториях также требуют Pro. Используйте развёртывание с рабочей станции (`--skip-secrets`) или храните опциональные секреты на уровне репозитория (`gh secret set STAGE_HOST` и т. д.).
-
----
-
-## 18. Английская версия
+## 17. Английская версия
 
 - Документация на английском языке: [README.md](README.md)

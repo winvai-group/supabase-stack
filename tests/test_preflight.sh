@@ -45,16 +45,17 @@ else
     exit 1
 fi
 
-# 3. Test URL catalog constants
-echo -n "Test 3: External URL catalog definitions... "
+# 3. Test URL catalog & OS support constants
+echo -n "Test 3: External URL catalog & Ubuntu OS policy constants... "
 if [[ -n "${URL_DOCKER_GPG_UBUNTU}" &&
-    -n "${URL_DOCKER_GPG_DEBIAN}" &&
-    -n "${URL_DOCKER_RPM_REPO}" &&
+    "${SUPPORTED_OS_ID}" == "ubuntu" &&
+    "${SUPPORTED_OS_VERSIONS}" == "24.04 26.04" &&
     -n "${URL_AWS_CLI_V2}" &&
+    -n "${URL_SUPABASE_UPSTREAM}" &&
     -n "${URL_SUPABASE_WEB}" ]]; then
     echo "PASS"
 else
-    echo "FAIL: External URL definitions incomplete"
+    echo "FAIL: External URL or supported OS definitions incomplete"
     exit 1
 fi
 

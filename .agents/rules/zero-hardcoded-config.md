@@ -11,7 +11,7 @@ description: "Strict prohibition of hardcoded operational parameters (IPs, domai
    - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic or configuration defaults. In documentation (`README.md`, `README_RU.md`, `docs/`), domains must strictly be represented as `<DEV_DOMAIN>`, `<STAGE_DOMAIN>`, `<PROD_DOMAIN>`.
    - **No Hardcoded Usernames & Machine Names**: Never hardcode administrative or user accounts or hostnames.
    - **No Hardcoded Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, custom SSH `22222`, HTTP `80`, HTTPS `443`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](../../lib/constants.sh).
-   - **No Pinned OS Distribution Versions**: Do not pin specific Linux distribution versions (e.g. "Ubuntu 24.04", "Ubuntu 26.04") in documentation, test titles, or script headers. Describe generic requirements (modern Linux with systemd & Docker Engine).
+   - **Ubuntu Server 24.04 & 26.04 Policy**: Target hosts are restricted strictly to Ubuntu Server 24.04 and 26.04 (`SUPPORTED_OS_ID="ubuntu"`, `SUPPORTED_OS_VERSIONS="24.04 26.04"` in [`lib/constants.sh`](../../lib/constants.sh)). Never hardcode unsupported distro fallbacks.
    - **No Hardcoded Secrets or Tokens**: Passwords, API tokens, JWT secrets, and bot credentials must never be inlined in scripts or committed to version control.
 
 2. **Mandatory Configuration-Driven Architecture & 4-Tier Precedence**:

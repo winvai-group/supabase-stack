@@ -19,14 +19,14 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
   - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic or configuration defaults. In documentation (`README.md`, `README_RU.md`, `docs/`), domains must strictly be represented as `<DEV_DOMAIN>`, `<STAGE_DOMAIN>`, `<PROD_DOMAIN>`.
   - **No Hardcoded Usernames or Hostnames**: Never hardcode administrative or user accounts.
   - **No Hardcoded Network Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, HTTP `80`, HTTPS `443`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](lib/constants.sh).
-  - **No Pinned OS Distribution Versions**: Do not pin specific Linux distribution versions (e.g. "Ubuntu 24.04", "Ubuntu 26.04") in documentation, test titles, or script headers. Describe generic requirements (modern Linux with systemd & Docker Engine).
+  - **Supported Target OS Policy**: Target servers MUST strictly be **Ubuntu Server 24.04** or **Ubuntu Server 26.04** (`ID="ubuntu"`, `VERSION_ID` in `24.04` / `26.04` resolved from [`lib/constants.sh`](lib/constants.sh)). Other OSes and older/unsupported Ubuntu releases must fail fast.
   - **No Hardcoded Secrets or Credentials**: Passwords, API keys, JWT tokens, and bot credentials must never be inlined in scripts or committed to version control.
 - All variable parameters MUST be queried dynamically following the cascading precedence:
   $$\text{CLI Flags} \succ \text{config/supabase-stack.conf} \succ \text{Environment Variables} \succ \text{Named Constants in lib/constants.sh}$$
 - Pre-flight mirror check (`./bin/supabase-stack check-urls`) must be executed to verify upstream download links before commencing deployments.
 
 ### 1.3 Anti-Hang Policy & Mandatory Explicit Timeouts
-- Every command involving network operations (SSH, SCP, curl, wget, ping, socket checks, apt, dnf) MUST have an explicit, aggressive timeout:
+- Every command involving network operations (SSH, SCP, curl, wget, ping, socket checks, apt) MUST have an explicit, aggressive timeout:
   - CLI level: `timeout 15s <command>`
   - SSH level: `ssh -o ConnectTimeout=5 -o ServerAliveInterval=3 -o ServerAliveCountMax=2`
   - HTTP level: `curl --max-time 10 --connect-timeout 5`

@@ -39,6 +39,7 @@ Global Options:
   -j, --jump, --use-jump       Route operations via centralized Jump Host (bastion)
   --no-jump, --direct          Force direct SSH connection (bypass Jump Host)
   --clean-known-hosts          Safely prune stale known_hosts keys before execution
+  --update-supabase-master     Clone or update local supabase-master from official upstream Git
   -s, --studio-credentials    Show Supabase Studio URL, login and password
   -h, --help                   Show this help message and exit
   -v, --version                Show version information and exit
@@ -129,6 +130,10 @@ parse_global_cli_args() {
                 ;;
             --clean-known-hosts)
                 CLEAN_KNOWN_HOSTS_FLAG=1
+                shift
+                ;;
+            --update-supabase-master)
+                UPDATE_SUPABASE_MASTER_FLAG=1
                 shift
                 ;;
             -s | --studio-credentials | --studio-creds)

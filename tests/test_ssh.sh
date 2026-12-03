@@ -80,7 +80,9 @@ if [[ -n "$kh_file" ]]; then
     opts=$(_build_ssh_opts)
     scp_opts=$(_build_scp_opts)
     pub_opts=$(build_ssh_options)
-    if [[ -z "$pub_opts" ]]; then
+    ctrl_sock=$(_get_ssh_control_path)
+    ssh_reset_control_master
+    if [[ -z "$pub_opts" || -z "$ctrl_sock" ]]; then
         echo "FAIL: build_ssh_options returned empty"
         exit 1
     fi
@@ -136,6 +138,7 @@ EOF
     TARGET_USER="root"
     TARGET_AUTH_METHOD="key"
     TARGET_SSH_KEY=""
+    _ensure_ssh_control_master ""
     remote_exec "echo REMOTE_TEST_OK" 2 >/dev/null 2>&1
     remote_sudo "echo REMOTE_TEST_OK" 2 >/dev/null 2>&1
     execute_target_reboot 0 1 >/dev/null 2>&1 || true

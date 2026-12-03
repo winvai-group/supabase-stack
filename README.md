@@ -27,8 +27,7 @@ A production-grade, modular orchestration and management service for self-hostin
 14. [Custom Email Templates](#14-custom-email-templates)
 15. [S3 Protocol Endpoint (SigV4)](#15-s3-protocol-endpoint-sigv4)
 16. [Local Caching & Performance Optimization](#16-local-caching--performance-optimization)
-17. [Verification, CI/CD & Private GitHub Setup](#17-verification-cicd--private-github-setup)
-18. [Translations](#18-translations)
+17. [Translations](#17-translations)
 
 ---
 
@@ -192,6 +191,7 @@ supabase-stack/
 │   ├── test_docker_perimeter.sh  # Autonomous DOCKER-USER perimeter isolation tests
 │   ├── test_port_guard.sh        # Edge proxy port conflict preflight & policy tests
 │   ├── test_modules.sh           # Core modules unit & mock tests
+│   ├── test_upstream_sync.sh     # Upstream supabase-master Git sync tests
 │   ├── test_agents.sh            # Antigravity catalog & agents tests
 │   ├── test_preflight.sh         # Constants & pre-flight mirror sweep tests
 │   ├── test_mcp.sh               # Model Context Protocol (MCP) unit tests
@@ -223,10 +223,10 @@ supabase-stack/
 ## 4. Prerequisites & Supported Systems
 
 ### Operating System Support
-Any modern Linux distribution with systemd and Docker Engine support:
-- **Debian / Ubuntu and derivatives**: Debian 11+, modern Ubuntu LTS releases, etc.
-- **RHEL / Fedora and derivatives**: RHEL 8+, CentOS Stream, Rocky Linux, AlmaLinux, Fedora, etc.
-- **Other distributions**: Any POSIX-compatible distribution with Docker Engine and systemd.
+Target hosts strictly require **Ubuntu Server 24.04 LTS** or **Ubuntu Server 26.04 LTS** (`ID="ubuntu"`, `VERSION_ID` in `24.04` / `26.04`):
+- **Ubuntu Server 24.04 LTS** (`noble`) with systemd, APT, and Docker Engine
+- **Ubuntu Server 26.04 LTS** (`resolute`) with systemd, APT, and Docker Engine
+- Other Linux distributions and non-LTS Ubuntu releases are rejected during preflight OS validation.
 
 ### Local Machine Dependencies
 - `bash` (v4.4+)
@@ -382,6 +382,7 @@ Every command accepts the following global options:
 | `--jump`, `--use-jump` | `-j` | None | Force connection routing through centralized Jump Host bastion |
 | `--no-jump`, `--direct` | | None | Bypass Jump Host and connect directly to target IP |
 | `--clean-known-hosts` | | None | Safely prune stale `known_hosts` entry before executing command |
+| `--update-supabase-master` | | None | Clone or fast-forward local `supabase-master/` from `git@github.com:supabase/supabase.git` |
 | `--studio-credentials` | `-s` | None | Display Studio URL, login, and password (can run standalone) |
 | `--help` | `-h` | None | Show usage instructions and available subcommands |
 | `--version` | `-v` | None | Show version information (`v1.0.0`) |
@@ -494,6 +495,18 @@ Invokes upstream `setup.sh` directly, forwarding arguments:
 `-p <dir>`, `--skip-deps`, `--with-aws`, `--ref <ref>`, `--head`, `-y`.
 ```bash
 ./bin/supabase-stack -e dev upstream-setup --skip-deps -y
+```
+
+#### `--update-supabase-master` (or `update-supabase-master`)
+Safely clones or fast-forwards the read-only local `supabase-master/` directory (resolved dynamically relative to the repository root) from official upstream Git (`DEFAULT_SUPABASE_UPSTREAM_REPO="git@github.com:supabase/supabase.git"`). Enforces clean-tree validation, explicit SSH/Git timeouts, and automatic remote verification without modifying upstream vendor patches.
+- **Supported Options**:
+  - `--ref <branch|tag>`: Track or checkout a specific upstream branch or tag (defaults to remote `HEAD` / `SUPABASE_UPSTREAM_REF`).
+  - `--repo <url>`: Override upstream Git repository URL (defaults to `SUPABASE_UPSTREAM_REPO`).
+  - `--dir <path>`: Override local target directory (defaults to `<repo_root>/supabase-master`).
+  - `--depth <N>`: Shallow clone/fetch depth (`1` by default; `0` for full history).
+```bash
+./bin/supabase-stack --update-supabase-master
+./bin/supabase-stack --update-supabase-master --ref master
 ```
 
 ---
@@ -1136,67 +1149,6 @@ Downloading the full container stack (~3.5 GB) from public registries on every c
 
 ---
 
-## 17. Verification, CI/CD & Private GitHub Setup
-
-Execute the full quality gate (bash syntax, ShellCheck, `shfmt`, YAML validation, magic-number/GitHub/secret audits, bilingual doc parity, and all unit tests + 100% function coverage):
-```bash
-make check
-# Or run the test suite directly:
-./tests/run_all.sh
-```
-
-### Automated Lifecycle & Git Hooks (`Makefile` + `.agents/scripts/dev-workflow.sh`)
-```bash
-# Install local pre-commit & pre-push hooks (.agents/hooks/git-hooks)
-make hooks
-
-# Create isolated feature worktree from develop
-make worktree-new BRANCH=feat/my-feature
-
-# Run lint, audits, and tests
-make check
-
-# Rebase onto develop, run checks, push, and open PR -> develop
-make pr-develop
-
-# Promote verified develop -> stage
-make promote-stage
-
-# Bump VERSION & CHANGELOG.md on stage and open Release PR -> main
-make release-pr BUMP=minor
-```
-
-For strictly internal changes without operational documentation impact, commits can be confirmed with `DOCS_INTERNAL=1 git commit`.
-
-### Tri-Branch Git Workflow (`develop` -> `stage` -> `main`)
-Branch names map directly to the project's three environment profiles (`dev`, `stage`, `prod`):
-- **`develop`**: Active integration and development branch (`dev` profile). All feature (`feat/*`), bugfix (`fix/*`), and refactor branches target `develop` after passing `make check`.
-- **`stage`**: Pre-production staging promotion branch (`stage` profile). Direct development commits/pushes are blocked by local hooks and CI `Tri-Branch Promotion Gatekeeper`; promoted from verified `develop` states via PR.
-- **`main`**: Canonical production release branch (`prod` profile). Promoted from verified `stage` states via Release PR (`VERSION` + `CHANGELOG.md`), triggering `.github/workflows/release.yml` to tag `v<VERSION>` and publish a GitHub Release.
-
-### Private GitHub Repository Setup (GitHub Free Plan)
-
-1. **Verify clean Git history before pushing** (must return empty — no `.conf`, `.env`, `.key`, `.pem`, `.crt`, or `.bak` files):
-   ```bash
-   git log --all --name-only --pretty=format: | grep -E '\.(conf|env|key|pem|crt|bak)$' || echo "History clean"
-   ```
-2. **Create private repository & push the 3 official branches**:
-   ```bash
-   gh auth status
-   gh repo create <owner>/supabase-stack --private --source=. --remote=origin
-   ALLOW_PROTECTED_BRANCH_PUSH=1 git push -u origin main stage develop
-   gh repo edit <owner>/supabase-stack --default-branch main
-   ```
-3. **Bootstrap repository settings (`--allow-free-plan`)**:
-   ```bash
-   make hooks
-   .agents/scripts/bootstrap-github.sh --allow-free-plan --skip-secrets
-   ```
-   - **GitHub Free Private Repo Note**: GitHub's Branch Protection API returns `HTTP 403 (Upgrade to GitHub Pro)` on private repositories under the Free plan. Passing `--allow-free-plan` catches `HTTP 403`, prints a warning, and exits `0` cleanly — relying on **local Git hooks (`pre-commit`, `pre-push`)** and the **CI `Tri-Branch Promotion Gatekeeper`** for governance.
-   - **Secrets & Variables**: Protected GitHub Environments also require Pro on private repos. Keep deployments workstation-driven (`--skip-secrets`) or store optional CI/CD credentials as repository-level secrets (`gh secret set STAGE_HOST`, etc.).
-
----
-
-## 18. Translations
+## 17. Translations
 
 - Russian documentation: [README_RU.md](README_RU.md)
