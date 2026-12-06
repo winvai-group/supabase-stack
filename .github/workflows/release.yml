@@ -12,9 +12,6 @@ on:
 permissions:
   contents: write
 
-env:
-  GIT_DEFAULT_HASH: sha256
-
 jobs:
   release:
     name: Tag & Publish GitHub Release
@@ -22,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           fetch-depth: 0
 
