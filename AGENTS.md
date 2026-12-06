@@ -18,15 +18,15 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
   - **No Hardcoded IPs**: Never hardcode public or private IP addresses of hosts, gateways, or interfaces.
   - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic or configuration defaults. In documentation (`README.md`, `README_RU.md`, `docs/`), domains must strictly be represented as `<DEV_DOMAIN>`, `<STAGE_DOMAIN>`, `<PROD_DOMAIN>`.
   - **No Hardcoded Usernames or Hostnames**: Never hardcode administrative or user accounts.
-  - **No Hardcoded Network Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, HTTP `80`, HTTPS `443`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/constants.sh).
-  - **No Pinned OS Distribution Versions**: Do not pin specific Linux distribution versions (e.g. "Ubuntu 24.04", "Ubuntu 26.04") in documentation, test titles, or script headers. Describe generic requirements (modern Linux with systemd & Docker Engine).
+  - **No Hardcoded Network Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, HTTP `80`, HTTPS `443`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](lib/constants.sh).
+  - **Supported Target OS Policy**: Target servers MUST strictly be **Ubuntu Server 24.04** or **Ubuntu Server 26.04** (`ID="ubuntu"`, `VERSION_ID` in `24.04` / `26.04` resolved from [`lib/constants.sh`](lib/constants.sh)). Other OSes and older/unsupported Ubuntu releases must fail fast.
   - **No Hardcoded Secrets or Credentials**: Passwords, API keys, JWT tokens, and bot credentials must never be inlined in scripts or committed to version control.
 - All variable parameters MUST be queried dynamically following the cascading precedence:
   $$\text{CLI Flags} \succ \text{config/supabase-stack.conf} \succ \text{Environment Variables} \succ \text{Named Constants in lib/constants.sh}$$
 - Pre-flight mirror check (`./bin/supabase-stack check-urls`) must be executed to verify upstream download links before commencing deployments.
 
 ### 1.3 Anti-Hang Policy & Mandatory Explicit Timeouts
-- Every command involving network operations (SSH, SCP, curl, wget, ping, socket checks, apt, dnf) MUST have an explicit, aggressive timeout:
+- Every command involving network operations (SSH, SCP, curl, wget, ping, socket checks, apt) MUST have an explicit, aggressive timeout:
   - CLI level: `timeout 15s <command>`
   - SSH level: `ssh -o ConnectTimeout=5 -o ServerAliveInterval=3 -o ServerAliveCountMax=2`
   - HTTP level: `curl --max-time 10 --connect-timeout 5`
@@ -84,10 +84,11 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
    - S3-compatible protocol gateway enabled (`/storage/v1/s3`) with SigV4 authentication.
 6. **Windows 11 Studio Integration**:
    - Full support for Windows 11 developers: `hosts --windows` helper, PowerShell `Manage-HostsFile.ps1`, Dev CA certificate export, and `--studio-credentials` flag.
-7. **Autonomous Docker Perimeter Isolation (`DOCKER-USER`)**:
-   - `lib/docker_perimeter.sh` isolates published container ports (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`) from WAN access via `DOCKER-USER` (enabling `net.ipv4.ip_forward=1` and persisting rules via `netfilter-persistent`) while remaining strictly neutral to host firewalls (`INPUT`, UFW, firewalld, SSH, fail2ban).
-8. **Three-Module Ecosystem Interoperability**:
-   - Designed to operate standalone on clean Linux hosts or seamlessly alongside `my-server-2` (OS CIS hardening, SSH, host firewall) and `server-monitoring` (VictoriaMetrics TSDB, Node Exporter, Telegram watchdog/bot) in any combination.
+7. **Autonomous Docker Perimeter Isolation (`DOCKER-USER`) & Port Conflict Guard**:
+   - [`lib/docker_perimeter.sh`](lib/docker_perimeter.sh) isolates published container ports (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`) from WAN access via `DOCKER-USER` (enabling `net.ipv4.ip_forward=1` and persisting rules via `netfilter-persistent`) while remaining strictly neutral to host firewalls (`INPUT`, UFW, firewalld, SSH, fail2ban).
+   - [`lib/port_guard.sh`](lib/port_guard.sh) checks target `HTTP_PORT` / `HTTPS_PORT` availability before `docker compose up`, honoring `PORT_CONFLICT_POLICY` (`"fail"` host-neutral default or opt-in `"stop-host-nginx"`).
+8. **100% Standalone Autonomy**:
+   - Designed as a self-contained, autonomous Supabase deployment engine that runs cleanly on any standard Linux host (bare or pre-hardened) with zero dependencies on external orchestration or monitoring projects.
 
 ---
 
@@ -95,8 +96,8 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 
 - **English Mandatory**: All code, shell scripts, Python services, PowerShell modules, commit messages, and primary documentation (`README.md`, `docs/*`, `.agents/*`) MUST be written in professional English.
 - **Russian Exclusively Permitted**: Russian is permitted ONLY in `README_RU.md` and chat explanations to the user.
-- **Clickable File Links**: Always use clickable GitHub-style markdown file links with the `file://` scheme when referencing files and code symbols (e.g. [`bin/supabase-stack`](file:///home/antigravity/antigtavity-projects/supabase-stack/bin/supabase-stack)).
-- **Mandatory Documentation Synchronization**: Every modification to the codebase (CLI commands, flags, configuration options, scripts, or operational workflows) MUST immediately be documented in both [`README.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README.md) and [`README_RU.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README_RU.md). Documentation must always accurately reflect the codebase.
+- **Portable Relative Links**: Always use portable relative repository Markdown links when referencing files and code symbols (e.g. [`bin/supabase-stack`](bin/supabase-stack)), never machine-specific absolute `file://` URIs.
+- **Mandatory Documentation Synchronization**: Every modification to the codebase (CLI commands, flags, configuration options, scripts, or operational workflows) MUST immediately be documented in both [`README.md`](README.md) and [`README_RU.md`](README_RU.md). Documentation must always accurately reflect the codebase.
 - **Pre-Commit Documentation Verification**: Prior to creating any git commit—especially into `develop`—documentation synchronization and secret hygiene MUST be verified using:
   ```bash
   bash .agents/scripts/check-readme-sync.sh --pre-commit
@@ -106,7 +107,7 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 
 ## 5. Agent Customization Directory Layout
 
-This project implements the official Antigravity customization structure under [`.agents/`](file:///home/antigravity/antigtavity-projects/supabase-stack/.agents):
+This project implements the official Antigravity customization structure under [`.agents/`](.agents):
 
 ```text
 .agents/

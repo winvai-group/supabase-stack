@@ -33,6 +33,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/cache_certs.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/cache_images.sh"
 # shellcheck source=lib/docker_perimeter.sh
 source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
+# shellcheck source=lib/port_guard.sh
+source "$(dirname "${BASH_SOURCE[0]}")/port_guard.sh"
 
 # Resolve local vendor docker directory
 resolve_local_vendor_dir() {
@@ -41,7 +43,8 @@ resolve_local_vendor_dir() {
         return 0
     fi
 
-    local candidate="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
+    local candidate
+    candidate="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
     if [[ -d "$candidate" ]]; then
         echo "$candidate"
         return 0
@@ -49,7 +52,7 @@ resolve_local_vendor_dir() {
 
     if command -v git >/dev/null 2>&1; then
         local common_git
-        common_git=$(git rev-parse --git-common-dir 2>/dev/null || true)
+        common_git=$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
         if [[ -n "$common_git" && -d "$(dirname "$common_git")/supabase-master/docker" ]]; then
             echo "$(dirname "$common_git")/supabase-master/docker"
             return 0
@@ -70,19 +73,21 @@ prepare_target_host() {
     log_step "Preparing target host ${TARGET_USER}@${TARGET_HOST} (skip_deps=${skip_deps}, with_aws=${with_aws})"
 
     local url_apt_repo="${URL_DOCKER_APT_REPO:-https://download.docker.com/linux}"
-    local url_rpm_repo="${URL_DOCKER_RPM_REPO:-https://download.docker.com/linux/centos/docker-ce.repo}"
     local url_aws_cli="${URL_AWS_CLI_V2:-https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip}"
     local dir_mode_std="${DIR_MODE_STD:-0755}"
     local docker_mirror="${TARGET_DOCKER_REGISTRY_MIRROR:-${DEFAULT_DOCKER_REGISTRY_MIRROR:-https://dockerhub.timeweb.cloud}}"
+    local supported_os_id="${SUPPORTED_OS_ID:-ubuntu}"
+    local supported_os_versions="${SUPPORTED_OS_VERSIONS:-24.04 26.04}"
 
     local prep_script="
 set -Eeuo pipefail
 
 URL_APT_REPO='${url_apt_repo}'
-URL_RPM_REPO='${url_rpm_repo}'
 URL_AWS_CLI='${url_aws_cli}'
 DIR_MODE='${dir_mode_std}'
 DOCKER_MIRROR='${docker_mirror}'
+REQ_OS_ID='${supported_os_id}'
+REQ_OS_VERSIONS='${supported_os_versions}'
 
 # Prioritize IPv4 to avoid broken IPv6 routes during image pulls
 if [ -f /etc/gai.conf ]; then
@@ -121,68 +126,66 @@ if command -v lvextend >/dev/null 2>&1; then
     esac
 fi
 
-# Detect OS family
+# Strict OS validation: Ubuntu Server 24.04 & 26.04 only
 if [ -f /etc/os-release ]; then
     . /etc/os-release
-    OS_ID=\"\${ID:-ubuntu}\"
+    OS_ID=\"\${ID:-}\"
+    OS_VERSION_ID=\"\${VERSION_ID:-}\"
     OS_CODENAME=\"\${VERSION_CODENAME:-}\"
 else
     echo 'ERROR: /etc/os-release missing' >&2
     exit 1
 fi
 
-if [ '${skip_deps}' != '1' ]; then
-    case \"\$OS_ID\" in
-        ubuntu|debian)
-            # Wait for background apt/dpkg lock to release (e.g. cloud-init / unattended-upgrades)
-            for _i in \$(seq 1 120); do
-                if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/apt/lists/lock >/dev/null 2>&1 || fuser /var/lib/dpkg/lock >/dev/null 2>&1; then
-                    echo \"Waiting for background apt/dpkg lock to release (attempt \${_i}/120)...\"
-                    sleep 5
-                else
-                    break
-                fi
-            done
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update -qq -y
-            apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release unzip
+if [ \"\$OS_ID\" != \"\$REQ_OS_ID\" ]; then
+    echo \"ERROR: Unsupported OS '\${OS_ID}'. Only Ubuntu Server (\${REQ_OS_VERSIONS}) is supported.\" >&2
+    exit 1
+fi
 
-            if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-                echo 'Installing Docker Engine and Compose plugin...'
-                install -m \"\$DIR_MODE\" -d /etc/apt/keyrings
-                curl -fsSL \"\${URL_APT_REPO}/\${OS_ID}/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
-                chmod a+r /etc/apt/keyrings/docker.gpg
-                codename=\"\${OS_CODENAME:-\$(lsb_release -cs 2>/dev/null || echo stable)}\"
-                echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/\${OS_ID} \${codename} stable\" > /etc/apt/sources.list.d/docker.list
-                apt-get update -y || true
-                if ! apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
-                    echo 'Retrying docker install with LTS repository fallback...'
-                    echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/\${OS_ID} noble stable\" > /etc/apt/sources.list.d/docker.list
-                    apt-get update -y || true
-                    apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || apt-get install -qq -y docker.io docker-compose-v2
-                fi
-            fi
-            ;;
-        centos|rhel|fedora|rocky|almalinux)
-            dnf install -q -y git openssl jq ca-certificates curl dnf-plugins-core
-            if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-                echo 'Installing Docker Engine and Compose plugin (RHEL/CentOS)...'
-                dnf config-manager --add-repo \"\${URL_RPM_REPO}\" 2>/dev/null || true
-                dnf install -q -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-            fi
-            ;;
-        *)
-            echo \"Unsupported distribution: \$OS_ID\" >&2
-            exit 1
-            ;;
-    esac
+case \" \${REQ_OS_VERSIONS} \" in
+    *\" \${OS_VERSION_ID} \"*) ;;
+    *)
+        echo \"ERROR: Unsupported Ubuntu version '\${OS_VERSION_ID}'. Only Ubuntu Server (\${REQ_OS_VERSIONS}) is supported.\" >&2
+        exit 1
+        ;;
+esac
+
+if [ '${skip_deps}' != '1' ]; then
+    # Wait for background apt/dpkg lock to release (e.g. cloud-init / unattended-upgrades)
+    for _i in \$(seq 1 120); do
+        if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/apt/lists/lock >/dev/null 2>&1 || fuser /var/lib/dpkg/lock >/dev/null 2>&1; then
+            echo \"Waiting for background apt/dpkg lock to release (attempt \${_i}/120)...\"
+            sleep 5
+        else
+            break
+        fi
+    done
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq -y
+    apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release unzip
+
+    if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+        echo 'Installing Docker Engine and Compose plugin...'
+        install -m \"\$DIR_MODE\" -d /etc/apt/keyrings
+        curl -fsSL \"\${URL_APT_REPO}/ubuntu/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+        chmod a+r /etc/apt/keyrings/docker.gpg
+        codename=\"\${OS_CODENAME:-\$(lsb_release -cs 2>/dev/null || echo noble)}\"
+        echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/ubuntu \${codename} stable\" > /etc/apt/sources.list.d/docker.list
+        apt-get update -y || true
+        if ! apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+            echo 'Retrying docker install with LTS repository fallback...'
+            echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/ubuntu noble stable\" > /etc/apt/sources.list.d/docker.list
+            apt-get update -y || true
+            apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || apt-get install -qq -y docker.io docker-compose-v2
+        fi
+    fi
 fi
 
 # Optional AWS CLI v2 installation
 if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
     echo 'Installing AWS CLI v2...'
     if ! command -v unzip >/dev/null 2>&1; then
-        apt-get install -qq -y unzip 2>/dev/null || dnf install -q -y unzip 2>/dev/null || true
+        apt-get install -qq -y unzip 2>/dev/null || true
     fi
     tmp_aws=\$(mktemp -d)
     curl -fsSL \"\${URL_AWS_CLI}\" -o \"\$tmp_aws/awscliv2.zip\"
@@ -192,48 +195,30 @@ if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
 fi
 
 # Configure Docker daemon defaults (registry mirror, concurrency throttling & log rotation)
-install -m "\$DIR_MODE" -d /etc/docker
+install -m \"\$DIR_MODE\" -d /etc/docker
 if [ ! -f /etc/docker/daemon.json ]; then
-    if [ -n "\$DOCKER_MIRROR" ]; then
-        cat << EOF_DOCKER > /etc/docker/daemon.json
-{
-  \"registry-mirrors\": [
-    \"\$DOCKER_MIRROR\"
-  ],
-  \"log-driver\": \"json-file\",
-  \"log-opts\": {
-    \"max-size\": \"50m\",
-    \"max-file\": \"3\"
-  },
-  \"max-concurrent-downloads\": 2
-}
-EOF_DOCKER
-    else
-        cat << 'EOF_DOCKER' > /etc/docker/daemon.json
-{
-  \"log-driver\": \"json-file\",
-  \"log-opts\": {
-    \"max-size\": \"50m\",
-    \"max-file\": \"3\"
-  },
-  \"max-concurrent-downloads\": 2
-}
-EOF_DOCKER
-    fi
-elif [ -n "\$DOCKER_MIRROR" ] && ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
+    mirror_line=''
+    [ -n \"\$DOCKER_MIRROR\" ] && mirror_line=\"  \\\"registry-mirrors\\\": [\\\"\$DOCKER_MIRROR\\\"],\"
+    {
+        echo '{'
+        [ -n \"\$mirror_line\" ] && printf '%s\n' \"\$mirror_line\"
+        printf '  \"log-driver\": \"json-file\",\n  \"log-opts\": {\"max-size\": \"50m\", \"max-file\": \"3\"},\n  \"max-concurrent-downloads\": 2\n}\n'
+    } > /etc/docker/daemon.json
+elif [ -n \"\$DOCKER_MIRROR\" ] && ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
     if command -v jq >/dev/null 2>&1; then
-        jq --arg m "\$DOCKER_MIRROR" '. + {"registry-mirrors": [\$m]}' /etc/docker/daemon.json > /etc/docker/daemon.json.tmp && mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
+        jq --arg m \"\$DOCKER_MIRROR\" '. + {\"registry-mirrors\": [\$m]}' /etc/docker/daemon.json > /etc/docker/daemon.json.tmp && mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
     fi
 fi
 
-# Start docker and configure group
+# Start docker and configure group (avoid world-writable 0666 socket)
 systemctl enable --now docker
 usermod -aG docker '${TARGET_USER}' || true
-chmod 666 /var/run/docker.sock 2>/dev/null || true
+chgrp docker /var/run/docker.sock 2>/dev/null || true
+chmod 660 /var/run/docker.sock 2>/dev/null || true
 "
     remote_sudo "$prep_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-600}"
     # Reset local SSH ControlMaster multiplexing socket so new group membership takes effect
-    rm -f /tmp/supa_ssh_${TARGET_HOST}_* 2>/dev/null || true
+    ssh_reset_control_master
     # Configure autonomous Docker container perimeter (DOCKER-USER chain)
     configure_docker_perimeter
     log_info "Target host prerequisites, Docker, and perimeter isolation verified."
@@ -272,7 +257,7 @@ configure_target_env() {
     local site_url="https://${domain}"
 
     local smtp_host="${TARGET_SMTP_HOST:-${SMTP_HOST:-}}"
-    local smtp_port="${TARGET_SMTP_PORT:-${SMTP_PORT:-}}"
+    local smtp_port="${TARGET_SMTP_PORT:-${SMTP_PORT:-${DEFAULT_SMTP_PORT}}}"
     local smtp_user="${TARGET_SMTP_USER:-${SMTP_USER:-}}"
     local smtp_pass="${TARGET_SMTP_PASS:-${SMTP_PASS:-}}"
     local smtp_admin="${TARGET_SMTP_ADMIN_EMAIL:-${SMTP_ADMIN_EMAIL:-}}"
@@ -282,6 +267,9 @@ configure_target_env() {
     if [[ "$TARGET_SSL_MODE" == "self-signed" ]]; then
         use_local_ca="1"
     fi
+    local http_port="${TARGET_HTTP_PORT:-${HTTP_PORT:-${DEFAULT_HTTP_PORT}}}"
+    local https_port="${TARGET_HTTPS_PORT:-${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}}"
+    local proxy_bind_addr="${TARGET_PROXY_BIND_ADDR:-${PROXY_BIND_ADDR:-${DEFAULT_PROXY_BIND_ADDR}}}"
 
     # Active compose file layer
     local compose_file="docker-compose.yml:docker-compose.logs.yml:docker-compose.nginx.yml:docker-compose.custom.yml"
@@ -318,21 +306,14 @@ sed -i.old \
     .env
 rm -f .env.old
 
-# Configure USE_LOCAL_CA
-if grep -q '^USE_LOCAL_CA=' .env; then
-    sed -i.old -e 's|^USE_LOCAL_CA=.*$|USE_LOCAL_CA=${use_local_ca}|' .env
-    rm -f .env.old
-else
-    echo 'USE_LOCAL_CA=${use_local_ca}' >> .env
-fi
-
-# Layer COMPOSE_FILE
-if grep -q '^COMPOSE_FILE=' .env; then
-    sed -i.old -e 's|^COMPOSE_FILE=.*$|COMPOSE_FILE=${compose_file}|' .env
-    rm -f .env.old
-else
-    echo 'COMPOSE_FILE=${compose_file}' >> .env
-fi
+for kv in \"USE_LOCAL_CA=${use_local_ca}\" \"COMPOSE_FILE=${compose_file}\" \"HTTP_PORT=${http_port}\" \"HTTPS_PORT=${https_port}\" \"PROXY_BIND_ADDR=${proxy_bind_addr}\"; do
+    k=\${kv%%=*}
+    if grep -q \"^\${k}=\" .env; then
+        sed -i.old -e \"s|^\${k}=.*\$|\${kv}|\" .env && rm -f .env.old
+    else
+        printf '%s\n' \"\$kv\" >> .env
+    fi
+done
 
 # Generate secrets using upstream generators only on fresh installation (masked console output)
 if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
@@ -355,6 +336,9 @@ fi
 # 4. Pull and start stack
 start_target_stack() {
     log_step "Preparing container images and starting Supabase Stack on ${TARGET_HOST}"
+
+    # Preflight port conflict check before image pull / docker compose up
+    check_and_resolve_port_conflicts || return 1
 
     # Load local image cache archives for dev environment if available
     if [[ "${TARGET_ENV}" == "dev" && "${SKIP_IMAGE_CACHE:-0}" != "1" && "${UPDATE_IMAGES:-0}" != "1" ]]; then

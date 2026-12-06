@@ -1,22 +1,16 @@
 ---
 trigger: model_decision
-description: "Multi-distribution Linux support and package manager abstraction standards."
+description: "Ubuntu Server 24.04 and 26.04 target host OS validation and APT package management standards."
 ---
 
-# Multi-Distribution Linux Support Standards
+# Ubuntu Server 24.04 & 26.04 Target OS Standards
 
-1. **Dual Family Compatibility**:
-   All provisioning and system-level installation logic MUST support both major Linux enterprise distribution families:
-   - **Debian Family**: Debian, Ubuntu (using `apt`, `dpkg`).
-   - **RHEL Family**: RHEL, CentOS, Fedora, Rocky Linux, AlmaLinux (using `dnf`, `rpm`).
+1. **Supported Target Operating Systems**:
+   All provisioning and target-host preparation logic strictly supports **Ubuntu Server 24.04 LTS** and **Ubuntu Server 26.04 LTS** only (`SUPPORTED_OS_ID="ubuntu"`, `SUPPORTED_OS_VERSIONS="24.04 26.04"` in `lib/constants.sh`).
 
-2. **Dynamic Distribution Detection**:
-   Scripts must detect the operating distribution dynamically via `/etc/os-release` (`ID`, `ID_LIKE`) rather than assuming hardcoded package managers or paths.
+2. **Mandatory `/etc/os-release` Enforcement**:
+   `lib/deploy.sh` (`prepare_target_host`) MUST source `/etc/os-release` and fail fast on any non-Ubuntu OS or any `VERSION_ID` other than `24.04` or `26.04` — even when `--skip-deps` is passed.
 
-3. **Package Manager Operations**:
-   - Every package installation command must include non-interactive flags (e.g. `DEBIAN_FRONTEND=noninteractive apt-get install -y` or `dnf install -y`).
-   - Network timeouts must be enforced on repository queries and metadata synchronization.
-
-4. **OS-Agnostic Documentation & Script Headers**:
-   - Script headers and guides MUST specify generic compatibility: `# Target: Linux (POSIX.1-2024 / Bash 5.1+)`.
-   - Documentation must describe capability requirements (Linux kernel, systemd, Docker Engine) rather than assuming specific vendor versions or release years.
+3. **APT Package Manager Operations**:
+   - Use `DEBIAN_FRONTEND=noninteractive apt-get` exclusively; do not add fallback branches for non-Ubuntu distributions.
+   - Wait cleanly for background `apt`/`dpkg` locks (`cloud-init`, `unattended-upgrades`) and enforce network timeouts on repository queries.

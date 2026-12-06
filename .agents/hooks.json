@@ -1,13 +1,13 @@
 {
   "safety-gate": {
-    "enabled": false,
+    "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file",
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f ./scripts/pre-tool-audit.sh ]; then bash ./scripts/pre-tool-audit.sh; elif [ -f ./.agents/scripts/pre-tool-audit.sh ]; then bash ./.agents/scripts/pre-tool-audit.sh; else exit 0; fi",
+            "command": "if [ -f ./scripts/pre-tool-audit.sh ]; then bash ./scripts/pre-tool-audit.sh; elif [ -f ./.agents/scripts/pre-tool-audit.sh ]; then bash ./.agents/scripts/pre-tool-audit.sh; else echo '{\"decision\": \"allow\"}'; fi",
             "timeout": 10
           }
         ]
@@ -15,14 +15,14 @@
     ]
   },
   "post-audit": {
-    "enabled": false,
+    "enabled": true,
     "PostToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file",
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f ./scripts/post-tool-audit.sh ]; then bash ./scripts/post-tool-audit.sh; elif [ -f ./.agents/scripts/post-tool-audit.sh ]; then bash ./.agents/scripts/post-tool-audit.sh; else exit 0; fi",
+            "command": "if [ -f ./scripts/post-tool-audit.sh ]; then bash ./scripts/post-tool-audit.sh; elif [ -f ./.agents/scripts/post-tool-audit.sh ]; then bash ./.agents/scripts/post-tool-audit.sh; else echo '{}'; fi",
             "timeout": 10
           }
         ]

@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# .agents/scripts/dev-workflow.sh - Tri-Branch Agent Development Orchestrator
+# ==============================================================================
+# Supports: worktree-new, check, pr-develop, promote-stage, release-pr, worktree-prune
+# Tri-branch topology: feat/* -> develop -> stage -> main
+# ==============================================================================
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=.agents/scripts/lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+
+REPO_ROOT="$(get_repo_root)"
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") <command> [options]
+
+Commands:
+  worktree-new --branch <name>       Create isolated worktree from origin/develop
+  check                              Run full lint, format, audit, and unit test gate
+  pr-develop                         Rebase on develop, run check, push & open PR -> develop
+  promote-stage                      Run check on develop & open promotion PR develop -> stage
+  release-pr --bump <patch|minor|major>
+                                     Bump VERSION/CHANGELOG on stage & open PR stage -> main
+  worktree-prune                     Prune stale worktrees and merged non-protected branches
+EOF
+}
+
+cmd_check() {
+    agent_log_step "Running full Supabase Stack quality gate"
+
+    # 1. Bash syntax validation
+    mapfile -t sh_files < <(
+        find "${REPO_ROOT}/bin" "${REPO_ROOT}/lib" "${REPO_ROOT}/tests" \
+            "${REPO_ROOT}/.agents/scripts" "${REPO_ROOT}/.agents/hooks" "${REPO_ROOT}/.githooks" \
+            -type f \( -name "*.sh" -o -path "*/bin/supabase-stack" -o -name "pre-commit" -o -name "pre-push" \) \
+            2>/dev/null | sort
+    )
+    bash -n "${sh_files[@]}"
+    agent_log_success "Bash syntax check (bash -n) passed (${#sh_files[@]} files)."
+
+    # 2. ShellCheck
+    if command -v shellcheck >/dev/null 2>&1; then
+        printf '%s\n' "${sh_files[@]}" | xargs -P 8 -n 1 timeout 10s shellcheck -S warning -e SC1090,SC1091,SC2034,SC2329,SC2337
+        agent_log_success "ShellCheck passed."
+    else
+        agent_log_warn "shellcheck not installed; skipping."
+    fi
+
+    # 3. Formatting (shfmt)
+    bash "${SCRIPT_DIR}/format-code.sh" --check
+
+    # 4. YAML lint / syntax check
+    if command -v yamllint >/dev/null 2>&1; then
+        yamllint -c "${REPO_ROOT}/.yamllint.yml" "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" "${REPO_ROOT}/.pre-commit-config.yaml"
+        agent_log_success "yamllint passed."
+    elif command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then
+        while IFS= read -r yf; do
+            python3 -c "import sys, yaml; yaml.compose(open(sys.argv[1]))" "$yf"
+        done < <(find "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" -type f \( -name "*.yml" -o -name "*.yaml" \) 2>/dev/null)
+        agent_log_success "YAML syntax validation (PyYAML fallback) passed."
+    fi
+
+    # 5. Audits
+    bash "${SCRIPT_DIR}/audit-magic-numbers.sh"
+    bash "${SCRIPT_DIR}/audit-github.sh"
+    bash "${SCRIPT_DIR}/audit-secrets.sh"
+    bash "${SCRIPT_DIR}/check-readme-sync.sh"
+
+    # 6. Full unit test suite & coverage analyzer
+    bash "${REPO_ROOT}/tests/run_all.sh"
+    agent_log_success "All quality gates passed!"
+}
+
+cmd_worktree_new() {
+    local branch=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --branch | -b)
+                branch="${2:-}"
+                shift 2
+                ;;
+            *)
+                branch="$1"
+                shift
+                ;;
+        esac
+    done
+    [[ -n "$branch" ]] || agent_die "Usage: worktree-new --branch <feat/name>"
+
+    cd "$REPO_ROOT"
+    local base_ref="develop"
+    if git remote get-url origin >/dev/null 2>&1; then
+        timeout 15s git fetch origin develop >/dev/null 2>&1 || true
+        git show-ref --verify --quiet "refs/remotes/origin/develop" && base_ref="origin/develop"
+    fi
+
+    local wt_slug="${branch//\//-}"
+    local wt_dir="${REPO_ROOT}/../.worktrees/${wt_slug}"
+    mkdir -p "$(dirname "$wt_dir")"
+    git worktree add -b "$branch" "$wt_dir" "$base_ref"
+    agent_log_success "Created worktree at ${wt_dir} on branch '${branch}' (from ${base_ref})."
+}
+
+cmd_pr_develop() {
+    command -v gh >/dev/null 2>&1 || agent_die "gh CLI is required."
+    cd "$REPO_ROOT"
+    local current_branch
+    current_branch="$(git branch --show-current)"
+    [[ -n "$current_branch" ]] || agent_die "Not on a named branch."
+    if [[ "$current_branch" == "develop" || "$current_branch" == "stage" || "$current_branch" == "main" ]]; then
+        agent_die "Refusing pr-develop from protected branch '${current_branch}'."
+    fi
+
+    if git remote get-url origin >/dev/null 2>&1; then
+        timeout 15s git fetch origin develop
+        git rebase origin/develop
+    fi
+
+    cmd_check
+    timeout 30s git push -u origin "$current_branch"
+    timeout 15s gh pr create --base develop --head "$current_branch" --fill ||
+        timeout 15s gh pr view "$current_branch" --web >/dev/null 2>&1 || true
+    agent_log_success "PR to 'develop' ready for '${current_branch}'."
+}
+
+cmd_promote_stage() {
+    command -v gh >/dev/null 2>&1 || agent_die "gh CLI is required."
+    cd "$REPO_ROOT"
+    local current_branch
+    current_branch="$(git branch --show-current)"
+    [[ "$current_branch" == "develop" ]] || agent_die "promote-stage must run from 'develop' (current: '${current_branch}')."
+
+    cmd_check
+    timeout 30s git push origin develop
+    timeout 15s gh pr create --base stage --head develop \
+        --title "chore(release): promote develop to stage" \
+        --body "Automated promotion from verified \`develop\` state into \`stage\`." || true
+    agent_log_success "Promotion PR 'develop' -> 'stage' ready."
+}
+
+cmd_release_pr() {
+    command -v gh >/dev/null 2>&1 || agent_die "gh CLI is required."
+    local bump="patch"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --bump)
+                bump="${2:-patch}"
+                shift 2
+                ;;
+            *)
+                agent_die "Unknown release-pr option: '$1'"
+                ;;
+        esac
+    done
+
+    cd "$REPO_ROOT"
+    local current_branch
+    current_branch="$(git branch --show-current)"
+    [[ "$current_branch" == "stage" ]] || agent_die "release-pr must run from 'stage' (current: '${current_branch}')."
+
+    bash "${SCRIPT_DIR}/release-version.sh" --bump "$bump"
+    local new_ver
+    new_ver="$(tr -d '[:space:]' <"${REPO_ROOT}/VERSION")"
+    git add VERSION CHANGELOG.md
+    ALLOW_PROTECTED_BRANCH_COMMIT=1 DOCS_INTERNAL=1 git commit -m "chore(release): prepare v${new_ver}"
+    cmd_check
+    ALLOW_PROTECTED_BRANCH_PUSH=1 timeout 30s git push origin stage
+    timeout 15s gh pr create --base main --head stage \
+        --title "release: v${new_ver}" \
+        --body "Release promotion \`stage\` -> \`main\` for **v${new_ver}**." || true
+    agent_log_success "Release PR 'stage' -> 'main' ready for v${new_ver}."
+}
+
+COMMAND="${1:-}"
+if [[ -z "$COMMAND" || "$COMMAND" == "-h" || "$COMMAND" == "--help" ]]; then
+    usage
+    exit 0
+fi
+shift
+
+case "$COMMAND" in
+    worktree-new) cmd_worktree_new "$@" ;;
+    check) cmd_check "$@" ;;
+    pr-develop) cmd_pr_develop "$@" ;;
+    promote-stage) cmd_promote_stage "$@" ;;
+    release-pr) cmd_release_pr "$@" ;;
+    worktree-prune) bash "${SCRIPT_DIR}/worktree-cleanup.sh" --prune "$@" ;;
+    *) agent_die "Unknown command: '${COMMAND}'. Run '$(basename "$0") --help' for usage." ;;
+esac

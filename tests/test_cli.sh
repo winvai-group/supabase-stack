@@ -42,9 +42,9 @@ fi
 # 4. Test hosts --windows output
 echo -n "Test 4: hosts --windows output... "
 win_hosts_output=$("$BIN" hosts --windows)
-if echo "$win_hosts_output" | grep -q "Windows 11 Hosts Configuration" && \
-   echo "$win_hosts_output" | grep -q "Manage-HostsFile.ps1" && \
-   echo "$win_hosts_output" | grep -q "Add-Content"; then
+if echo "$win_hosts_output" | grep -q "Windows 11 Hosts Configuration" &&
+    echo "$win_hosts_output" | grep -q "Manage-HostsFile.ps1" &&
+    echo "$win_hosts_output" | grep -q "Add-Content"; then
     echo "PASS"
 else
     echo "FAIL"
@@ -53,17 +53,17 @@ fi
 
 # 5. Test upstream, perimeter, and helper commands in help output
 echo -n "Test 5: Upstream, perimeter, and helper commands documented in help... "
-if echo "$help_output" | grep -q "generate-keys" && \
-   echo "$help_output" | grep -q "add-new-auth-keys" && \
-   echo "$help_output" | grep -q "rotate-new-api-keys" && \
-   echo "$help_output" | grep -q "upgrade-pg17" && \
-   echo "$help_output" | grep -q "clean-known-hosts" && \
-   echo "$help_output" | grep -q "docker-perimeter" && \
-   echo "$help_output" | grep -q "check-perimeter" && \
-   echo "$help_output" | grep -q -- "--jump" && \
-   echo "$help_output" | grep -q "reboot" && \
-   echo "$help_output" | grep -q "mcp-tunnel" && \
-   echo "$help_output" | grep -q "studio-credentials"; then
+if echo "$help_output" | grep -q "generate-keys" &&
+    echo "$help_output" | grep -q "add-new-auth-keys" &&
+    echo "$help_output" | grep -q "rotate-new-api-keys" &&
+    echo "$help_output" | grep -q "upgrade-pg17" &&
+    echo "$help_output" | grep -q "clean-known-hosts" &&
+    echo "$help_output" | grep -q "docker-perimeter" &&
+    echo "$help_output" | grep -q "check-perimeter" &&
+    echo "$help_output" | grep -q -- "--jump" &&
+    echo "$help_output" | grep -q "reboot" &&
+    echo "$help_output" | grep -q "mcp-tunnel" &&
+    echo "$help_output" | grep -q "studio-credentials"; then
     echo "PASS"
 else
     echo "FAIL"
@@ -88,9 +88,9 @@ if [[ "$TARGET_ENV" == "stage" && "$CUSTOM_CONFIG" == "config/test.conf" && "${C
         show_hosts() { echo "MOCK_HOSTS"; }
         show_windows_hosts() { echo "MOCK_WIN"; }
         apply_hosts() { echo "MOCK_APPLY"; }
-        [[ "$(cmd_hosts)" == "MOCK_HOSTS" ]] && \
-        [[ "$(cmd_hosts --windows)" == "MOCK_WIN" ]] && \
-        [[ "$(cmd_hosts --apply)" == "MOCK_APPLY" ]]
+        [[ "$(cmd_hosts)" == "MOCK_HOSTS" ]] &&
+            [[ "$(cmd_hosts --windows)" == "MOCK_WIN" ]] &&
+            [[ "$(cmd_hosts --apply)" == "MOCK_APPLY" ]]
     )
     echo "PASS"
 else

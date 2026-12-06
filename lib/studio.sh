@@ -47,7 +47,11 @@ printf '%s|%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
     fi
 
     local localhost_alias="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
-    local https_port="${DEFAULT_HTTPS_PORT:-443}"
+    local https_port="${TARGET_HTTPS_PORT:-${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}}"
+    local port_suffix=""
+    if [[ "$https_port" != "${DEFAULT_HTTPS_PORT:-443}" ]]; then
+        port_suffix=":${https_port}"
+    fi
 
     cat <<EOF
 
@@ -56,12 +60,12 @@ printf '%s|%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
 ================================================================================
 Environment:    ${TARGET_ENV}
 Target Host:    ${TARGET_HOST} (Port: ${https_port} / HTTPS)
-Studio URL:     https://${TARGET_DOMAIN}/
+Studio URL:     https://${TARGET_DOMAIN}${port_suffix}/
 EOF
 
     if [[ "$TARGET_ENV" == "dev" ]]; then
         cat <<EOF
-Direct IP URL:  https://${TARGET_HOST}/ (Subject to SAN certificate)
+Direct IP URL:  https://${TARGET_HOST}${port_suffix}/ (Subject to SAN certificate)
 EOF
     fi
 
@@ -77,7 +81,7 @@ Connecting from Windows 11 Browser:
    - Or quick fallback:
      Add-Content -Path "\$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Value "\`n${TARGET_HOST} ${TARGET_DOMAIN} ${localhost_alias}"
 
-2. Navigate to: https://${TARGET_DOMAIN}/
+2. Navigate to: https://${TARGET_DOMAIN}${port_suffix}/
 3. In the HTTP Basic Auth dialog, enter:
    Username: ${user}
    Password: ${pass}

@@ -1,47 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# .githooks/pre-commit - Git Pre-Commit Hook for Supabase Stack
-# ==============================================================================
-# 1. Enforces Zero Hardcoded Operational Data & Secret Leakage Invariant.
-# 2. Enforces Documentation Parity & Synchronization (README.md / README_RU.md).
+# .githooks/pre-commit - Git Pre-Commit Hook (Delegates to .agents/hooks)
 # ==============================================================================
 set -Eeuo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-GIT_DIR_PATH="$(git rev-parse --git-dir 2>/dev/null || echo "${REPO_ROOT}/.git")"
-CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
-
-echo "=== Running Supabase Stack Pre-Commit Verification Gate ==="
-
-# 0. Protected branch guard (allow promotion merge commits when MERGE_HEAD exists)
-if [[ ( "${CURRENT_BRANCH}" == "main" || "${CURRENT_BRANCH}" == "stage" ) && ! -f "${GIT_DIR_PATH}/MERGE_HEAD" && -z "${ALLOW_PROTECTED_BRANCH_COMMIT:-}" ]]; then
-    echo "=== [PRE-COMMIT ERROR] Direct commits to protected branch '${CURRENT_BRANCH}' are prohibited! ===" >&2
-    echo "Workflow: feat/* -> develop -> stage -> main" >&2
-    echo "Commit changes on 'develop' (or a feature branch) and promote via merge." >&2
-    exit 1
-fi
-
-# 1. Bash syntax check for staged/repo shell scripts
-if ! bash -n "${REPO_ROOT}/bin/supabase-stack" "${REPO_ROOT}/lib/"*.sh "${REPO_ROOT}/tests/"*.sh "${REPO_ROOT}/.agents/scripts/"*.sh; then
-    echo "=== [PRE-COMMIT ERROR] Bash syntax validation (bash -n) failed! ===" >&2
-    exit 1
-fi
-
-# 2. Secret, operational IP and credential audit
-if [[ -f "${REPO_ROOT}/.agents/scripts/audit-secrets.sh" ]]; then
-    echo ">> [1/2] Auditing repository for prohibited secrets and operational literals..."
-    bash "${REPO_ROOT}/.agents/scripts/audit-secrets.sh"
-else
-    echo ">> [1/2] Warning: .agents/scripts/audit-secrets.sh not found, skipping secret audit."
-fi
-
-# 3. Documentation and bilingual sync audit
-if [[ -f "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh" ]]; then
-    echo ">> [2/2] Verifying README.md and README_RU.md codebase parity..."
-    bash "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh" --pre-commit
-else
-    echo ">> [2/2] Warning: .agents/scripts/check-readme-sync.sh not found, skipping doc audit."
-fi
-
-echo "=== [PRE-COMMIT PASSED] Codebase, secrets, and documentation verified ==="
-exit 0
+exec bash "${REPO_ROOT}/.agents/hooks/git-hooks/pre-commit" "$@"

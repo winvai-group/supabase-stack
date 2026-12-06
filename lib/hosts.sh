@@ -29,11 +29,11 @@ show_hosts() {
     echo "1. Linux / WSL / macOS (/etc/hosts):"
     printf "   %-18s %s %s\n" "$host_ip" "$domain" "$localhost_alias"
     echo ""
-    echo "2. Windows 11 (C:\\Windows\\System32\\drivers\\etc\\hosts):"
+    printf '%s\n' "2. Windows 11 (C:\\Windows\\System32\\drivers\\etc\\hosts):"
     printf "   %-18s %s %s\n" "$host_ip" "$domain" "$localhost_alias"
     echo ""
     echo "Quick Windows 11 Setup (Run PowerShell as Administrator):"
-    echo "   Add-Content -Path \"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\" -Value \"\`n${host_ip} ${domain} ${localhost_alias}\""
+    printf '%s\n' "   Add-Content -Path \"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\" -Value \"\`n${host_ip} ${domain} ${localhost_alias}\""
     echo ""
     echo "================================================================================"
 }
@@ -97,7 +97,7 @@ apply_hosts() {
         rm -f "${hosts_file}.old"
         log_info "Updated existing entry for ${domain} in ${hosts_file}"
     else
-        echo "$new_entry" >> "$hosts_file"
+        echo "$new_entry" >>"$hosts_file"
         log_info "Added entry '${new_entry}' to ${hosts_file}"
     fi
 }

@@ -26,9 +26,9 @@ resolve_env "dev"
 # 1. Test show_hosts output formatting
 echo -n "Test 1: show_hosts output formatting... "
 hosts_out=$(show_hosts)
-if echo "$hosts_out" | grep -q "Domain Resolution Configuration" && \
-   echo "$hosts_out" | grep -q "dev.supabase.local" && \
-   echo "$hosts_out" | grep -q "/etc/hosts"; then
+if echo "$hosts_out" | grep -q "Domain Resolution Configuration" &&
+    echo "$hosts_out" | grep -q "dev.supabase.local" &&
+    echo "$hosts_out" | grep -q "/etc/hosts"; then
     echo "PASS"
 else
     echo "FAIL: Unexpected show_hosts output"
@@ -38,9 +38,9 @@ fi
 # 2. Test show_windows_hosts output formatting
 echo -n "Test 2: show_windows_hosts output formatting... "
 win_hosts_out=$(show_windows_hosts)
-if echo "$win_hosts_out" | grep -q "Windows 11 Hosts Configuration" && \
-   echo "$win_hosts_out" | grep -q "Manage-HostsFile.ps1" && \
-   echo "$win_hosts_out" | grep -q "Add-Content"; then
+if echo "$win_hosts_out" | grep -q "Windows 11 Hosts Configuration" &&
+    echo "$win_hosts_out" | grep -q "Manage-HostsFile.ps1" &&
+    echo "$win_hosts_out" | grep -q "Add-Content"; then
     echo "PASS"
 else
     echo "FAIL: Unexpected show_windows_hosts output"
@@ -50,13 +50,13 @@ fi
 # 3. Test apply_hosts function logic with mock sudo tee
 echo -n "Test 3: apply_hosts mock execution... "
 mock_hosts=$(mktemp /tmp/supa_test_hosts_XXXXXX)
-echo "127.0.0.1 localhost" > "$mock_hosts"
+echo "127.0.0.1 localhost" >"$mock_hosts"
 
 # Function override for sudo in test subshell
 (
     sudo() {
         if [[ "$1" == "tee" && "$2" == "-a" ]]; then
-            cat >> "$mock_hosts"
+            cat >>"$mock_hosts"
         else
             command "$@"
         fi

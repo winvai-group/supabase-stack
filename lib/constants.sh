@@ -18,6 +18,10 @@ readonly DEFAULT_SSH_PORT=22
 readonly DEFAULT_HTTP_PORT=80
 readonly DEFAULT_HTTPS_PORT=443
 
+# Edge Proxy Binding & Port Conflict Guard Defaults
+readonly DEFAULT_PORT_CONFLICT_POLICY="fail"
+readonly DEFAULT_PROXY_BIND_ADDR="0.0.0.0"
+
 # Supabase Internal & Infrastructure Service Ports
 readonly DEFAULT_KONG_HTTP_PORT=8000
 readonly DEFAULT_KONG_HTTPS_PORT=8443
@@ -33,6 +37,7 @@ readonly DEFAULT_ANALYTICS_PORT=4000
 # Auxiliary Ports
 readonly DEFAULT_TEMPLATES_PORT=8088
 readonly DEFAULT_VECTOR_PORT=9001
+readonly DEFAULT_SMTP_PORT=587
 
 # Model Context Protocol (MCP) Defaults
 readonly DEFAULT_MCP_MODE="disabled"
@@ -74,6 +79,16 @@ readonly DEFAULT_RETRY_COUNT=5
 readonly DEFAULT_RETRY_INTERVAL_SEC=2
 readonly DEFAULT_SOCKET_RESTART_DELAY_SEC=1
 
+# Supported Target OS Policy (Ubuntu Server 24.04 & 26.04 only)
+readonly SUPPORTED_OS_ID="ubuntu"
+readonly SUPPORTED_OS_VERSIONS="24.04 26.04"
+
+# Upstream Vendor Repository Sync Defaults
+readonly DEFAULT_SUPABASE_UPSTREAM_REPO="git@github.com:supabase/supabase.git"
+readonly DEFAULT_SUPABASE_UPSTREAM_REF=""
+readonly DEFAULT_SUPABASE_UPSTREAM_DEPTH=1
+readonly DEFAULT_GIT_SYNC_TIMEOUT_SEC=600
+
 # SSL & Cryptographic Constants
 readonly DEFAULT_RSA_KEY_SIZE=2048
 readonly DEFAULT_DEV_CA_EXPIRY_DAYS=3650
@@ -100,8 +115,6 @@ readonly HTTP_STATUS_NOT_FOUND=404
 # Canonical External Vendor URLs
 readonly URL_DOCKER_APT_REPO="https://download.docker.com/linux"
 readonly URL_DOCKER_GPG_UBUNTU="https://download.docker.com/linux/ubuntu/gpg"
-readonly URL_DOCKER_GPG_DEBIAN="https://download.docker.com/linux/debian/gpg"
-readonly URL_DOCKER_RPM_REPO="https://download.docker.com/linux/centos/docker-ce.repo"
 readonly URL_AWS_CLI_V2="https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
-readonly URL_SUPABASE_UPSTREAM="https://github.com/supabase/supabase.git"
+readonly URL_SUPABASE_UPSTREAM="${DEFAULT_SUPABASE_UPSTREAM_REPO}"
 readonly URL_SUPABASE_WEB="https://github.com/supabase/supabase"

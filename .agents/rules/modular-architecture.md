@@ -9,21 +9,22 @@ description: "Architectural decomposition and line limit standards for shell scr
    No single script or source file may exceed standard maintainability thresholds (~300–400 lines) or accumulate multiple unrelated responsibilities.
 
 2. **Master Orchestrator Role**:
-   The primary entrypoint script [`bin/supabase-stack`](file:///home/antigravity/antigtavity-projects/supabase-stack/bin/supabase-stack) must act strictly as a thin orchestrator (~200 lines):
+   The primary entrypoint script [`bin/supabase-stack`](../../bin/supabase-stack) must act strictly as a thin orchestrator (~200 lines):
    - Parsing CLI flags and subcommands.
-   - Sourcing single-responsibility modules from [`lib/*.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib).
+   - Sourcing single-responsibility modules from [`lib/*.sh`](../../lib).
    - Dispatching execution to the appropriate domain function.
 
 3. **Single Responsibility Principle (SRP)**:
-   - Configuration logic resides exclusively in [`lib/config.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/config.sh).
-   - Non-blocking SSH & jump host logic resides in [`lib/ssh.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh.sh).
-   - SSL certificate handling resides in [`lib/ssl.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssl.sh).
-   - Upstream wrapping resides in [`lib/upstream.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/upstream.sh).
-   - Health probes reside in [`lib/verify.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/verify.sh).
-   - Autonomous Docker container perimeter isolation (`DOCKER-USER`) resides in [`lib/docker_perimeter.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/docker_perimeter.sh).
+   - Configuration logic resides exclusively in [`lib/config.sh`](../../lib/config.sh).
+   - Non-blocking SSH & jump host logic resides in [`lib/ssh.sh`](../../lib/ssh.sh).
+   - SSL certificate handling resides in [`lib/ssl.sh`](../../lib/ssl.sh).
+   - Upstream wrapping resides in [`lib/upstream.sh`](../../lib/upstream.sh).
+   - Health probes reside in [`lib/verify.sh`](../../lib/verify.sh).
+   - Autonomous Docker container perimeter isolation (`DOCKER-USER`) resides in [`lib/docker_perimeter.sh`](../../lib/docker_perimeter.sh).
+   - Edge proxy port conflict preflight resides in [`lib/port_guard.sh`](../../lib/port_guard.sh).
 
 4. **Test Suite Decomposition**:
-   - Automated tests under [`tests/`](file:///home/antigravity/antigtavity-projects/supabase-stack/tests) must remain modularized by category (`test_cli.sh`, `test_mask.sh`, `test_config.sh`, `test_ssl.sh`, `test_ssh.sh`, `test_docker_perimeter.sh`, `test_cache.sh`).
+   - Automated tests under [`tests/`](../../tests) must remain modularized by category (`test_cli.sh`, `test_mask.sh`, `test_config.sh`, `test_ssl.sh`, `test_ssh.sh`, `test_docker_perimeter.sh`, `test_port_guard.sh`, `test_cache.sh`).
    - The master runner `tests/run_all.sh` orchestrates the test suites.
 
 5. **PowerShell Module Packaging Standards**:

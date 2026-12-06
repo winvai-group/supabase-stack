@@ -39,6 +39,7 @@ Global Options:
   -j, --jump, --use-jump       Route operations via centralized Jump Host (bastion)
   --no-jump, --direct          Force direct SSH connection (bypass Jump Host)
   --clean-known-hosts          Safely prune stale known_hosts keys before execution
+  --update-supabase-master     Clone or update local supabase-master from official upstream Git
   -s, --studio-credentials    Show Supabase Studio URL, login and password
   -h, --help                   Show this help message and exit
   -v, --version                Show version information and exit
@@ -111,19 +112,19 @@ parse_global_cli_args() {
     CLI_ARGS=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            -e|--env)
+            -e | --env)
                 TARGET_ENV="$2"
                 shift 2
                 ;;
-            -c|--config)
+            -c | --config)
                 CUSTOM_CONFIG="$2"
                 shift 2
                 ;;
-            -j|--jump|--use-jump)
+            -j | --jump | --use-jump)
                 export CLI_USE_JUMP=1
                 shift
                 ;;
-            --no-jump|--direct)
+            --no-jump | --direct)
                 export CLI_USE_JUMP=0
                 shift
                 ;;
@@ -131,15 +132,19 @@ parse_global_cli_args() {
                 CLEAN_KNOWN_HOSTS_FLAG=1
                 shift
                 ;;
-            -s|--studio-credentials|--studio-creds)
+            --update-supabase-master)
+                UPDATE_SUPABASE_MASTER_FLAG=1
+                shift
+                ;;
+            -s | --studio-credentials | --studio-creds)
                 SHOW_STUDIO_CREDS_FLAG=1
                 shift
                 ;;
-            -h|--help)
+            -h | --help)
                 print_usage
                 exit 0
                 ;;
-            -v|--version)
+            -v | --version)
                 echo "supabase-stack v${VERSION:-1.1.0}"
                 exit 0
                 ;;
@@ -176,12 +181,12 @@ cmd_setup() {
                 with_aws=1
                 shift
                 ;;
-            -j|--jump|--use-jump)
+            -j | --jump | --use-jump)
                 export CLI_USE_JUMP=1
                 resolve_env "$TARGET_ENV"
                 shift
                 ;;
-            --no-jump|--direct)
+            --no-jump | --direct)
                 export CLI_USE_JUMP=0
                 resolve_env "$TARGET_ENV"
                 shift
@@ -191,11 +196,11 @@ cmd_setup() {
                 ssh_auto_remediate_known_hosts
                 shift
                 ;;
-            -p|--project-dir)
+            -p | --project-dir)
                 custom_dir="$2"
                 shift 2
                 ;;
-            -y|--yes)
+            -y | --yes)
                 assume_yes=1
                 shift
                 ;;
@@ -203,7 +208,7 @@ cmd_setup() {
                 export UPDATE_IMAGES=1
                 shift
                 ;;
-            --skip-image-cache|--no-image-cache)
+            --skip-image-cache | --no-image-cache)
                 export SKIP_IMAGE_CACHE=1
                 shift
                 ;;
@@ -232,7 +237,7 @@ cmd_reboot() {
     local timeout_sec=120
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            -w|--wait)
+            -w | --wait)
                 wait_flag=1
                 shift
                 ;;
@@ -250,7 +255,7 @@ cmd_reboot() {
 
 cmd_hosts() {
     case "${1:-}" in
-        --windows|-w)
+        --windows | -w)
             show_windows_hosts
             ;;
         --apply)

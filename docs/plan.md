@@ -12,7 +12,7 @@ The service will:
    - **Remove superuser access from Studio** (switching Studio/Meta to `postgres` role and reassigning public schema ownership).
    - **Custom responsive HTML email templates** (confirmation, recovery, invite, magic link, email change) served to GoTrue.
    - **S3 protocol endpoint** (`/storage/v1/s3`) with SigV4 keys and AWS S3 CLI compatibility.
-4. Support both Debian/Ubuntu and RHEL/CentOS/Fedora families.
+4. Enforce Ubuntu Server 24.04 & 26.04 LTS target host compatibility.
 5. Provide a modular CLI entrypoint (`bin/supabase-stack`) exposing all upstream commands and flags (`start`, `stop`, `restart`, `recreate`, `status`, `logs`, `inspect`, `printenv`, `pull`, `config`, `compose-config`, `secrets`, `setup`, `update`, `reset`, `verify`, `hosts`).
 6. Strictly enforce zero hardcoded operational data, safe explicit timeouts, millisecond-precision backups (`YYYYMMDD_HHMMSS_mmm`), and English-only files except `README_RU.md`.
 

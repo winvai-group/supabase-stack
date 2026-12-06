@@ -45,11 +45,11 @@ masked_output=$(printf '%s\n' "$test_sample" | mask_secrets_filter)
 
 # Verify no raw secrets leaked
 for leak in "supersecretjwtstring12345" "eyJhbGciOiJIUzI1NiIs" "secretbasekey1234567890" \
-            "realtimekey123456" "vaultkey1234567890" "cryptokey1234567890" \
-            "publictoken123" "privatetoken456" "s3accessid123" "s3secretkey456" \
-            "miniorootpass123" "postgressecretpassword99" "dashboardsecretpassword88" \
-            "sb_publishable_token_12345" "sb_secret_token_67890" "secret-kid" \
-            "mygooglesmtppassword" "randomdbpassword123" "currentpgpass" "currentdashpass"; do
+    "realtimekey123456" "vaultkey1234567890" "cryptokey1234567890" \
+    "publictoken123" "privatetoken456" "s3accessid123" "s3secretkey456" \
+    "miniorootpass123" "postgressecretpassword99" "dashboardsecretpassword88" \
+    "sb_publishable_token_12345" "sb_secret_token_67890" "secret-kid" \
+    "mygooglesmtppassword" "randomdbpassword123" "currentpgpass" "currentdashpass"; do
     if echo "$masked_output" | grep -q "$leak"; then
         die "Test failed: Secret leaked in masked output: $leak"
     fi

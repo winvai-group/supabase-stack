@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# lib/mcp.sh - Secure Model Context Protocol (MCP) Configuration & Tooling
+# lib/mcp.sh - Secure Model Context Protocol (MCP) Configuration & Status
 # Target: Linux (POSIX.1-2024 / Bash 5.1+)
 # ==============================================================================
 # Enforces official Supabase self-hosting MCP security standards:
 # - Default out-of-the-box state: MCP completely blocked (Envoy RBAC DENY).
 # - Secure ssh-tunnel mode: api-gw bound to 127.0.0.1, Envoy RBAC allows only
 #   loopback and Docker bridge gateway; WAN is blocked (403 Forbidden).
-# - SSH tunnel management and AI agent configuration generation.
+# - AI agent configuration generation and remote MCP inspection.
 # ==============================================================================
 
 if [[ -n "${_SUPA_MCP_SH_LOADED:-}" ]]; then
@@ -23,6 +23,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+# shellcheck source=lib/mcp_tunnel.sh
+source "$(dirname "${BASH_SOURCE[0]}")/mcp_tunnel.sh"
 
 # Detect Docker bridge gateway IP on the target host
 resolve_docker_bridge_gateway() {
@@ -120,195 +122,11 @@ fi
     if [[ "$mcp_mode" == "ssh-tunnel" ]]; then
         local mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env 2>/dev/null | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
         remote_exec "$mcp_role_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
-        log_success "Studio MCP configured in secure ssh-tunnel mode (Envoy RBAC allow_local: 127.0.0.1 & ${gateway_ip})."
+        log_success "Studio MCP configured in secure ssh-tunnel mode (Envoy RBAC allow_local: ${DEFAULT_LOOPBACK_IP} & ${gateway_ip})."
     else
         local mcp_disable_cmd="cd '${INSTALL_DIR}' && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD NULL;\" 2>/dev/null || true"
         remote_exec "$mcp_disable_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
         log_success "Studio MCP disabled (Envoy RBAC deny_all enforced, database role unassigned)."
-    fi
-}
-
-# CLI command: Terminate active background MCP SSH tunnel
-cmd_mcp_tunnel_stop() {
-    local target_env="${TARGET_ENV:-dev}"
-    local custom_local_port=""
-
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            dev|stage|prod)
-                target_env="$1"
-                shift
-                ;;
-            --port|-p)
-                custom_local_port="$2"
-                shift 2
-                ;;
-            [0-9]*)
-                custom_local_port="$1"
-                shift
-                ;;
-            stop|--stop)
-                shift
-                ;;
-            *)
-                shift
-                ;;
-        esac
-    done
-
-    resolve_env "$target_env" 2>/dev/null || true
-
-    local local_port="$custom_local_port"
-    if [[ -z "$local_port" ]]; then
-        case "$target_env" in
-            dev)
-                local_port="${DEV_MCP_LOCAL_PORT:-${MCP_LOCAL_PORT:-${DEFAULT_MCP_DEV_LOCAL_PORT}}}"
-                ;;
-            stage)
-                local_port="${STAGE_MCP_LOCAL_PORT:-${DEFAULT_MCP_STAGE_LOCAL_PORT}}"
-                ;;
-            prod)
-                local_port="${PROD_MCP_LOCAL_PORT:-${DEFAULT_MCP_PROD_LOCAL_PORT}}"
-                ;;
-            *)
-                local_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
-                ;;
-        esac
-    fi
-
-    log_step "Stopping MCP SSH tunnel on 127.0.0.1:${local_port} (${target_env})..."
-
-    local -a pids=()
-    if command -v lsof >/dev/null 2>&1; then
-        while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(lsof -ti :"${local_port}" 2>/dev/null || true)
-    fi
-
-    if [[ ${#pids[@]} -eq 0 ]] && command -v fuser >/dev/null 2>&1; then
-        while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(fuser "${local_port}/tcp" 2>/dev/null || true)
-    fi
-
-    if [[ ${#pids[@]} -eq 0 ]] && command -v pgrep >/dev/null 2>&1; then
-        while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(pgrep -f "ssh.*-L ${local_port}:" 2>/dev/null || true)
-    fi
-
-    if [[ ${#pids[@]} -gt 0 ]]; then
-        for pid in "${pids[@]}"; do
-            kill -15 "$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
-        done
-        sleep 1
-        log_success "MCP SSH tunnel on 127.0.0.1:${local_port} (${target_env}) successfully terminated."
-    else
-        log_info "No active MCP SSH tunnel found on 127.0.0.1:${local_port} (${target_env})."
-    fi
-}
-
-# CLI command: Establish secure SSH tunnel for MCP access
-cmd_mcp_tunnel() {
-    local target_env="${TARGET_ENV:-dev}"
-    local custom_local_port=""
-    local remote_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
-    local background=0
-    local is_stop=0
-
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            stop|--stop|-k|kill|close)
-                is_stop=1
-                shift
-                ;;
-            dev|stage|prod)
-                target_env="$1"
-                shift
-                ;;
-            --port|-p)
-                custom_local_port="$2"
-                shift 2
-                ;;
-            --background|-d)
-                background=1
-                shift
-                ;;
-            *)
-                log_warn "Unknown mcp-tunnel argument: $1"
-                shift
-                ;;
-        esac
-    done
-
-    if [[ "$is_stop" -eq 1 ]]; then
-        cmd_mcp_tunnel_stop "$target_env" ${custom_local_port:+--port "$custom_local_port"}
-        return 0
-    fi
-
-    resolve_env "$target_env"
-
-    local local_port="$custom_local_port"
-    if [[ -z "$local_port" ]]; then
-        case "$target_env" in
-            dev)
-                local_port="${DEV_MCP_LOCAL_PORT:-${MCP_LOCAL_PORT:-${DEFAULT_MCP_DEV_LOCAL_PORT}}}"
-                ;;
-            stage)
-                local_port="${STAGE_MCP_LOCAL_PORT:-${DEFAULT_MCP_STAGE_LOCAL_PORT}}"
-                ;;
-            prod)
-                local_port="${PROD_MCP_LOCAL_PORT:-${DEFAULT_MCP_PROD_LOCAL_PORT}}"
-                ;;
-            *)
-                local_port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
-                ;;
-        esac
-    fi
-
-    if [[ -z "${TARGET_HOST:-}" ]]; then
-        die "Target host for environment '${target_env}' is not configured."
-    fi
-
-    log_step "Establishing secure MCP SSH tunnel to ${target_env} (${TARGET_USER}@${TARGET_HOST}:${TARGET_PORT})"
-    log_info "Tunnel routing: http://127.0.0.1:${local_port} -> ${TARGET_HOST}:127.0.0.1:${remote_port}"
-
-    local helper_path=""
-    if type _needs_askpass >/dev/null 2>&1 && _needs_askpass; then
-        helper_path=$(_build_askpass_helper)
-    fi
-
-    local -a ssh_opts=()
-    read -r -a ssh_opts <<< "$(build_ssh_options "$target_env")"
-
-    local exit_code=0
-    if [[ "$background" -eq 1 ]]; then
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                ssh -f -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
-        else
-            ssh -f -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
-        fi
-        _cleanup_askpass_helper "$helper_path"
-        if [[ $exit_code -ne 0 ]]; then
-            die "Failed to establish background MCP SSH tunnel (exit code $exit_code)."
-        fi
-        log_success "MCP SSH tunnel active in background on 127.0.0.1:${local_port}."
-        log_info "To close tunnel: ./bin/supabase-stack mcp-tunnel stop ${target_env} (or: ./bin/supabase-stack mcp-tunnel-stop ${target_env})"
-    else
-        log_info "Press Ctrl+C to terminate tunnel."
-        trap '_cleanup_askpass_helper "'"$helper_path"'" 2>/dev/null || true' INT TERM EXIT
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                ssh -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
-        else
-            ssh -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
-        fi
-        trap - INT TERM EXIT
-        _cleanup_askpass_helper "$helper_path"
-        if [[ $exit_code -ne 0 && $exit_code -ne 130 ]]; then
-            die "MCP SSH tunnel terminated with error (exit code $exit_code)."
-        fi
     fi
 }
 
@@ -319,11 +137,11 @@ cmd_mcp_config() {
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            dev|stage|prod)
+            dev | stage | prod)
                 target_env="$1"
                 shift
                 ;;
-            --port|-p)
+            --port | -p)
                 custom_port="$2"
                 shift 2
                 ;;
@@ -339,23 +157,8 @@ cmd_mcp_config() {
 
     resolve_env "$target_env" 2>/dev/null || true
 
-    local port="$custom_port"
-    if [[ -z "$port" ]]; then
-        case "$target_env" in
-            dev)
-                port="${DEV_MCP_LOCAL_PORT:-${MCP_LOCAL_PORT:-${DEFAULT_MCP_DEV_LOCAL_PORT}}}"
-                ;;
-            stage)
-                port="${STAGE_MCP_LOCAL_PORT:-${DEFAULT_MCP_STAGE_LOCAL_PORT}}"
-                ;;
-            prod)
-                port="${PROD_MCP_LOCAL_PORT:-${DEFAULT_MCP_PROD_LOCAL_PORT}}"
-                ;;
-            *)
-                port="${DEFAULT_MCP_LOCAL_PORT:-8000}"
-                ;;
-        esac
-    fi
+    local port
+    port="$(_resolve_mcp_local_port "$target_env" "$custom_port")"
 
     cat <<EOF
 {
@@ -382,9 +185,15 @@ cmd_mcp_status() {
     local target_env="${1:-dev}"
     resolve_env "$target_env"
 
+    local mcp_port="${DEFAULT_MCP_LOCAL_PORT}"
+    local loopback_ip="${DEFAULT_LOOPBACK_IP}"
+
     log_step "Inspecting MCP status on ${target_env} (${TARGET_HOST})"
+    # shellcheck disable=SC2016
     local status_script='
 cd "'"${INSTALL_DIR}"'"
+mcp_port="'"${mcp_port}"'"
+loopback_ip="'"${loopback_ip}"'"
 echo -n "Compose layer: "
 if grep -q "docker-compose.mcp.yml" .env 2>/dev/null; then
     echo "ACTIVE (docker-compose.mcp.yml enabled)"
@@ -401,9 +210,9 @@ else
     echo "CUSTOM/UNKNOWN"
 fi
 
-echo -n "Host loopback port 8000: "
-if ss -tulpn 2>/dev/null | grep -q "127.0.0.1:8000"; then
-    echo "LISTENING on 127.0.0.1:8000"
+echo -n "Host loopback port ${mcp_port}: "
+if ss -tulpn 2>/dev/null | grep -q "${loopback_ip}:${mcp_port}"; then
+    echo "LISTENING on ${loopback_ip}:${mcp_port}"
 else
     echo "NOT BOUND (WAN-safe)"
 fi

@@ -22,7 +22,7 @@ echo "=== Running Model Context Protocol (MCP) Unit Tests ==="
 
 # 1. Test MCP default constants
 echo -n "Test 1: Default MCP constants & resolution... "
-if [[ "${DEFAULT_MCP_MODE}" == "disabled" && "${DEFAULT_MCP_LOCAL_PORT}" -eq 8000 ]]; then
+if [[ "${DEFAULT_MCP_MODE}" == "disabled" && "${DEFAULT_MCP_LOCAL_PORT}" -eq 8000 && "$(_resolve_mcp_local_port stage)" == "8001" ]]; then
     echo "PASS"
 else
     echo "FAIL: Expected DEFAULT_MCP_MODE=disabled, got ${DEFAULT_MCP_MODE}"
@@ -49,7 +49,7 @@ echo -n "Test 3: configure_target_mcp disabled mode (Envoy RBAC DENY)... "
 (
     tmp_dir=$(mktemp -d /tmp/supa_mcp_test_XXXXXX)
     mkdir -p "${tmp_dir}/volumes/api/envoy"
-    cat << 'EOF' > "${tmp_dir}/volumes/api/envoy/lds.template.yaml"
+    cat <<'EOF' >"${tmp_dir}/volumes/api/envoy/lds.template.yaml"
                       - match:
                           prefix: /api/mcp
                         route:
@@ -118,7 +118,7 @@ echo -n "Test 4: configure_target_mcp ssh-tunnel mode (Envoy RBAC ALLOW 127.0.0.
 (
     tmp_dir=$(mktemp -d /tmp/supa_mcp_test_XXXXXX)
     mkdir -p "${tmp_dir}/volumes/api/envoy"
-    cat << 'EOF' > "${tmp_dir}/volumes/api/envoy/lds.template.yaml"
+    cat <<'EOF' >"${tmp_dir}/volumes/api/envoy/lds.template.yaml"
                       - match:
                           prefix: /api/mcp
                         route:
@@ -179,9 +179,9 @@ EOF
     content=$(cat "${tmp_dir}/volumes/api/envoy/lds.template.yaml")
     rm -rf "$tmp_dir"
 
-    if echo "$content" | grep -q "action: ALLOW" && \
-       echo "$content" | grep -q "allow_local" && \
-       echo "$content" | grep -q "172.25.0.1"; then
+    if echo "$content" | grep -q "action: ALLOW" &&
+        echo "$content" | grep -q "allow_local" &&
+        echo "$content" | grep -q "172.25.0.1"; then
         exit 0
     fi
     exit 1
@@ -195,8 +195,8 @@ echo -n "Test 5: cmd_mcp_config snippet generation (Google Antigravity)... "
         TARGET_HOST="127.0.0.1"
     }
     cfg_dev=$(cmd_mcp_config dev)
-    if ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"' || \
-       ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"'; then
+    if ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"' ||
+        ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"'; then
         exit 1
     fi
     cfg_stage=$(cmd_mcp_config stage)
@@ -277,8 +277,8 @@ echo -n "Test 8: cmd_mcp_tunnel_stop & mcp-tunnel stop dispatch... "
     }
     stop_out1=$(cmd_mcp_tunnel stop dev)
     stop_out2=$(cmd_mcp_tunnel_stop dev)
-    if echo "$stop_out1" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated" && \
-       echo "$stop_out2" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated"; then
+    if echo "$stop_out1" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated" &&
+        echo "$stop_out2" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated"; then
         exit 0
     fi
     exit 1

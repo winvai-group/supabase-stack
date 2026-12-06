@@ -61,8 +61,10 @@ echo -n "Test 1: studio.sh credentials presenter & export_dev_ca mock... "
         return 0
     }
     out=$(show_studio_credentials)
-    if echo "$out" | grep -q "Supabase Studio Access & Credentials" && \
-       echo "$out" | grep -q "dev.supabase.local"; then
+    out_custom=$(TARGET_HTTPS_PORT=8443 show_studio_credentials)
+    if echo "$out" | grep -q "Supabase Studio Access & Credentials" &&
+        echo "$out" | grep -q "dev.supabase.local" &&
+        echo "$out_custom" | grep -q "https://dev.supabase.local:8443/"; then
         tmp_ca=$(mktemp /tmp/supa_test_ca_XXXXXX)
         export_dev_ca "$tmp_ca" >/dev/null 2>&1
         rm -f "$tmp_ca"
@@ -149,9 +151,10 @@ echo -n "Test 5: upstream.sh utility dispatchers & key management mock... "
 )
 echo "PASS"
 
-# 6. Test deploy.sh & verify.sh mock workflows
-echo -n "Test 6: deploy.sh & verify.sh orchestration workflow mock... "
+# 6. Test deploy.sh & verify.sh mock workflows & OS validation policy
+echo -n "Test 6: deploy.sh & verify.sh orchestration workflow & Ubuntu 24.04/26.04 guard... "
 (
+    os_gate_ok=1
     remote_exec() {
         echo "DEPLOY_OK"
         return 0
@@ -161,19 +164,26 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow mock... "
         return 0
     }
     remote_sudo() {
+        local cmd="$1"
+        if echo "$cmd" | grep -q "REQ_OS_VERSIONS='24.04 26.04'" &&
+            echo "$cmd" | grep -q "Unsupported OS" &&
+            ! echo "$cmd" | grep -qE 'dnf|centos|rhel|almalinux'; then
+            os_gate_ok=0
+        fi
         return 0
     }
     remote_copy() {
         return 0
     }
     remote_stream_in() {
-        cat > /dev/null
+        cat >/dev/null
         return 0
     }
     export SKIP_IMAGE_CACHE=1
     v_dir=$(resolve_local_vendor_dir)
     if [[ -d "$v_dir" ]]; then
         prepare_target_host 1 0 >/dev/null 2>&1
+        [[ "$os_gate_ok" -eq 0 ]] || exit 1
         sync_project_files >/dev/null 2>&1
         configure_target_env >/dev/null 2>&1
         start_target_stack >/dev/null 2>&1

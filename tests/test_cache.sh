@@ -22,8 +22,8 @@ load_config "${SCRIPT_DIR}/../config/supabase-stack.conf"
 
 # 1. Test Git ignore policy for cache directory
 echo -n "Test 1: Git ignore policy for cache directory... "
-if git check-ignore -q "${SCRIPT_DIR}/../cache/certs/stage/letsencrypt-certs.tar.gz" 2>/dev/null && \
-   git check-ignore -q "${SCRIPT_DIR}/../cache/images/test.tar" 2>/dev/null; then
+if git check-ignore -q "${SCRIPT_DIR}/../cache/certs/stage/letsencrypt-certs.tar.gz" 2>/dev/null &&
+    git check-ignore -q "${SCRIPT_DIR}/../cache/images/test.tar" 2>/dev/null; then
     echo "PASS"
 else
     echo "FAIL (cache files must be ignored by git)"
@@ -56,8 +56,8 @@ fi
 # 3. Test CLI cert-status output
 echo -n "Test 3: CLI cert-status output... "
 cert_status_out=$("$BIN" -e stage cert-status)
-if echo "$cert_status_out" | grep -q "SSL Certificate Cache Status" && \
-   echo "$cert_status_out" | grep -q "VALID (Active & Unexpired)"; then
+if echo "$cert_status_out" | grep -q "SSL Certificate Cache Status" &&
+    echo "$cert_status_out" | grep -q "VALID (Active & Unexpired)"; then
     echo "PASS"
 else
     echo "FAIL (Unexpected cert-status output)"
@@ -87,10 +87,10 @@ fi
 # 6. Test caching commands documented in help
 echo -n "Test 6: Caching commands in help output... "
 help_out=$("$BIN" --help)
-if echo "$help_out" | grep -q "backup-certs" && \
-   echo "$help_out" | grep -q "restore-certs" && \
-   echo "$help_out" | grep -q "cache-images" && \
-   echo "$help_out" | grep -q "update-images"; then
+if echo "$help_out" | grep -q "backup-certs" &&
+    echo "$help_out" | grep -q "restore-certs" &&
+    echo "$help_out" | grep -q "cache-images" &&
+    echo "$help_out" | grep -q "update-images"; then
     echo "PASS"
 else
     echo "FAIL (Caching commands missing from help)"

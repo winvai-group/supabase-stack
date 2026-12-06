@@ -44,10 +44,31 @@ STACK_ENABLE_CUSTOM_EMAIL="true"
 MCP_MODE="disabled"
 MCP_LOCAL_PORT=8000
 
+# Upstream Vendor Repository Synchronization (--update-supabase-master)
+# SUPABASE_UPSTREAM_REPO: Official Supabase Git URL (SSH default)
+# SUPABASE_UPSTREAM_REF: Optional branch, tag, or commit (empty = track upstream HEAD)
+# SUPABASE_UPSTREAM_DEPTH: Shallow clone/fetch depth (1 = shallow, 0 = full history)
+SUPABASE_UPSTREAM_REPO="git@github.com:supabase/supabase.git"
+SUPABASE_UPSTREAM_REF=""
+SUPABASE_UPSTREAM_DEPTH=1
+
 # Docker Hub registry mirror for fast, throttle-free image downloads
 # Recommended for environments with ISP/DPI throttling or bandwidth restrictions
 # Default: "https://dockerhub.timeweb.cloud" (leave empty to use official docker.io)
 DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
+
+# Edge Proxy Public Port Binding & Host Port Conflict Policy
+# HTTP_PORT / HTTPS_PORT: Public ports bound by supabase-nginx (defaults: 80 / 443)
+# PROXY_BIND_ADDR: Interface IP for supabase-nginx port binding (default: 0.0.0.0;
+#                  set to 127.0.0.1 when terminating TLS behind an external proxy)
+# PORT_CONFLICT_POLICY: Action when another host process owns HTTP_PORT/HTTPS_PORT:
+#   "fail"            - Default (100% host-neutral): abort before compose up with PID diagnostics
+#   "stop-host-nginx" - Opt-in: stop & disable systemd nginx.service if it owns the port(s);
+#                       fails safely if any other service (e.g. caddy, apache2) owns the port
+HTTP_PORT="80"
+HTTPS_PORT="443"
+PROXY_BIND_ADDR="0.0.0.0"
+PORT_CONFLICT_POLICY="fail"
 
 # ------------------------------------------------------------------------------
 # 2. Global SMTP Relay Configuration (Default)

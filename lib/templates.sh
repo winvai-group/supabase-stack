@@ -28,7 +28,7 @@ deploy_email_templates() {
     tmp_conf=$(mktemp /tmp/supa_tpl_conf_XXXXXX)
 
     local templates_port="${DEFAULT_TEMPLATES_PORT:-8088}"
-    cat <<EOF > "$tmp_conf"
+    cat <<EOF >"$tmp_conf"
 # Custom Email Templates Internal HTTP Provider
 server {
     listen ${templates_port};

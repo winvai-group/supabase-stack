@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# .agents/hooks/git-hooks/pre-push - Tri-Branch Pre-Push Governance Gate
+# ==============================================================================
+set -Eeuo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+
+echo "=== Running Supabase Stack Pre-Push Verification Gate ==="
+
+# 1. Guard direct pushes to protected branches (require PR workflow unless bootstrap override)
+while read -r local_ref _local_sha remote_ref _remote_sha; do
+    [[ -z "$remote_ref" ]] && continue
+    case "$remote_ref" in
+        refs/heads/main | refs/heads/stage)
+            if [[ "${ALLOW_PROTECTED_BRANCH_PUSH:-0}" != "1" ]]; then
+                echo "=== [PRE-PUSH ERROR] Direct push to protected branch '${remote_ref#refs/heads/}' is blocked! ===" >&2
+                echo "Use the PR promotion workflow (make promote-stage / make release-pr)," >&2
+                echo "or set ALLOW_PROTECTED_BRANCH_PUSH=1 for initial repository bootstrap." >&2
+                exit 1
+            fi
+            ;;
+    esac
+done
+
+# 2. Fast quality & audit gate before pushing
+if [[ -f "${REPO_ROOT}/.agents/scripts/audit-secrets.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/audit-secrets.sh"
+fi
+if [[ -f "${REPO_ROOT}/.agents/scripts/audit-magic-numbers.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/audit-magic-numbers.sh"
+fi
+if [[ -f "${REPO_ROOT}/.agents/scripts/audit-github.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/audit-github.sh"
+fi
+if [[ -f "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh" ]]; then
+    bash "${REPO_ROOT}/.agents/scripts/check-readme-sync.sh"
+fi
+
+echo "=== [PRE-PUSH PASSED] Remote push allowed ==="
+exit 0

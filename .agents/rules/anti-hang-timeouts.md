@@ -6,7 +6,7 @@ description: "Mandatory explicit timeout policy and anti-hang guarantees for all
 # Anti-Hang & Timeout Invariant Rule
 
 1. **Mandatory Explicit Timeouts on All Network Operations**:
-   Every command involving network operations (SSH, SCP, curl, wget, ping, socket connections, apt, dnf) MUST be wrapped with an explicit, aggressive timeout:
+   Every command involving network operations (SSH, SCP, curl, wget, ping, socket connections, apt) MUST be wrapped with an explicit, aggressive timeout:
    - Use `timeout <N>s <command>` (e.g. `timeout 15s ssh ...`).
    - Use protocol-level flags:
      - SSH: `ssh -o ConnectTimeout=5 -o ServerAliveInterval=3 -o ServerAliveCountMax=2`

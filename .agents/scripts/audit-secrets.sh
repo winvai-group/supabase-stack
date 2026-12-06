@@ -41,7 +41,7 @@ if [[ -f "$SIGNATURES_FILE" ]]; then
     while IFS= read -r sig || [[ -n "$sig" ]]; do
         [[ -z "$sig" || "$sig" =~ ^[[:space:]]*# ]] && continue
         BANNED_REGEXES+=("$sig")
-    done < "$SIGNATURES_FILE"
+    done <"$SIGNATURES_FILE"
 fi
 
 # 3. Scan all tracked files in git (excluding binary files, cache, and supabase-master)

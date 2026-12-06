@@ -14,7 +14,7 @@ echo "=== Running Configuration Tests ==="
 # 1. Test loading valid config file
 echo -n "Test 1: Load active configuration... "
 load_config "${SCRIPT_DIR}/../config/supabase-stack.conf"
-if [[ -n "${DEV_HOST:-}" && ( -n "${STAGE_HOST:-}" || -n "${PROD_HOST:-}" ) ]]; then
+if [[ -n "${DEV_HOST:-}" && (-n "${STAGE_HOST:-}" || -n "${PROD_HOST:-}") ]]; then
     echo "PASS"
 else
     echo "FAIL"
@@ -125,15 +125,15 @@ echo "PASS (PORT=$TARGET_PORT)"
 # 8. Test config example template invariants (single immutable *_PORT per env, no hardening/monitoring)
 echo -n "Test 8: Template invariants (single *_PORT per env, zero hardening/monitoring)... "
 example_file="${SCRIPT_DIR}/../config/supabase-stack.conf.example"
-if grep -q "^SSH_PORT=" "$example_file" || \
-   grep -qE "^(DEV|STAGE|PROD)_(SSH_DEFAULT_PORT|SSH_CUSTOM_PORT|DEPLOYED)=" "$example_file" || \
-   grep -qE "^(SERVER_PROFILE|MONITORING_ENGINE|TELEGRAM_BOT_TOKEN)=" "$example_file"; then
+if grep -q "^SSH_PORT=" "$example_file" ||
+    grep -qE "^(DEV|STAGE|PROD)_(SSH_DEFAULT_PORT|SSH_CUSTOM_PORT|DEPLOYED)=" "$example_file" ||
+    grep -qE "^(SERVER_PROFILE|MONITORING_ENGINE|TELEGRAM_BOT_TOKEN)=" "$example_file"; then
     echo "FAIL (Legacy hardening, monitoring, or port migration variables found in example config!)"
     exit 1
 fi
-if grep -q "^DEV_PORT=" "$example_file" && \
-   grep -q "^STAGE_PORT=" "$example_file" && \
-   grep -q "^PROD_PORT=" "$example_file"; then
+if grep -q "^DEV_PORT=" "$example_file" &&
+    grep -q "^STAGE_PORT=" "$example_file" &&
+    grep -q "^PROD_PORT=" "$example_file"; then
     echo "PASS"
 else
     echo "FAIL (Missing DEV_PORT, STAGE_PORT, or PROD_PORT in example config!)"

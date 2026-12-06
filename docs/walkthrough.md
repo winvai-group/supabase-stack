@@ -8,27 +8,28 @@ The **Supabase Stack** self-hosting deployment service has been built, tested, e
 
 ### Architecture & Immutability
 - Preserved all upstream vendor sources in `supabase-master/docker/*` completely untouched.
-- Modular, single-responsibility libraries (< 300–400 lines each) in [`lib/`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib):
-  - [`lib/common.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/common.sh): Strict error traps, colorized logging, millisecond-precision backups (`YYYYMMDD_HHMMSS_mmm`), explicit network timeouts.
-  - [`lib/constants.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/constants.sh): Single source of truth for standard network ports, operational timeouts, file permissions, and upstream endpoints.
-  - [`lib/known_hosts.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/known_hosts.sh): Automated safe known_hosts remediation, targeted entry pruning via `ssh-keygen -R`, and non-blocking keyscan without wiping unrelated hosts.
-  - [`lib/config.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/config.sh): Configuration loader and environment profile resolver (`dev`, `stage`, `prod`) with centralized Jump Host resolution.
-  - [`lib/cli.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/cli.sh): CLI argument parsing, usage rendering, and orchestrator dispatch helpers keeping the master entrypoint strictly under 200 lines.
-  - [`lib/ssh.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh.sh): Unified SSH facade coordinating authentication and transport layers.
-  - [`lib/ssh_auth.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh_auth.sh): Ephemeral AskPass helpers and SSH/SCP option builders.
-  - [`lib/ssh_transport.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssh_transport.sh): Non-blocking SSH/SCP execution, Base64-encoded remote sudo execution, streaming, and graceful reboot recovery.
-  - [`lib/docker.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/docker.sh): Docker Compose abstraction and container inspection delegating to upstream wrappers.
-  - [`lib/ssl.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/ssl.sh): OpenSSL self-signed certificate generation with Subject Alternative Names (SAN) for dev, and automated Let's Encrypt for stage/prod.
-  - [`lib/templates.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/templates.sh): Responsive email templates deployment and GoTrue internal HTTP provider integration.
-  - [`lib/superuser.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/superuser.sh): Non-superuser access enforcer, public schema ownership reassigner, and Studio MCP role configurator.
-  - [`lib/mask.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/mask.sh): Real-time secret masking filter replacing passwords, tokens, and keys with `**************** [MASKED]`.
-  - [`lib/upstream.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/upstream.sh): Upstream Docker script and utility flag dispatcher with reusable masked runners (`setup.sh`, `run.sh`, `update.sh`, `reset.sh`, `generate-keys.sh`, `add-new-auth-keys.sh`, `rotate-new-api-keys.sh`, `upgrade-pg17.sh`, `db-passwd.sh`, `reassign-owner.sh`).
-  - [`lib/studio.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/studio.sh): Studio credentials extractor and Windows 11 browser access helpers.
-  - [`lib/deploy.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/deploy.sh): Remote machine bootstrapper with automated IPv4 prioritization, DNS optimization, and online LVM disk expansion.
-  - [`lib/verify.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/verify.sh): End-to-end service integration and health probe engine.
-  - [`lib/hosts.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/hosts.sh): Developer workstation `/etc/hosts` & Windows 11 `hosts` helper supporting dev, stage, and prod.
-  - [`lib/telegram_sec.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/telegram_sec.sh): Watchdog daemon configuration, test alert dispatcher, and bot lifecycle controller.
-  - [`lib/telegram_deploy.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/telegram_deploy.sh): Systemd deployment and environment preparation for the interactive Telegram bot daemon.
+- Modular, single-responsibility libraries (< 300–400 lines each) in [`lib/`](../lib):
+  - [`lib/common.sh`](../lib/common.sh): Strict error traps, colorized logging, millisecond-precision backups (`YYYYMMDD_HHMMSS_mmm`), explicit network timeouts.
+  - [`lib/constants.sh`](../lib/constants.sh): Single source of truth for standard network ports, operational timeouts, file permissions, and upstream endpoints.
+  - [`lib/known_hosts.sh`](../lib/known_hosts.sh): Automated safe known_hosts remediation, targeted entry pruning via `ssh-keygen -R`, and non-blocking keyscan without wiping unrelated hosts.
+  - [`lib/config.sh`](../lib/config.sh): Configuration loader and environment profile resolver (`dev`, `stage`, `prod`) with centralized Jump Host resolution and port policy validation.
+  - [`lib/cli.sh`](../lib/cli.sh): CLI argument parsing, usage rendering, and orchestrator dispatch helpers keeping the master entrypoint strictly under 200 lines.
+  - [`lib/ssh.sh`](../lib/ssh.sh): Unified SSH facade coordinating authentication and transport layers.
+  - [`lib/ssh_auth.sh`](../lib/ssh_auth.sh): Ephemeral AskPass helpers and SSH/SCP option builders.
+  - [`lib/ssh_transport.sh`](../lib/ssh_transport.sh): Non-blocking SSH/SCP execution, Base64-encoded remote sudo execution, streaming, and graceful reboot recovery.
+  - [`lib/docker.sh`](../lib/docker.sh): Docker Compose abstraction and container inspection delegating to upstream wrappers.
+  - [`lib/docker_perimeter.sh`](../lib/docker_perimeter.sh): Autonomous `DOCKER-USER` container perimeter isolation protecting published internal ports while remaining host-firewall neutral.
+  - [`lib/port_guard.sh`](../lib/port_guard.sh): Edge proxy port conflict preflight (`HTTP_PORT`/`HTTPS_PORT`) and `PORT_CONFLICT_POLICY` enforcement before `docker compose up`.
+  - [`lib/ssl.sh`](../lib/ssl.sh): OpenSSL self-signed certificate generation with Subject Alternative Names (SAN) for dev, and automated Let's Encrypt for stage/prod.
+  - [`lib/templates.sh`](../lib/templates.sh): Responsive email templates deployment and GoTrue internal HTTP provider integration.
+  - [`lib/superuser.sh`](../lib/superuser.sh): Non-superuser access enforcer, public schema ownership reassigner, and Studio MCP role configurator.
+  - [`lib/mask.sh`](../lib/mask.sh): Real-time secret masking filter replacing passwords, tokens, and keys with `**************** [MASKED]`.
+  - [`lib/mcp.sh`](../lib/mcp.sh) & [`lib/mcp_tunnel.sh`](../lib/mcp_tunnel.sh): Model Context Protocol (MCP) Envoy RBAC configuration, AI client config generation, and SSH tunnel lifecycle management.
+  - [`lib/upstream.sh`](../lib/upstream.sh): Upstream Docker script and utility flag dispatcher with reusable masked runners (`setup.sh`, `run.sh`, `update.sh`, `reset.sh`, `generate-keys.sh`, `add-new-auth-keys.sh`, `rotate-new-api-keys.sh`, `upgrade-pg17.sh`, `db-passwd.sh`, `reassign-owner.sh`).
+  - [`lib/studio.sh`](../lib/studio.sh): Studio credentials extractor and Windows 11 browser access helpers.
+  - [`lib/deploy.sh`](../lib/deploy.sh): Remote machine bootstrapper with automated IPv4 prioritization, DNS optimization, and online LVM disk expansion.
+  - [`lib/verify.sh`](../lib/verify.sh): End-to-end service integration and health probe engine.
+  - [`lib/hosts.sh`](../lib/hosts.sh): Developer workstation `/etc/hosts` & Windows 11 `hosts` helper supporting dev, stage, and prod.
 
 ### Automated Safe Known Hosts Remediation
 - Resolves `REMOTE HOST IDENTIFICATION HAS CHANGED` and `Host key verification failed` automatically when an OS is reinstalled or server recreated.
@@ -133,32 +134,33 @@ Test 2: run_docker_compose command construction... PASS
 Test 3: run_upstream dispatch delegation... PASS
 All lib/docker.sh tests passed successfully!
 
+=== Running Docker Perimeter Isolation Tests ===
+Test 1: Exported perimeter functions exist... PASS
+Test 2: Host firewall neutrality invariant (no INPUT/UFW/fail2ban/sshd changes)... PASS
+Test 3: DOCKER-USER rules, RFC1918, sysctl ip_forward, and persistence... PASS
+Test 4: configure_docker_perimeter rendered script verification... PASS
+Test 5: verify_docker_perimeter pass and fail handling... PASS
+Test 6: CLI exposes docker-perimeter/check-perimeter and excludes removed commands... PASS
+All Docker perimeter isolation tests passed successfully!
+
+=== Running Port Guard Preflight & Policy Tests ===
+Test 1: Free ports (unrelated ports 8080/22 ignored)... PASS
+Test 2: Idempotent re-run with running supabase-nginx container... PASS
+Test 3: Host nginx conflict with policy='fail' aborts with diagnostics... PASS
+Test 4: Host nginx conflict with policy='stop-host-nginx' stops nginx and passes... PASS
+Test 5: Non-nginx conflict (caddy) with policy='stop-host-nginx' fails safely... PASS
+Test 6: Invalid PORT_CONFLICT_POLICY and port validation in lib/config.sh... PASS
+Test 7: Compose overlay PROXY_BIND_ADDR and verify.sh dynamic HTTPS_PORT... PASS
+All port guard unit tests passed successfully!
+
 === Running Core Modules Unit & Mock Tests ===
 Test 1: studio.sh credentials presenter & export_dev_ca mock... PASS
 Test 2: superuser.sh non-superuser enforcement & MCP role... PASS
-Test 3: templates.sh email templates deployment mock... ===> Deploying custom email templates to 192.0.2.10:/opt/supabase-project
-[INFO] Custom email templates deployed and GoTrue environment variables updated.
-PASS
-Test 4: users_sec.sh access user detection & configuration mock... PASS
-Test 5: sshd_sec.sh SSH port migration & verification mock... PASS
-Test 6: firewall_sec.sh perimeter & close_old_ssh_port mock... PASS
-Test 7: monitoring_sec.sh VictoriaMetrics & exporter mock... PASS
-Test 8: telegram_sec.sh watchdog & bot management mock... PASS
-Test 9: upstream.sh utility dispatchers & key management mock... PASS
-Test 10: deploy.sh & verify.sh orchestration workflow mock... PASS
-Test 11: harden.sh master entrypoint orchestration mock... PASS
+Test 3: templates.sh email templates deployment mock... PASS
+Test 4: docker_perimeter.sh DOCKER-USER isolation & verify mock... PASS
+Test 5: upstream.sh utility dispatchers & key management mock... PASS
+Test 6: deploy.sh & verify.sh orchestration workflow mock... PASS
 All core modules unit & mock tests passed successfully!
-
-=== Running Security Hardening Unit Tests ===
-Test 1: User security policy invariant... PASS
-Test 2: SSH custom port migration configuration... PASS
-Test 3: Standalone 3-port perimeter & DOCKER-USER isolation... PASS
-Test 4: VictoriaMetrics monitoring configuration... PASS
-Test 5: Supabase container exporter syntax... PASS
-Test 6: Python Watchdog & Multi-Host Bot compilation... PASS
-Test 7: CLI help documentation includes harden & tg-bot... PASS
-Test 8: harden_target_host orchestrator mock execution... PASS
-All security hardening unit tests passed successfully!
 
 === Running Antigravity Catalog & Structure Tests ===
 Test 1: AGENTS.md existence... PASS
@@ -206,40 +208,10 @@ All SSH & known hosts tests passed successfully!
 ================================================================================
            Supabase Stack Script Code Coverage & Usage Audit
 ================================================================================
-Total Shell Modules:     26
-Total Defined Functions: 101
-Total Function Lines:    3963 lines
-Active / Useful Code:    101/101 functions (100.0% code utility)
-Directly Tested in CI:   101/101 functions (100.0% test suite coverage)
---------------------------------------------------------------------------------
-Module                   Funcs    Active   Tested   Dead     Utility % 
---------------------------------------------------------------------------------
-cache_certs.sh           6        6        6        0        100.0%
-cache_images.sh          8        8        8        0        100.0%
-cli.sh                   7        7        7        0        100.0%
-common.sh                10       10       10       0        100.0%
-config.sh                4        4        4        0        100.0%
-deploy.sh                5        5        5        0        100.0%
-docker.sh                3        3        3        0        100.0%
-firewall_sec.sh          2        2        2        0        100.0%
-harden.sh                4        4        4        0        100.0%
-hosts.sh                 3        3        3        0        100.0%
-known_hosts.sh           4        4        4        0        100.0%
-mask.sh                  2        2        2        0        100.0%
-monitoring_sec.sh        1        1        1        0        100.0%
-preflight.sh             2        2        2        0        100.0%
-ssh_auth.sh              5        5        5        0        100.0%
-ssh_transport.sh         8        8        8        0        100.0%
-sshd_sec.sh              2        2        2        0        100.0%
-ssl.sh                   2        2        2        0        100.0%
-studio.sh                2        2        2        0        100.0%
-superuser.sh             2        2        2        0        100.0%
-telegram_deploy.sh       1        1        1        0        100.0%
-telegram_sec.sh          3        3        3        0        100.0%
-templates.sh             1        1        1        0        100.0%
-upstream.sh              11       11       11       0        100.0%
-users_sec.sh             2        2        2        0        100.0%
-verify.sh                1        1        1        0        100.0%
+Total Shell Modules:     23
+Total Defined Functions: 94
+Active / Useful Code:    94/94 functions (100.0% code utility)
+Directly Tested in CI:   94/94 functions (100.0% test suite coverage)
 ================================================================================
 
 ✅ Zero dead code! All defined functions are actively referenced or tested.
@@ -364,5 +336,5 @@ Password:       <STUDIO_PASSWORD>
 ---
 
 ## 3. Bilingual Documentation
-- Canonical English documentation: [`README.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README.md)
-- Complete Russian documentation with table of contents: [`README_RU.md`](file:///home/antigravity/antigtavity-projects/supabase-stack/README_RU.md)
+- Canonical English documentation: [`README.md`](../README.md)
+- Complete Russian documentation with table of contents: [`README_RU.md`](../README_RU.md)

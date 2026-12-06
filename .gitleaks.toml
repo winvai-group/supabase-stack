@@ -1,0 +1,21 @@
+title = "Supabase Stack Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow documentation placeholders, test fixtures, and template examples"
+paths = [
+  '''^config/supabase-stack\.conf\.example$''',
+  '''^config/\.secret_signatures\.example$''',
+  '''^tests/''',
+  '''^README(_RU)?\.md$''',
+  '''^docs/''',
+  '''^\.gitleaks\.toml$'''
+]
+regexes = [
+  '''\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]''',
+  '''your-super-secret''',
+  '''smtp_password_here''',
+  '''(dev|stage|prod)_password_placeholder'''
+]

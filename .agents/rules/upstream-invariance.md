@@ -15,4 +15,4 @@ description: "Strict prohibition against modifying upstream vendor scripts and a
    - All custom Docker Compose services or modifications must be defined as overrides in `overlays/docker-compose.custom.yml`.
    - All credential generation, masking filters, and environment generation must be implemented in `lib/*.sh`.
    - All custom configurations must reside in `config/` or `templates/`.
-   - The master orchestrator [`bin/supabase-stack`](file:///home/antigravity/antigtavity-projects/supabase-stack/bin/supabase-stack) wraps upstream scripts via [`lib/upstream.sh`](file:///home/antigravity/antigtavity-projects/supabase-stack/lib/upstream.sh) while preserving upstream semantics.
+   - The master orchestrator [`bin/supabase-stack`](../../bin/supabase-stack) wraps upstream scripts via [`lib/upstream.sh`](../../lib/upstream.sh) while preserving upstream semantics.
