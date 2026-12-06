@@ -242,7 +242,8 @@ echo -n "Test 8: netstat fallback & start_target_stack preflight abort before co
     ensure_stack_images_ready() { compose_called=1; }
     remote_exec_live() { compose_called=1; }
     remote_exec() {
-        compose_called=1; return 1
+        compose_called=1
+        return 1
     }
     if start_target_stack >/dev/null 2>&1; then
         exit 1

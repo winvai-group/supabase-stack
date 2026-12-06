@@ -66,10 +66,11 @@ git -C "${SEED_DIR}" commit -q -m "upstream update v2"
 git -C "${SEED_DIR}" push -q origin master >/dev/null 2>&1
 COMMIT_2="$(git -C "${SEED_DIR}" rev-parse --short HEAD)"
 
-if update_supabase_master --dir "${TARGET_DIR}" --repo "file://${UPSTREAM_BARE}" --depth 0 >/dev/null 2>&1 &&
-    [[ "$(git -C "${TARGET_DIR}" rev-parse --short HEAD)" == "${COMMIT_2}" &&
-        "${COMMIT_1}" != "${COMMIT_2}" &&
-        "$(cat "${TARGET_DIR}/docker/VERSION_TEST")" == "v2" ]]; then
+update_rc=0
+update_supabase_master --dir "${TARGET_DIR}" --repo "file://${UPSTREAM_BARE}" --depth 0 >/dev/null 2>&1 || update_rc=$?
+head_short="$(git -C "${TARGET_DIR}" rev-parse --short HEAD)"
+ver_test="$(cat "${TARGET_DIR}/docker/VERSION_TEST")"
+if [[ "$update_rc" -eq 0 && "$head_short" == "${COMMIT_2}" && "${COMMIT_1}" != "${COMMIT_2}" && "$ver_test" == "v2" ]]; then
     echo "PASS"
 else
     echo "FAIL"
