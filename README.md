@@ -57,7 +57,9 @@ Supabase Stack is a 100% standalone, autonomous, reproducible self-hosted Supaba
 - **Complete Working Flags Implementation**: The orchestrator exposes all operational flags from upstream vendor scripts (`run.sh`, `setup.sh`, `update.sh`, `reset.sh`, `utils/*.sh`) along with specialized flags for Docker perimeter isolation, caching, certificate management, Jump Host routing, and Windows 11 host integration.
 - **Autonomous Docker Perimeter Isolation (`DOCKER-USER`)**:
   - Docker's `PREROUTING` NAT rules bypass host firewalls (UFW/firewalld) for published container ports (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`).
-  - `lib/docker_perimeter.sh` autonomously enables `net.ipv4.ip_forward=1`, configures `DOCKER-USER` to permit `ESTABLISHED,RELATED`, `127.0.0.1/32`, RFC1918 private subnets, and `HTTP_PORT`/`HTTPS_PORT` from WAN, and drops all other external container ingress (`-j DROP`) — without ever touching host `INPUT`, SSH, fail2ban, UFW, or firewalld.
+  - `lib/docker_perimeter.sh` autonomously enables `net.ipv4.ip_forward=1`, configures `DOCKER-USER` to permit `ESTABLISHED,RELATED`, `127.0.0.1/32`, RFC1918 private subnets, and `HTTP_PORT`/`HTTPS_PORT` from WAN, and drops all other external container ingress (`-j DROP`) via the host-firewall-neutral systemd unit `supabase-docker-perimeter.service` (`/usr/local/sbin/supabase-docker-perimeter.sh`) — without ever touching host `INPUT`/`OUTPUT`, SSH, fail2ban, UFW, firewalld, or installing `ufw`-conflicting persistent netfilter packages.
+- **Hardened File Security, Asymmetric Auth & Toggle Enforcement**:
+  - Enforces strict `0600` permissions on `.env`, `.env.bak.*`, and TLS private keys (`privkey.pem`, `local-ca.key`), removes leftover `.old` artifacts, uses Python 3 atomic key-value updates (safe for arbitrary special characters), preserves asymmetric ES256/JWKS & email template variables in `overlays/docker-compose.custom.yml`, and honors `STACK_COMPOSE_OVERRIDES`, `STACK_ENABLE_CUSTOM_EMAIL`, `STACK_ENABLE_S3_PROTOCOL`, and `CERTBOT_EMAIL` validation.
 - **Local SSL Certificate Caching (Stage & Prod)**: Automated local caching of Let's Encrypt certificates, accounts, and DH parameters (gitignored in `cache/certs/`) to prevent ACME rate limit exhaustion (`too many certificates issued`) during frequent redeployments.
 - **Local Container Image Caching (Dev)**: Automated caching and streaming of stack container image tarballs (gitignored in `cache/images/`) directly over SSH to accelerate repeated clean-state dev testing, with on-demand refresh (`--update-images`).
 - **Windows 11 Studio Integration**: Built-in helpers to configure Windows 11 host resolution (`C:\Windows\System32\drivers\etc\hosts`) and export the Dev Root CA for instant browser trust.
@@ -196,7 +198,9 @@ supabase-stack/
 │   ├── test_preflight.sh         # Constants & pre-flight mirror sweep tests
 │   ├── test_mcp.sh               # Model Context Protocol (MCP) unit tests
 │   ├── test_ssh.sh               # Remote connectivity and jump-host tests
+│   ├── test_security_remediations.sh # Security, permissions, overlay & toggle tests
 │   ├── test_readme_sync.sh       # Documentation & bilingual sync unit tests
+│   ├── live_server_smoke.sh      # Opt-in live-server end-to-end smoke & perimeter suite
 │   ├── coverage_analyzer.py      # Code coverage & dead-code analyzer
 │   └── run_all.sh                # Test suite master runner
 ├── supabase-master/              # Official upstream Supabase repository (read-only)
@@ -649,7 +653,7 @@ Safely purges stale host keys for the target server, domain, and Jump Host from 
 ```
 
 #### `docker-perimeter` (alias: `perimeter`)
-Configures autonomous Docker container perimeter isolation on the target host via `lib/docker_perimeter.sh`: enables `net.ipv4.ip_forward=1`, configures `DOCKER-USER` to block direct WAN access to container ports (`5432`, `6543`, `8000`) while permitting `ESTABLISHED,RELATED`, `127.0.0.1/32`, RFC1918 networks, and `HTTP_PORT`/`HTTPS_PORT`, and persists rules via `netfilter-persistent` without modifying host `INPUT`, UFW, firewalld, SSH, or fail2ban.
+Configures autonomous Docker container perimeter isolation on the target host via `lib/docker_perimeter.sh`: enables `net.ipv4.ip_forward=1`, configures `DOCKER-USER` to block direct WAN access to container ports (`5432`, `6543`, `8000`) while permitting `ESTABLISHED,RELATED`, `127.0.0.1/32`, RFC1918 networks, and `HTTP_PORT`/`HTTPS_PORT`, and persists rules via the dedicated systemd unit `supabase-docker-perimeter.service` (`/usr/local/sbin/supabase-docker-perimeter.sh`) without modifying host `INPUT`/`OUTPUT`, UFW, firewalld, SSH, fail2ban, or `/etc/iptables/rules.v*`.
 ```bash
 ./bin/supabase-stack -e dev docker-perimeter
 ./bin/supabase-stack -e stage -j perimeter
@@ -657,7 +661,7 @@ Configures autonomous Docker container perimeter isolation on the target host vi
 ```
 
 #### `check-perimeter`
-Verifies active `DOCKER-USER` chain isolation, `FORWARD -> DOCKER-USER` link, trailing `DROP` policy, and `net.ipv4.ip_forward=1` on the target host.
+Verifies active `DOCKER-USER` chain isolation, `FORWARD -> DOCKER-USER` link, trailing `DROP` policy, `net.ipv4.ip_forward=1`, `supabase-docker-perimeter.service` enabled & active state, and absence of conflicting netfilter persistence packages on the target host.
 ```bash
 ./bin/supabase-stack -e dev check-perimeter
 ./bin/supabase-stack -e stage -j check-perimeter
@@ -665,7 +669,7 @@ Verifies active `DOCKER-USER` chain isolation, `FORWARD -> DOCKER-USER` link, tr
 ```
 
 #### `verify`
-Runs end-to-end integration health checks: container status, authenticated Studio HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, Storage S3 SigV4 gateway `/storage/v1/s3`, Logflare analytics `/health`, Vector collector `/health`, email templates provider, database non-superuser ownership count, Studio MCP Server isolation (verifying external WAN access is 403 Forbidden and local loopback responds when configured), and `DOCKER-USER` perimeter isolation.
+Runs a strict fail-closed end-to-end verification gate (exiting non-zero on any failure): container running/health state, `.env`/`.env.bak.*`/`privkey.pem` `0600` permissions & absence of `.old` artifacts, authenticated Studio HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/` (legacy `SERVICE_ROLE_KEY` and opaque `SUPABASE_SECRET_KEY`), asymmetric JWKS `/.well-known/jwks.json`, Storage S3 SigV4 gateway `/storage/v1/s3`, Logflare analytics `/health`, Vector collector `/health`, all 10 `GOTRUE_MAILER_*` container env vars + HTTP `200` template probes, database non-superuser ownership count, Studio MCP Server isolation (WAN `403`/`401` and loopback JSON-RPC probe when enabled), `/etc/sysctl.d/99-supabase-stack.conf` persistence (`ip_forward` + `disable_ipv6`), `DOCKER-USER` perimeter isolation, and host `ufw` preservation status.
 ```bash
 ./bin/supabase-stack -e dev verify
 ./bin/supabase-stack -e stage -j verify
@@ -673,7 +677,7 @@ Runs end-to-end integration health checks: container status, authenticated Studi
 ```
 
 #### `mcp-tunnel` / `mcp-tunnel-stop` / `mcp-config` / `mcp-status`
-Manages secure Model Context Protocol access via encrypted SSH tunnel in accordance with official Supabase self-hosting standards:
+Manages secure Model Context Protocol access via encrypted SSH tunnel (`-o ExitOnForwardFailure=yes`, with automated background loopback JSON-RPC `initialize` verification) in accordance with official Supabase self-hosting standards:
 ```bash
 # Establish secure SSH tunnel forwarding local port 8000 to remote host 127.0.0.1:8000 (foreground)
 ./bin/supabase-stack mcp-tunnel dev

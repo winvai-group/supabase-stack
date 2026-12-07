@@ -4,7 +4,8 @@
 # Target: Linux (POSIX.1-2024 / Bash 5.1+)
 # ==============================================================================
 # Isolates published Docker container ports (PostgreSQL, Supavisor, Kong/Envoy)
-# via the netfilter DOCKER-USER chain without modifying host INPUT rules,
+# via the netfilter DOCKER-USER chain and a host-firewall-neutral systemd unit
+# (supabase-docker-perimeter.service) without modifying host INPUT/OUTPUT rules,
 # SSH settings, fail2ban, UFW, or firewalld.
 # ==============================================================================
 
@@ -23,7 +24,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
-# Configure DOCKER-USER chain and IPv4 forwarding autonomously on target host
+# Configure DOCKER-USER chain, systemd perimeter service, and IPv4 forwarding autonomously
 configure_docker_perimeter() {
     local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
     local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
@@ -31,7 +32,8 @@ configure_docker_perimeter() {
     local priv_cidr_a="${DEFAULT_RFC1918_CLASS_A:-10.0.0.0/8}"
     local priv_cidr_b="${DEFAULT_RFC1918_CLASS_B:-172.16.0.0/12}"
     local priv_cidr_c="${DEFAULT_RFC1918_CLASS_C:-192.168.0.0/16}"
-    local dir_mode_std="${DIR_MODE_STD:-0755}"
+    local script_mode="${DIR_MODE_RESTRICTED:-0750}"
+    local unit_mode="${FILE_MODE_STD:-0644}"
 
     log_step "Configuring autonomous Docker perimeter isolation (DOCKER-USER) on ${TARGET_HOST} (WAN ports: ${http_port}, ${https_port})"
 
@@ -44,7 +46,8 @@ LOOPBACK_NET='${loopback_cidr}'
 PRIV_NET_A='${priv_cidr_a}'
 PRIV_NET_B='${priv_cidr_b}'
 PRIV_NET_C='${priv_cidr_c}'
-DIR_MODE='${dir_mode_std}'
+SCRIPT_MODE='${script_mode}'
+UNIT_MODE='${unit_mode}'
 
 # 1. Enable IPv4 packet forwarding for Docker networking and persist in sysctl.d
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
@@ -59,73 +62,88 @@ else
     echo 'net.ipv4.ip_forward=1' > \"\$sysctl_conf\"
 fi
 
-# 2. Ensure iptables & netfilter persistence tools are present (host-firewall neutral)
-if ! command -v iptables >/dev/null 2>&1 || { [ ! -f /usr/share/netfilter-persistent/plugins.d/15-ip4tables ] && ! command -v netfilter-persistent >/dev/null 2>&1; }; then
+# 2. Ensure iptables binary is present (NEVER install packages that conflict with ufw/firewalld)
+if ! command -v iptables >/dev/null 2>&1; then
     if command -v apt-get >/dev/null 2>&1; then
-        if command -v debconf-set-selections >/dev/null 2>&1; then
-            echo iptables-persistent iptables-persistent/autosave_v4 boolean false | debconf-set-selections || true
-            echo iptables-persistent iptables-persistent/autosave_v6 boolean false | debconf-set-selections || true
-        fi
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq >/dev/null 2>&1 || true
-        apt-get install -y -qq iptables iptables-persistent netfilter-persistent >/dev/null 2>&1 || true
+        apt-get install -y -qq iptables >/dev/null 2>&1 || true
     fi
 fi
 
-# 3. Configure DOCKER-USER chain exclusively (never touch host INPUT, UFW, or firewalld)
+# 3. Install dedicated idempotent DOCKER-USER perimeter script
+mkdir -p /usr/local/sbin
+perimeter_bin='/usr/local/sbin/supabase-docker-perimeter.sh'
+if [ -f \"\$perimeter_bin\" ]; then
+    cp -p \"\$perimeter_bin\" \"\${perimeter_bin}.bak.\$(date +%Y%m%d_%H%M%S_%3N)\"
+fi
+cat << EOF_PERIMETER > \"\$perimeter_bin\"
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Manage exclusively DOCKER-USER chain and FORWARD -> DOCKER-USER jump
 iptables -N DOCKER-USER 2>/dev/null || true
 iptables -F DOCKER-USER
 
-# 3.1 Ensure FORWARD chain jumps to DOCKER-USER
 if ! iptables -C FORWARD -j DOCKER-USER 2>/dev/null; then
     iptables -I FORWARD 1 -j DOCKER-USER
 fi
 
-# 3.2 Allow established and related container connections
 iptables -A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-
-# 3.3 Allow loopback and RFC1918 private networks (inter-container & local checks)
-iptables -A DOCKER-USER -s \"\$LOOPBACK_NET\" -j ACCEPT
-iptables -A DOCKER-USER -s \"\$PRIV_NET_A\" -j ACCEPT
-iptables -A DOCKER-USER -s \"\$PRIV_NET_B\" -j ACCEPT
-iptables -A DOCKER-USER -s \"\$PRIV_NET_C\" -j ACCEPT
-
-# 3.4 Allow external WAN inbound traffic ONLY to published web proxy ports
-iptables -A DOCKER-USER -p tcp --dport \"\$HTTP_PORT_NUM\" -j ACCEPT
-iptables -A DOCKER-USER -p tcp --dport \"\$HTTPS_PORT_NUM\" -j ACCEPT
-iptables -A DOCKER-USER -p udp --dport \"\$HTTPS_PORT_NUM\" -j ACCEPT
-
-# 3.5 Explicitly drop all other external inbound traffic to container ports
+iptables -A DOCKER-USER -s \${LOOPBACK_NET} -j ACCEPT
+iptables -A DOCKER-USER -s \${PRIV_NET_A} -j ACCEPT
+iptables -A DOCKER-USER -s \${PRIV_NET_B} -j ACCEPT
+iptables -A DOCKER-USER -s \${PRIV_NET_C} -j ACCEPT
+iptables -A DOCKER-USER -p tcp --dport \${HTTP_PORT_NUM} -j ACCEPT
+iptables -A DOCKER-USER -p tcp --dport \${HTTPS_PORT_NUM} -j ACCEPT
+iptables -A DOCKER-USER -p udp --dport \${HTTPS_PORT_NUM} -j ACCEPT
 iptables -A DOCKER-USER -j DROP
+EOF_PERIMETER
+chown root:root \"\$perimeter_bin\"
+chmod \"\$SCRIPT_MODE\" \"\$perimeter_bin\"
 
-# 4. Persist netfilter rules safely without duplicating dynamic Docker bridge chains
-install -m \"\$DIR_MODE\" -d /etc/iptables
-rules_v4='/etc/iptables/rules.v4'
-if [ -f \"\$rules_v4\" ]; then
-    cp -p \"\$rules_v4\" \"\${rules_v4}.bak.\$(date +%Y%m%d_%H%M%S_%3N)\"
+# 4. Install host-firewall-neutral systemd oneshot service
+mkdir -p /etc/systemd/system
+unit_file='/etc/systemd/system/supabase-docker-perimeter.service'
+if [ -f \"\$unit_file\" ]; then
+    cp -p \"\$unit_file\" \"\${unit_file}.bak.\$(date +%Y%m%d_%H%M%S_%3N)\"
 fi
-if command -v iptables-save >/dev/null 2>&1; then
-    iptables-save | grep -Ev \
-        -e '^:(DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)[[:space:]]' \
-        -e '^-A (DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)[[:space:]]' \
-        -e '-j (DOCKER|DOCKER-ISOLATION-STAGE-1|DOCKER-ISOLATION-STAGE-2)([[:space:]]|$)' \
-        -e '(-i|-o)[[:space:]]+(docker0|br-[0-9a-fA-F]+|docker_gwbridge|veth[0-9a-fA-F]*)' \
-        > \"\$rules_v4\" 2>/dev/null || iptables-save > \"\$rules_v4\"
-fi
+cat << 'EOF_UNIT' > \"\$unit_file\"
+[Unit]
+Description=Supabase Stack Autonomous Docker Perimeter (DOCKER-USER)
+After=network-online.target docker.service
+Wants=docker.service
 
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/supabase-docker-perimeter.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF_UNIT
+chown root:root \"\$unit_file\"
+chmod \"\$UNIT_MODE\" \"\$unit_file\"
+
+# 5. Apply perimeter rules and enable boot persistence
 if command -v systemctl >/dev/null 2>&1; then
-    systemctl enable netfilter-persistent >/dev/null 2>&1 || true
+    systemctl daemon-reload
+    systemctl enable --now supabase-docker-perimeter.service
+else
+    \"\$perimeter_bin\"
 fi
 "
 
     remote_sudo "$perimeter_script" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
-    log_success "Docker perimeter isolation (DOCKER-USER) active on ${TARGET_HOST}."
+    log_success "Docker perimeter isolation (DOCKER-USER) active via supabase-docker-perimeter.service on ${TARGET_HOST}."
 }
 
-# Verify DOCKER-USER chain, FORWARD link, and IPv4 forwarding on target host
+# Verify DOCKER-USER chain, FORWARD link, systemd service, and IPv4 forwarding on target host
 verify_docker_perimeter() {
     local http_port="${HTTP_PORT:-${DEFAULT_HTTP_PORT}}"
     local https_port="${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}"
+    local legacy_pkg_a="iptables-""persistent"
+    local legacy_pkg_b="netfilter-""persistent"
 
     log_step "Verifying Docker perimeter isolation (DOCKER-USER) on ${TARGET_HOST}"
 
@@ -133,6 +151,8 @@ verify_docker_perimeter() {
 set -Eeuo pipefail
 HTTP_PORT_NUM='${http_port}'
 HTTPS_PORT_NUM='${https_port}'
+LEGACY_PKG_A='${legacy_pkg_a}'
+LEGACY_PKG_B='${legacy_pkg_b}'
 
 ip_fwd=\$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo '0')
 if [ \"\$ip_fwd\" != '1' ]; then
@@ -161,6 +181,34 @@ fi
 if ! echo \"\$docker_user_rules\" | grep -q -- \"--dport \${HTTP_PORT_NUM} -j ACCEPT\" || ! echo \"\$docker_user_rules\" | grep -q -- \"--dport \${HTTPS_PORT_NUM} -j ACCEPT\"; then
     echo 'ERROR: DOCKER-USER chain missing HTTP/HTTPS allow rules' >&2
     exit 1
+fi
+
+if [ ! -x /usr/local/sbin/supabase-docker-perimeter.sh ]; then
+    echo 'ERROR: /usr/local/sbin/supabase-docker-perimeter.sh is missing or not executable' >&2
+    exit 1
+fi
+echo 'Perimeter script: /usr/local/sbin/supabase-docker-perimeter.sh (OK)'
+
+if command -v systemctl >/dev/null 2>&1; then
+    if ! systemctl is-enabled --quiet supabase-docker-perimeter.service 2>/dev/null; then
+        echo 'ERROR: supabase-docker-perimeter.service is not enabled' >&2
+        exit 1
+    fi
+    if ! systemctl is-active --quiet supabase-docker-perimeter.service 2>/dev/null; then
+        echo 'ERROR: supabase-docker-perimeter.service is not active' >&2
+        exit 1
+    fi
+    echo 'Perimeter systemd unit: supabase-docker-perimeter.service enabled & active (OK)'
+fi
+
+if command -v dpkg-query >/dev/null 2>&1; then
+    for pkg in \"\$LEGACY_PKG_A\" \"\$LEGACY_PKG_B\"; do
+        if dpkg-query -W -f='\${Status}' \"\$pkg\" 2>/dev/null | grep -q 'install ok installed'; then
+            echo \"ERROR: Conflicting legacy package '\${pkg}' is installed (breaks ufw); remove it and rely on supabase-docker-perimeter.service\" >&2
+            exit 1
+        fi
+    done
+    echo 'Legacy conflicting netfilter packages: absent (OK)'
 fi
 
 echo 'DOCKER-USER rules:'

@@ -142,6 +142,7 @@ docker volume create supabase_nginx_letsencrypt >/dev/null 2>&1 || true
 vol_path=\$(docker volume inspect supabase_nginx_letsencrypt --format '{{.Mountpoint}}')
 mkdir -p \"\$vol_path\"
 tar -xzf /tmp/supa_certs_restore.tar.gz -C \"\$vol_path\"
+find \"\$vol_path\" -type f -name 'privkey*.pem' -exec chmod ${FILE_MODE_SECURE:-0600} {} + 2>/dev/null || true
 rm -f /tmp/supa_certs_restore.tar.gz
 
 # If nginx container is running, trigger config reload

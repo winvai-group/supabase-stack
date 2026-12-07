@@ -47,6 +47,34 @@ _resolve_mcp_local_port() {
     esac
 }
 
+# List PIDs bound to or forwarding the given local MCP tunnel port
+_list_tunnel_pids() {
+    local local_port="$1"
+    local -a pids=()
+
+    if command -v lsof >/dev/null 2>&1; then
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] && pids+=("$pid")
+        done < <(lsof -ti :"${local_port}" 2>/dev/null || true)
+    fi
+
+    if [[ ${#pids[@]} -eq 0 ]] && command -v fuser >/dev/null 2>&1; then
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] && pids+=("$pid")
+        done < <(fuser "${local_port}/tcp" 2>/dev/null || true)
+    fi
+
+    if [[ ${#pids[@]} -eq 0 ]] && command -v pgrep >/dev/null 2>&1; then
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] && pids+=("$pid")
+        done < <(pgrep -f "ssh.*-L ${local_port}:" 2>/dev/null || true)
+    fi
+
+    if [[ ${#pids[@]} -gt 0 ]]; then
+        printf '%s\n' "${pids[@]}" | sort -u
+    fi
+}
+
 # CLI command: Terminate active background MCP SSH tunnel
 cmd_mcp_tunnel_stop() {
     local target_env="${TARGET_ENV:-dev}"
@@ -83,23 +111,9 @@ cmd_mcp_tunnel_stop() {
     log_step "Stopping MCP SSH tunnel on ${DEFAULT_LOOPBACK_IP}:${local_port} (${target_env})..."
 
     local -a pids=()
-    if command -v lsof >/dev/null 2>&1; then
-        while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(lsof -ti :"${local_port}" 2>/dev/null || true)
-    fi
-
-    if [[ ${#pids[@]} -eq 0 ]] && command -v fuser >/dev/null 2>&1; then
-        while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(fuser "${local_port}/tcp" 2>/dev/null || true)
-    fi
-
-    if [[ ${#pids[@]} -eq 0 ]] && command -v pgrep >/dev/null 2>&1; then
-        while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(pgrep -f "ssh.*-L ${local_port}:" 2>/dev/null || true)
-    fi
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] && pids+=("$pid")
+    done < <(_list_tunnel_pids "$local_port")
 
     if [[ ${#pids[@]} -gt 0 ]]; then
         for pid in "${pids[@]}"; do
@@ -172,26 +186,62 @@ cmd_mcp_tunnel() {
 
     local exit_code=0
     if [[ "$background" -eq 1 ]]; then
+        local pre_pids
+        pre_pids="$(_list_tunnel_pids "$local_port" || true)"
+
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                ssh -f -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+                ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
         else
-            ssh -f -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+            ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
         fi
         _cleanup_askpass_helper "$helper_path"
         if [[ $exit_code -ne 0 ]]; then
             die "Failed to establish background MCP SSH tunnel (exit code $exit_code)."
         fi
-        log_success "MCP SSH tunnel active in background on ${DEFAULT_LOOPBACK_IP}:${local_port}."
+
+        # Probe active loopback forwarding with JSON-RPC initialize (up to 5s retry loop)
+        local mcp_payload='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"supabase-stack-probe","version":"1.0"}}}'
+        local probe_ok=0
+        local probe_code="000"
+        local attempt
+        for attempt in 1 2 3 4 5; do
+            probe_code=$(curl -sS -o /dev/null -w "%{http_code}" \
+                --max-time 5 --connect-timeout 3 \
+                -X POST \
+                -H "Content-Type: application/json" \
+                -H "Accept: application/json, text/event-stream" \
+                -H "MCP-Protocol-Version: 2025-06-18" \
+                -d "$mcp_payload" \
+                "http://${DEFAULT_LOOPBACK_IP}:${local_port}/mcp" 2>/dev/null || echo "000")
+            if [[ "$probe_code" == "${HTTP_STATUS_OK:-200}" ]]; then
+                probe_ok=1
+                break
+            fi
+            [[ "$attempt" -lt 5 ]] && sleep 1
+        done
+
+        if [[ "$probe_ok" -ne 1 ]]; then
+            local post_pids pid
+            post_pids="$(_list_tunnel_pids "$local_port" || true)"
+            for pid in $post_pids; do
+                if ! grep -qx "$pid" <<<"$pre_pids"; then
+                    kill -15 "$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
+                fi
+            done
+            die "MCP SSH tunnel loopback probe failed (HTTP ${probe_code} on http://${DEFAULT_LOOPBACK_IP}:${local_port}/mcp). Verify 'AllowTcpForwarding yes' in ${TARGET_HOST} sshd_config and that the target stack is deployed with MCP_MODE=\"ssh-tunnel\"."
+        fi
+
+        log_success "MCP SSH tunnel active and verified in background on ${DEFAULT_LOOPBACK_IP}:${local_port}."
         log_info "To close tunnel: ./bin/supabase-stack mcp-tunnel stop ${target_env} (or: ./bin/supabase-stack mcp-tunnel-stop ${target_env})"
     else
         log_info "Press Ctrl+C to terminate tunnel."
         trap '_cleanup_askpass_helper "'"$helper_path"'" 2>/dev/null || true' INT TERM EXIT
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                ssh -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+                ssh -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
         else
-            ssh -N -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+            ssh -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
         fi
         trap - INT TERM EXIT
         _cleanup_askpass_helper "$helper_path"

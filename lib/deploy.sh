@@ -36,32 +36,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
 # shellcheck source=lib/port_guard.sh
 source "$(dirname "${BASH_SOURCE[0]}")/port_guard.sh"
 
-# Resolve local vendor docker directory
-resolve_local_vendor_dir() {
-    if [[ -n "${STACK_VENDOR_DIR:-}" && -d "${STACK_VENDOR_DIR}" ]]; then
-        echo "${STACK_VENDOR_DIR}"
-        return 0
-    fi
-
-    local candidate
-    candidate="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
-    if [[ -d "$candidate" ]]; then
-        echo "$candidate"
-        return 0
-    fi
-
-    if command -v git >/dev/null 2>&1; then
-        local common_git
-        common_git=$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-        if [[ -n "$common_git" && -d "$(dirname "$common_git")/supabase-master/docker" ]]; then
-            echo "$(dirname "$common_git")/supabase-master/docker"
-            return 0
-        fi
-    fi
-
-    echo "$candidate"
-}
-
 LOCAL_DOCKER_DIR="$(resolve_local_vendor_dir)"
 LOCAL_OVERLAYS_DIR="$(dirname "${BASH_SOURCE[0]}")/../overlays"
 
@@ -96,8 +70,19 @@ else
     echo 'precedence ::ffff:0:0/96 100' > /etc/gai.conf
 fi
 sysctl -w net.ipv6.conf.all.disable_ipv6=1 -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
-if [ -f /etc/sysctl.d/99-supabase-stack.conf ]; then
-    grep -q 'net.ipv6.conf.all.disable_ipv6' /etc/sysctl.d/99-supabase-stack.conf || cat << 'EOF_SYSCTL' >> /etc/sysctl.d/99-supabase-stack.conf
+mkdir -p /etc/sysctl.d
+sysctl_conf='/etc/sysctl.d/99-supabase-stack.conf'
+if [ -f \"\$sysctl_conf\" ]; then
+    if ! grep -q '^net\.ipv6\.conf\.all\.disable_ipv6' \"\$sysctl_conf\"; then
+        cp -p \"\$sysctl_conf\" \"\${sysctl_conf}.bak.\$(date +%Y%m%d_%H%M%S_%3N)\"
+        cat << 'EOF_SYSCTL' >> \"\$sysctl_conf\"
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.ipv6.conf.lo.disable_ipv6 = 1
+EOF_SYSCTL
+    fi
+else
+    cat << 'EOF_SYSCTL' > \"\$sysctl_conf\"
 net.ipv6.conf.all.disable_ipv6 = 1
 net.ipv6.conf.default.disable_ipv6 = 1
 net.ipv6.conf.lo.disable_ipv6 = 1
@@ -250,6 +235,8 @@ sync_project_files() {
 configure_target_env() {
     log_step "Configuring target environment variables (.env)"
 
+    validate_certbot_email "${TARGET_SSL_MODE}" "${TARGET_CERTBOT_EMAIL}"
+
     local domain="$TARGET_DOMAIN"
     local certbot_email="$TARGET_CERTBOT_EMAIL"
     local public_url="https://${domain}"
@@ -270,50 +257,70 @@ configure_target_env() {
     local http_port="${TARGET_HTTP_PORT:-${HTTP_PORT:-${DEFAULT_HTTP_PORT}}}"
     local https_port="${TARGET_HTTPS_PORT:-${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}}"
     local proxy_bind_addr="${TARGET_PROXY_BIND_ADDR:-${PROXY_BIND_ADDR:-${DEFAULT_PROXY_BIND_ADDR}}}"
+    local file_mode_sec="${FILE_MODE_SECURE:-0600}"
 
-    # Active compose file layer
-    local compose_file="docker-compose.yml:docker-compose.logs.yml:docker-compose.nginx.yml:docker-compose.custom.yml"
-    if [[ "${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}" == "ssh-tunnel" ]]; then
-        compose_file="${compose_file}:docker-compose.mcp.yml"
+    # Active compose file layer resolved dynamically from COMPOSE_OVERRIDES and MCP_MODE
+    local compose_file
+    compose_file="$(build_compose_file_list "${LOCAL_DOCKER_DIR}" "${COMPOSE_OVERRIDES-logs:nginx}" "${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}")"
+
+    local payload_b64
+    payload_b64=$(encode_kv_json_b64 \
+        "SUPABASE_PUBLIC_URL=${public_url}" \
+        "API_EXTERNAL_URL=${api_url}" \
+        "SITE_URL=${site_url}" \
+        "PROXY_DOMAIN=${domain}" \
+        "CERTBOT_EMAIL=${certbot_email}" \
+        "SMTP_HOST=${smtp_host}" \
+        "SMTP_PORT=${smtp_port}" \
+        "SMTP_USER=${smtp_user}" \
+        "SMTP_PASS=${smtp_pass}" \
+        "SMTP_ADMIN_EMAIL=${smtp_admin}" \
+        "SMTP_SENDER_NAME=${smtp_sender}" \
+        "ENABLE_EMAIL_AUTOCONFIRM=false" \
+        "ENABLE_EMAIL_SIGNUP=true" \
+        "USE_LOCAL_CA=${use_local_ca}" \
+        "COMPOSE_FILE=${compose_file}" \
+        "HTTP_PORT=${http_port}" \
+        "HTTPS_PORT=${https_port}" \
+        "PROXY_BIND_ADDR=${proxy_bind_addr}")
+
+    local post_keygen_b64=""
+    if [[ "${ENABLE_S3_PROTOCOL:-true}" != "true" ]]; then
+        post_keygen_b64=$(encode_kv_json_b64 \
+            "S3_PROTOCOL_ACCESS_KEY_ID=" \
+            "S3_PROTOCOL_ACCESS_KEY_SECRET=")
     fi
 
+    local py_cmd_pre py_cmd_post
+    py_cmd_pre="$(emit_py_env_update_cmd ".env" "${file_mode_sec}" "ENV_PAYLOAD_B64")"
+    py_cmd_post="$(emit_py_env_update_cmd ".env" "${file_mode_sec}" "POST_KEYGEN_B64")"
+
     local env_config_script="
+set -Eeuo pipefail
 cd '${INSTALL_DIR}'
+FILE_MODE='${file_mode_sec}'
+export ENV_PAYLOAD_B64='${payload_b64}'
+export POST_KEYGEN_B64='${post_keygen_b64}'
 
 is_first_install=0
 if [ ! -f .env ]; then
     is_first_install=1
     if [ -f .env.example ]; then
         cp .env.example .env
+        chmod \"\$FILE_MODE\" .env
     fi
+else
+    bak_file=\".env.bak.\$(date +%Y%m%d_%H%M%S_%3N)\"
+    (umask 077 && cp -p .env \"\$bak_file\")
+    chmod \"\$FILE_MODE\" \"\$bak_file\"
+    chmod \"\$FILE_MODE\" .env
 fi
 
-# Apply domain, URLs and proxy configuration
-sed -i.old \
-    -e 's|^SUPABASE_PUBLIC_URL=.*$|SUPABASE_PUBLIC_URL=${public_url}|' \
-    -e 's|^API_EXTERNAL_URL=.*$|API_EXTERNAL_URL=${api_url}|' \
-    -e 's|^SITE_URL=.*$|SITE_URL=${site_url}|' \
-    -e 's|^PROXY_DOMAIN=.*$|PROXY_DOMAIN=${domain}|' \
-    -e 's|^CERTBOT_EMAIL=.*$|CERTBOT_EMAIL=${certbot_email}|' \
-    -e 's|^SMTP_HOST=.*$|SMTP_HOST=${smtp_host}|' \
-    -e 's|^SMTP_PORT=.*$|SMTP_PORT=${smtp_port}|' \
-    -e 's|^SMTP_USER=.*$|SMTP_USER=${smtp_user}|' \
-    -e 's|^SMTP_PASS=.*$|SMTP_PASS=${smtp_pass}|' \
-    -e 's|^SMTP_ADMIN_EMAIL=.*$|SMTP_ADMIN_EMAIL=${smtp_admin}|' \
-    -e 's|^SMTP_SENDER_NAME=.*$|SMTP_SENDER_NAME=${smtp_sender}|' \
-    -e 's|^ENABLE_EMAIL_AUTOCONFIRM=.*$|ENABLE_EMAIL_AUTOCONFIRM=false|' \
-    -e 's|^ENABLE_EMAIL_SIGNUP=.*$|ENABLE_EMAIL_SIGNUP=true|' \
-    .env
-rm -f .env.old
-
-for kv in \"USE_LOCAL_CA=${use_local_ca}\" \"COMPOSE_FILE=${compose_file}\" \"HTTP_PORT=${http_port}\" \"HTTPS_PORT=${https_port}\" \"PROXY_BIND_ADDR=${proxy_bind_addr}\"; do
-    k=\${kv%%=*}
-    if grep -q \"^\${k}=\" .env; then
-        sed -i.old -e \"s|^\${k}=.*\$|\${kv}|\" .env && rm -f .env.old
-    else
-        printf '%s\n' \"\$kv\" >> .env
-    fi
-done
+if [ -f .env ]; then
+${py_cmd_pre}
+    chmod \"\$FILE_MODE\" .env
+fi
+rm -f .env.old docker-compose.yml.old
 
 # Generate secrets using upstream generators only on fresh installation (masked console output)
 if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
@@ -321,14 +328,27 @@ if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-sec
     sh utils/generate-keys.sh --update-env | ${REMOTE_MASK_FILTER}
     sh utils/add-new-auth-keys.sh --update-env | ${REMOTE_MASK_FILTER}
 fi
+
+if [ -n \"\$POST_KEYGEN_B64\" ] && [ -f .env ]; then
+${py_cmd_post}
+fi
+
+if [ -f .env ]; then
+    chmod \"\$FILE_MODE\" .env
+fi
+rm -f .env.old docker-compose.yml.old
 "
     remote_exec "$env_config_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
 
     # Configure secure Model Context Protocol (MCP) in accordance with MCP_MODE
     configure_target_mcp
 
-    # Deploy templates and SSL
-    deploy_email_templates
+    # Deploy or disable email templates according to ENABLE_CUSTOM_EMAIL
+    if [[ "${ENABLE_CUSTOM_EMAIL:-true}" == "true" ]]; then
+        deploy_email_templates
+    else
+        disable_email_templates
+    fi
     deploy_ssl_to_target
     log_info "Target .env and auxiliary services configured."
 }

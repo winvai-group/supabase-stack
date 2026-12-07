@@ -93,3 +93,65 @@ ensure_dir() {
         chmod "$mode" "$dir"
     fi
 }
+
+# Encode KEY=VALUE arguments into a base64 JSON payload for safe remote .env updates
+encode_kv_json_b64() {
+    python3 -c '
+import base64, json, sys
+data = {}
+for item in sys.argv[1:]:
+    k, _, v = item.partition("=")
+    data[k] = v.replace("\r", "").replace("\n", "")
+print(base64.b64encode(json.dumps(data).encode("utf-8")).decode("ascii"))
+' "$@"
+}
+
+# Emit remote python3 command to idempotently update .env from base64 JSON env var
+emit_py_env_update_cmd() {
+    local target_env="$1"
+    local mode_str="$2"
+    local b64_var="$3"
+    cat <<EOF_HELPER
+python3 - "${target_env}" "${mode_str}" "${b64_var}" << 'EOF_PYTHON'
+import base64, json, os, sys
+
+env_path = sys.argv[1]
+file_mode = int(sys.argv[2], 8)
+raw_b64 = os.environ.get(sys.argv[3], '')
+if not raw_b64:
+    sys.exit(0)
+updates = json.loads(base64.b64decode(raw_b64).decode('utf-8'))
+
+lines = []
+if os.path.exists(env_path):
+    with open(env_path, 'r', encoding='utf-8', errors='replace') as f:
+        lines = f.read().splitlines()
+
+seen = set()
+out = []
+for line in lines:
+    matched = False
+    for k, v in updates.items():
+        if line.startswith(k + '='):
+            if k not in seen:
+                out.append(f'{k}={v}')
+                seen.add(k)
+            matched = True
+            break
+    if not matched:
+        out.append(line)
+
+for k, v in updates.items():
+    if k not in seen:
+        out.append(f'{k}={v}')
+
+tmp_path = env_path + '.tmp'
+fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, file_mode)
+with os.fdopen(fd, 'w', encoding='utf-8') as f:
+    f.write('\n'.join(out) + '\n')
+os.chmod(tmp_path, file_mode)
+os.replace(tmp_path, env_path)
+os.chmod(env_path, file_mode)
+EOF_PYTHON
+EOF_HELPER
+}

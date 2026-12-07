@@ -73,6 +73,12 @@ upstream_update() {
     remote_exec "$full_cmd" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
 }
 
+# Enforce 0600 on .env and remove leftover .old artifacts after upstream utilities
+_cleanup_remote_env_artifacts() {
+    local file_mode_sec="${FILE_MODE_SECURE:-0600}"
+    remote_exec "cd '${INSTALL_DIR}' && rm -f .env.old docker-compose.yml.old && [ -f .env ] && chmod '${file_mode_sec}' .env || true" "${DEFAULT_COMMAND_TIMEOUT_SEC:-30}" >/dev/null 2>&1 || true
+}
+
 # Run upstream reset.sh supporting -y
 upstream_reset() {
     local args=("$@")
@@ -83,7 +89,10 @@ upstream_reset() {
         full_cmd+=" $(printf '%q ' "${args[@]}")"
     fi
 
-    remote_exec "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}"
+    local rc=0
+    remote_exec "$full_cmd" "${DEFAULT_BACKUP_TIMEOUT_SEC:-120}" || rc=$?
+    _cleanup_remote_env_artifacts
+    return "$rc"
 }
 
 # Internal runner for upstream utility scripts with secret masking
@@ -110,7 +119,10 @@ _run_upstream_masked_util() {
         full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
     fi
 
-    remote_exec_masked "$full_cmd" "$timeout_secs" "$unmask"
+    local rc=0
+    remote_exec_masked "$full_cmd" "$timeout_secs" "$unmask" || rc=$?
+    _cleanup_remote_env_artifacts
+    return "$rc"
 }
 
 # Run upstream utils/generate-keys.sh supporting --update-env with secret masking
@@ -144,7 +156,10 @@ upstream_upgrade_pg17() {
 # Run upstream utils/db-passwd.sh
 upstream_db_passwd() {
     log_step "Executing upstream utils/db-passwd.sh on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
-    remote_exec "cd '${INSTALL_DIR}' && sh utils/db-passwd.sh" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
+    local rc=0
+    remote_exec "cd '${INSTALL_DIR}' && sh utils/db-passwd.sh" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}" || rc=$?
+    _cleanup_remote_env_artifacts
+    return "$rc"
 }
 
 # Run upstream utils/reassign-owner.sh
