@@ -45,19 +45,8 @@ echo -n "Test 1: configure_target_env .env 0600, backup 0600, cleanup & special 
     mkdir -p "${tmp_dir}/utils"
     cat <<'EOF' >"${tmp_dir}/.env.example"
 POSTGRES_PASSWORD=your-super-secret
-SUPABASE_PUBLIC_URL=http://localhost
-API_EXTERNAL_URL=http://localhost/auth/v1
-SITE_URL=http://localhost
-PROXY_DOMAIN=localhost
-CERTBOT_EMAIL=admin@example.com
-SMTP_HOST=smtp
-SMTP_PORT=587
-SMTP_USER=user
 SMTP_PASS=pass
-SMTP_ADMIN_EMAIL=admin@example.com
 SMTP_SENDER_NAME=Sender
-ENABLE_EMAIL_AUTOCONFIRM=true
-ENABLE_EMAIL_SIGNUP=true
 S3_PROTOCOL_ACCESS_KEY_ID=init_id
 S3_PROTOCOL_ACCESS_KEY_SECRET=init_secret
 EOF
@@ -285,42 +274,46 @@ EOF
     [[ "$disabled_called" -eq 1 ]] || exit 1
     grep -Fxq "S3_PROTOCOL_ACCESS_KEY_ID=" "${tmp_dir}/.env" || exit 1
     grep -Fxq "S3_PROTOCOL_ACCESS_KEY_SECRET=" "${tmp_dir}/.env" || exit 1
+
+    # Re-enable S3 protocol on existing .env -> credentials must be regenerated
+    ENABLE_S3_PROTOCOL="true"
+    deploy_email_templates() { return 0; }
+    configure_target_env >/dev/null 2>&1
+    grep -Eq '^S3_PROTOCOL_ACCESS_KEY_ID=[0-9a-f]{32}$' "${tmp_dir}/.env" || exit 1
+    grep -Eq '^S3_PROTOCOL_ACCESS_KEY_SECRET=[0-9a-f]{64}$' "${tmp_dir}/.env" || exit 1
 )
 echo "PASS"
 
-# 8. Test lib/mcp_tunnel.sh kills newly spawned PID on loopback probe failure
-echo -n "Test 8: lib/mcp_tunnel.sh kills spawned SSH PID on loopback probe failure... "
+# 8. Test lib/mcp_tunnel.sh kills spawned PID on loopback probe failure & strips ControlMaster
+echo -n "Test 8: lib/mcp_tunnel.sh probe failure cleanup & ControlMaster isolation... "
 (
     resolve_env() {
         TARGET_HOST="192.0.2.10"
         TARGET_USER="testuser"
         TARGET_PORT=22
     }
-    build_ssh_options() { echo "-p 22"; }
+    build_ssh_options() { echo "-o ControlMaster=auto -o ControlPath=/tmp/supa_ssh_test -p 22"; }
     sleep() { return 0; }
     local_kill_log=$(mktemp /tmp/supa_remed_kill_XXXXXX)
+    local_ssh_log=$(mktemp /tmp/supa_remed_ssh_XXXXXX)
     local_count_file=$(mktemp /tmp/supa_remed_cnt_XXXXXX)
     echo "0" >"$local_count_file"
-    trap 'rm -f "$local_kill_log" "$local_count_file"' EXIT
+    trap 'rm -f "$local_kill_log" "$local_ssh_log" "$local_count_file"' EXIT
     _list_tunnel_pids() {
         local cnt
         cnt=$(cat "$local_count_file")
         cnt=$((cnt + 1))
         echo "$cnt" >"$local_count_file"
-        if [[ "$cnt" -eq 1 ]]; then
-            echo "11111"
-        else
-            printf "11111\n22222\n"
-        fi
+        [[ "$cnt" -eq 1 ]] && echo "11111" || printf "11111\n22222\n"
     }
     kill() {
-        echo "$*" >>"$local_kill_log"
-        return 0
+        echo "$*" >>"$local_kill_log"; return 0
     }
-    ssh() { return 0; }
+    ssh() {
+        echo "$*" >>"$local_ssh_log"; return 0
+    }
     curl() {
-        echo "000"
-        return 0
+        echo "000"; return 0
     }
     set +e
     err_out=$(cmd_mcp_tunnel dev --port 18099 --background 2>&1)
@@ -328,28 +321,28 @@ echo -n "Test 8: lib/mcp_tunnel.sh kills spawned SSH PID on loopback probe failu
     set -e
     [[ "$rc" -ne 0 ]] || exit 1
     echo "$err_out" | grep -q "AllowTcpForwarding" || exit 1
+    grep -q "ControlMaster=no" "$local_ssh_log" || exit 1
+    ! grep -q "ControlMaster=auto" "$local_ssh_log" || exit 1
     grep -q -- "-15 22222" "$local_kill_log" || exit 1
     ! grep -q "11111" "$local_kill_log" || exit 1
 )
 echo "PASS"
 
-# 9. Test lib/verify.sh returns non-zero when checks fail
-echo -n "Test 9: lib/verify.sh exits non-zero on verification failures... "
+# 9. Test lib/verify.sh fail-closed gate & SQL/ss invariants
+echo -n "Test 9: lib/verify.sh exits non-zero on failures & enforces SQL/ss checks... "
 (
+    grep -q "deptype = '\\\\''e'\\\\''" "${PROJECT_ROOT}/lib/verify.sh" || exit 1
+    grep -q 'ss -tulpn 2>/dev/null | grep -qE "(^|\[\[:space:\]\])\${loopback}:\${mcp_port}(\[\[:space:\]\]|\$)"' "${PROJECT_ROOT}/lib/verify.sh" || exit 1
     remote_exec() { return 1; }
     verify_docker_perimeter() { return 0; }
     remote_sudo() { return 0; }
-    if verify_stack_health >/dev/null 2>&1; then
-        exit 1
-    fi
+    if verify_stack_health >/dev/null 2>&1; then exit 1; fi
 )
 (
     remote_exec() { return 0; }
     verify_docker_perimeter() { return 1; }
     remote_sudo() { return 0; }
-    if verify_stack_health >/dev/null 2>&1; then
-        exit 1
-    fi
+    if verify_stack_health >/dev/null 2>&1; then exit 1; fi
 )
 echo "PASS"
 

@@ -40,7 +40,9 @@ remote_exec_masked() {
     else
         local masked_script
         masked_script="set -o pipefail
-{ ${cmd}; } 2>&1 | ${REMOTE_MASK_FILTER}"
+{
+${cmd}
+} 2>&1 | ${REMOTE_MASK_FILTER}"
         local b64_pipe
         b64_pipe=$(printf '%s' "$masked_script" | base64 | tr -d '\r\n')
         remote_exec "bash -o pipefail -c \"\$(echo '${b64_pipe}' | base64 -d)\"" "$timeout_secs"

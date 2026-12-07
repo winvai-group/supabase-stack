@@ -73,7 +73,11 @@ get_stack_images() {
                     compose_args+=(-f "${compose_dir}/${cf}")
                 fi
             done
-            images=$(cd "$compose_dir" && docker compose "${compose_args[@]}" config --images 2>/dev/null || true)
+            local -a env_file_args=()
+            if [[ ! -f "${compose_dir}/.env" && -f "${compose_dir}/.env.example" ]]; then
+                env_file_args=(--env-file "${compose_dir}/.env.example")
+            fi
+            images=$(cd "$compose_dir" && docker compose "${env_file_args[@]}" "${compose_args[@]}" config --images 2>/dev/null || true)
         fi
     fi
 

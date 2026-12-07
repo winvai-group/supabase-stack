@@ -66,8 +66,12 @@ fi
 if ! command -v iptables >/dev/null 2>&1; then
     if command -v apt-get >/dev/null 2>&1; then
         export DEBIAN_FRONTEND=noninteractive
-        apt-get update -qq >/dev/null 2>&1 || true
-        apt-get install -y -qq iptables >/dev/null 2>&1 || true
+        timeout ${DEFAULT_BACKUP_TIMEOUT_SEC:-120}s apt-get update -qq >/dev/null 2>&1 || true
+        timeout ${DEFAULT_BACKUP_TIMEOUT_SEC:-120}s apt-get install -y -qq iptables >/dev/null 2>&1 || true
+    fi
+    if ! command -v iptables >/dev/null 2>&1; then
+        echo 'ERROR: iptables binary is required and could not be installed' >&2
+        exit 1
     fi
 fi
 

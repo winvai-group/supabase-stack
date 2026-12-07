@@ -4,9 +4,7 @@
 # ==============================================================================
 
 # Include guard
-if [[ -n "${_SUPA_DEPLOY_SH_LOADED:-}" ]]; then
-    return 0
-fi
+[[ -n "${_SUPA_DEPLOY_SH_LOADED:-}" ]] && return 0
 _SUPA_DEPLOY_SH_LOADED=1
 
 # shellcheck source=lib/common.sh
@@ -75,19 +73,12 @@ sysctl_conf='/etc/sysctl.d/99-supabase-stack.conf'
 if [ -f \"\$sysctl_conf\" ]; then
     if ! grep -q '^net\.ipv6\.conf\.all\.disable_ipv6' \"\$sysctl_conf\"; then
         cp -p \"\$sysctl_conf\" \"\${sysctl_conf}.bak.\$(date +%Y%m%d_%H%M%S_%3N)\"
-        cat << 'EOF_SYSCTL' >> \"\$sysctl_conf\"
-net.ipv6.conf.all.disable_ipv6 = 1
-net.ipv6.conf.default.disable_ipv6 = 1
-net.ipv6.conf.lo.disable_ipv6 = 1
-EOF_SYSCTL
+        printf 'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\nnet.ipv6.conf.lo.disable_ipv6 = 1\n' >> \"\$sysctl_conf\"
     fi
 else
-    cat << 'EOF_SYSCTL' > \"\$sysctl_conf\"
-net.ipv6.conf.all.disable_ipv6 = 1
-net.ipv6.conf.default.disable_ipv6 = 1
-net.ipv6.conf.lo.disable_ipv6 = 1
-EOF_SYSCTL
+    printf 'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\nnet.ipv6.conf.lo.disable_ipv6 = 1\n' > \"\$sysctl_conf\"
 fi
+sysctl -p \"\$sysctl_conf\" >/dev/null 2>&1 || true
 
 # Ensure reliable DNS resolution by disabling default DNS routing on interfaces lacking a default gateway
 if command -v resolvectl >/dev/null 2>&1; then
@@ -152,7 +143,7 @@ if [ '${skip_deps}' != '1' ]; then
     if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
         echo 'Installing Docker Engine and Compose plugin...'
         install -m \"\$DIR_MODE\" -d /etc/apt/keyrings
-        curl -fsSL \"\${URL_APT_REPO}/ubuntu/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
+        curl -fsSL --max-time 15 --connect-timeout 5 \"\${URL_APT_REPO}/ubuntu/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
         chmod a+r /etc/apt/keyrings/docker.gpg
         codename=\"\${OS_CODENAME:-\$(lsb_release -cs 2>/dev/null || echo noble)}\"
         echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/ubuntu \${codename} stable\" > /etc/apt/sources.list.d/docker.list
@@ -173,7 +164,7 @@ if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
         apt-get install -qq -y unzip 2>/dev/null || true
     fi
     tmp_aws=\$(mktemp -d)
-    curl -fsSL \"\${URL_AWS_CLI}\" -o \"\$tmp_aws/awscliv2.zip\"
+    curl -fsSL --max-time 60 --connect-timeout 10 \"\${URL_AWS_CLI}\" -o \"\$tmp_aws/awscliv2.zip\"
     unzip -q \"\$tmp_aws/awscliv2.zip\" -d \"\$tmp_aws\"
     \"\$tmp_aws/aws/install\" || true
     rm -rf \"\$tmp_aws\"
@@ -291,16 +282,13 @@ configure_target_env() {
             "S3_PROTOCOL_ACCESS_KEY_SECRET=")
     fi
 
-    local py_cmd_pre py_cmd_post
-    py_cmd_pre="$(emit_py_env_update_cmd ".env" "${file_mode_sec}" "ENV_PAYLOAD_B64")"
-    py_cmd_post="$(emit_py_env_update_cmd ".env" "${file_mode_sec}" "POST_KEYGEN_B64")"
+    local py_cmd
+    py_cmd="$(emit_py_env_update_cmd ".env" "${file_mode_sec}" "ENV_UPDATE_B64")"
 
     local env_config_script="
 set -Eeuo pipefail
 cd '${INSTALL_DIR}'
 FILE_MODE='${file_mode_sec}'
-export ENV_PAYLOAD_B64='${payload_b64}'
-export POST_KEYGEN_B64='${post_keygen_b64}'
 
 is_first_install=0
 if [ ! -f .env ]; then
@@ -317,7 +305,8 @@ else
 fi
 
 if [ -f .env ]; then
-${py_cmd_pre}
+    export ENV_UPDATE_B64='${payload_b64}'
+${py_cmd}
     chmod \"\$FILE_MODE\" .env
 fi
 rm -f .env.old docker-compose.yml.old
@@ -329,11 +318,20 @@ if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-sec
     sh utils/add-new-auth-keys.sh --update-env | ${REMOTE_MASK_FILTER}
 fi
 
-if [ -n \"\$POST_KEYGEN_B64\" ] && [ -f .env ]; then
-${py_cmd_post}
-fi
-
 if [ -f .env ]; then
+    export ENV_UPDATE_B64='${post_keygen_b64}'
+    if [ '${ENABLE_S3_PROTOCOL:-true}' = 'true' ]; then
+        cur_s3_id=\$(grep '^S3_PROTOCOL_ACCESS_KEY_ID=' .env 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r' || true)
+        cur_s3_sec=\$(grep '^S3_PROTOCOL_ACCESS_KEY_SECRET=' .env 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r' || true)
+        if [ -z \"\$cur_s3_id\" ] || [ -z \"\$cur_s3_sec\" ]; then
+            new_s3_id=\"\${cur_s3_id:-\$(openssl rand -hex 16)}\"
+            new_s3_sec=\"\${cur_s3_sec:-\$(openssl rand -hex 32)}\"
+            export ENV_UPDATE_B64=\$(python3 -c 'import base64,json,sys; print(base64.b64encode(json.dumps({\"S3_PROTOCOL_ACCESS_KEY_ID\":sys.argv[1],\"S3_PROTOCOL_ACCESS_KEY_SECRET\":sys.argv[2]}).encode()).decode())' \"\$new_s3_id\" \"\$new_s3_sec\")
+        fi
+    fi
+    if [ -n \"\$ENV_UPDATE_B64\" ]; then
+${py_cmd}
+    fi
     chmod \"\$FILE_MODE\" .env
 fi
 rm -f .env.old docker-compose.yml.old

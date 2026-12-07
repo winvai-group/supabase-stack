@@ -181,8 +181,30 @@ cmd_mcp_tunnel() {
         helper_path=$(_build_askpass_helper)
     fi
 
+    local -a raw_ssh_opts=()
     local -a ssh_opts=()
-    read -r -a ssh_opts <<<"$(build_ssh_options "$target_env")"
+    read -r -a raw_ssh_opts <<<"$(build_ssh_options "$target_env")"
+    local stripped_cm=0 idx=0
+    while [[ $idx -lt ${#raw_ssh_opts[@]} ]]; do
+        local opt="${raw_ssh_opts[$idx]}"
+        if [[ "$opt" == "-o" && $((idx + 1)) -lt ${#raw_ssh_opts[@]} ]]; then
+            local next_opt="${raw_ssh_opts[$((idx + 1))]}"
+            if [[ "$next_opt" == ControlMaster=* || "$next_opt" == ControlPath=* ]]; then
+                stripped_cm=1
+                idx=$((idx + 2))
+                continue
+            fi
+        elif [[ "$opt" == -oControlMaster=* || "$opt" == -oControlPath=* ]]; then
+            stripped_cm=1
+            idx=$((idx + 1))
+            continue
+        fi
+        ssh_opts+=("$opt")
+        idx=$((idx + 1))
+    done
+    if [[ "$stripped_cm" -eq 1 ]]; then
+        ssh_opts+=(-o "ControlMaster=no" -o "ControlPath=none")
+    fi
 
     local exit_code=0
     if [[ "$background" -eq 1 ]]; then
