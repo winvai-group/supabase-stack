@@ -307,13 +307,16 @@ echo -n "Test 8: lib/mcp_tunnel.sh probe failure cleanup & ControlMaster isolati
         [[ "$cnt" -eq 1 ]] && echo "11111" || printf "11111\n22222\n"
     }
     kill() {
-        echo "$*" >>"$local_kill_log"; return 0
+        echo "$*" >>"$local_kill_log"
+        return 0
     }
     ssh() {
-        echo "$*" >>"$local_ssh_log"; return 0
+        echo "$*" >>"$local_ssh_log"
+        return 0
     }
     curl() {
-        echo "000"; return 0
+        echo "000"
+        return 0
     }
     set +e
     err_out=$(cmd_mcp_tunnel dev --port 18099 --background 2>&1)
