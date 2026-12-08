@@ -83,8 +83,11 @@ EOF
     cat "$srv_crt" "$ca_crt" >"$fullchain"
     cp "$ca_crt" "$chain"
 
-    # 6. Generate DH parameters
-    openssl dhparam -dsaparam -out "$dhparam" "$rsa_bits" 2>/dev/null
+    # 6. Generate RFC 7919 standard DH parameters with standard PEM header expected by nginx-certbot
+    if ! openssl genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048 -out "$dhparam" 2>/dev/null; then
+        openssl dhparam -out "$dhparam" "$rsa_bits" 2>/dev/null
+    fi
+    chmod "$file_mode_sec" "$dhparam"
 
     rm -f "$srv_csr" "$ext_file" "${output_dir}/local-ca.srl"
     log_info "Generated self-signed certificates successfully in ${output_dir}"
@@ -120,8 +123,10 @@ vol_path=\$(docker volume inspect supabase_nginx_letsencrypt --format '{{.Mountp
 if [ -n \"\$vol_path\" ]; then
     mkdir -p \"\$vol_path/live/${domain}\" \"\$vol_path/dhparams\"
     cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/'* \"\$vol_path/live/${domain}/\" 2>/dev/null || true
-    cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/'* \"\$vol_path/dhparams/\" 2>/dev/null || true
-    chmod '${file_mode_sec}' \"\$vol_path/live/${domain}/privkey.pem\" 2>/dev/null || true
+    if [ ! -f \"\$vol_path/dhparams/dhparam.pem\" ] || ! grep -q 'END DH PARAMETERS' \"\$vol_path/dhparams/dhparam.pem\" 2>/dev/null; then
+        cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/'* \"\$vol_path/dhparams/\" 2>/dev/null || true
+    fi
+    chmod '${file_mode_sec}' \"\$vol_path/live/${domain}/privkey.pem\" \"\$vol_path/dhparams/dhparam.pem\" 2>/dev/null || true
 fi
 "
         remote_sudo "$sync_vol_script" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true

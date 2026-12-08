@@ -100,10 +100,26 @@ remote_exec_live() {
         helper_path=$(_build_askpass_helper)
     fi
 
-    _ensure_ssh_control_master "$helper_path"
-
-    local -a ssh_opts
-    read -r -a ssh_opts <<<"$(_build_ssh_opts)"
+    local -a raw_opts=()
+    local -a ssh_opts=()
+    read -r -a raw_opts <<<"$(_build_ssh_opts)"
+    local idx=0 opt next_opt
+    while [[ $idx -lt ${#raw_opts[@]} ]]; do
+        opt="${raw_opts[$idx]}"
+        if [[ "$opt" == "-o" && $((idx + 1)) -lt ${#raw_opts[@]} ]]; then
+            next_opt="${raw_opts[$((idx + 1))]}"
+            if [[ "$next_opt" == ControlMaster=* || "$next_opt" == ControlPath=* ]]; then
+                idx=$((idx + 2))
+                continue
+            fi
+        elif [[ "$opt" == -oControlMaster=* || "$opt" == -oControlPath=* ]]; then
+            idx=$((idx + 1))
+            continue
+        fi
+        ssh_opts+=("$opt")
+        idx=$((idx + 1))
+    done
+    ssh_opts+=(-o "ControlMaster=no" -o "ControlPath=none")
 
     local exit_code=0
     if [[ -n "$helper_path" ]]; then
@@ -305,17 +321,32 @@ execute_target_reboot() {
 
     local env_label="${TARGET_ENV:-dev}"
     local port_label="${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
+    local pre_boot_id=""
+    if [[ "$wait_recovery" -eq 1 ]]; then
+        pre_boot_id="$(remote_exec 'cat /proc/sys/kernel/random/boot_id 2>/dev/null || true' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '[:space:]' || true)"
+    fi
+
     log_step "Triggering graceful host reboot on ${TARGET_USER}@${TARGET_HOST}:${port_label} [${env_label^^}]"
-    local reboot_cmd="if command -v systemd-run >/dev/null 2>&1; then sudo systemd-run --no-block bash -c 'sleep 2 && systemctl reboot'; else sudo nohup bash -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 & fi"
+    local reboot_cmd="if command -v systemd-run >/dev/null 2>&1; then systemd-run --no-block systemctl reboot; else nohup bash -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 & fi"
     remote_sudo "$reboot_cmd" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
+    ssh_reset_control_master
 
     if [[ "$wait_recovery" -eq 1 ]]; then
-        log_info "Waiting for ${TARGET_HOST} to initiate reboot..."
-        sleep 6
+        log_info "Waiting for ${TARGET_HOST} to complete reboot..."
+        sleep 8
         local elapsed=0
         local check_interval=5
         while [[ $elapsed -lt $max_timeout ]]; do
-            if remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" >/dev/null 2>&1; then
+            local cur_boot_id=""
+            cur_boot_id="$(remote_exec 'cat /proc/sys/kernel/random/boot_id 2>/dev/null || true' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '[:space:]' || true)"
+            if [[ -n "$cur_boot_id" ]]; then
+                if [[ -z "$pre_boot_id" || "$cur_boot_id" != "$pre_boot_id" ]]; then
+                    local uptime_out
+                    uptime_out="$(remote_exec 'uptime' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '\r\n' || true)"
+                    log_success "Host ${TARGET_HOST} is back online after reboot! (${uptime_out})"
+                    return 0
+                fi
+            elif [[ -z "$pre_boot_id" ]] && remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" >/dev/null 2>&1; then
                 local uptime_out
                 uptime_out="$(remote_exec 'uptime' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '\r\n' || true)"
                 log_success "Host ${TARGET_HOST} is back online after reboot! (${uptime_out})"

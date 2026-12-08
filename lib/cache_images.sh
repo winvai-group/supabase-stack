@@ -20,6 +20,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 get_image_cache_dir() {
     local base_dir
+    if [[ -n "${STACK_CACHE_DIR:-}" ]]; then
+        base_dir="${STACK_CACHE_DIR}/images"
+        ensure_dir "$base_dir" "${DIR_MODE_STD:-0755}"
+        echo "$base_dir"
+        return 0
+    fi
     base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/cache/images"
     ensure_dir "$base_dir" "${DIR_MODE_STD:-0755}"
 

@@ -86,6 +86,7 @@ cat << EOF_PERIMETER > \"\$perimeter_bin\"
 set -Eeuo pipefail
 
 # Manage exclusively DOCKER-USER chain and FORWARD -> DOCKER-USER jump
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
 iptables -N DOCKER-USER 2>/dev/null || true
 iptables -F DOCKER-USER
 

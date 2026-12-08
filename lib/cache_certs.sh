@@ -21,7 +21,21 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 get_cert_cache_dir() {
     local env_name="${1:-$TARGET_ENV}"
     local base_dir
+    if [[ -n "${STACK_CACHE_DIR:-}" ]]; then
+        base_dir="${STACK_CACHE_DIR}/certs/${env_name}"
+        ensure_dir "$base_dir" "${DIR_MODE_SECURE:-0700}"
+        echo "$base_dir"
+        return 0
+    fi
     base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/cache/certs/${env_name}"
+    if [[ ! -s "${base_dir}/letsencrypt-certs.tar.gz" ]] && command -v git >/dev/null 2>&1; then
+        local common_git
+        common_git=$(git rev-parse --git-common-dir 2>/dev/null || true)
+        if [[ -n "$common_git" && -s "$(dirname "$common_git")/cache/certs/${env_name}/letsencrypt-certs.tar.gz" ]]; then
+            echo "$(dirname "$common_git")/cache/certs/${env_name}"
+            return 0
+        fi
+    fi
     ensure_dir "$base_dir" "${DIR_MODE_SECURE:-0700}"
     echo "$base_dir"
 }

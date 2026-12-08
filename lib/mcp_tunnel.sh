@@ -47,27 +47,44 @@ _resolve_mcp_local_port() {
     esac
 }
 
-# List PIDs bound to or forwarding the given local MCP tunnel port
+# Return 0 if PID is a live non-ssh process that must never be killed by tunnel stop
+_is_live_non_ssh_pid() {
+    local pid="$1"
+    if kill -0 "$pid" 2>/dev/null; then
+        local comm=""
+        comm="$(ps -p "$pid" -o comm= 2>/dev/null | tr -d '[:space:]' || true)"
+        if [[ -n "$comm" && "$comm" != "ssh" ]]; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# List SSH tunnel PIDs listening on the given local MCP tunnel port
 _list_tunnel_pids() {
     local local_port="$1"
     local -a pids=()
 
     if command -v lsof >/dev/null 2>&1; then
         while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(lsof -ti :"${local_port}" 2>/dev/null || true)
+            [[ -n "$pid" ]] || continue
+            _is_live_non_ssh_pid "$pid" && continue
+            pids+=("$pid")
+        done < <(lsof -tiTCP:"${local_port}" -sTCP:LISTEN 2>/dev/null || true)
     fi
 
     if [[ ${#pids[@]} -eq 0 ]] && command -v fuser >/dev/null 2>&1; then
         while IFS= read -r pid; do
-            [[ -n "$pid" ]] && pids+=("$pid")
+            [[ -n "$pid" ]] || continue
+            _is_live_non_ssh_pid "$pid" && continue
+            pids+=("$pid")
         done < <(fuser "${local_port}/tcp" 2>/dev/null || true)
     fi
 
     if [[ ${#pids[@]} -eq 0 ]] && command -v pgrep >/dev/null 2>&1; then
         while IFS= read -r pid; do
             [[ -n "$pid" ]] && pids+=("$pid")
-        done < <(pgrep -f "ssh.*-L ${local_port}:" 2>/dev/null || true)
+        done < <(pgrep -f "^ssh .*-L ${local_port}:" 2>/dev/null || true)
     fi
 
     if [[ ${#pids[@]} -gt 0 ]]; then
@@ -208,15 +225,22 @@ cmd_mcp_tunnel() {
 
     local exit_code=0
     if [[ "$background" -eq 1 ]]; then
-        local pre_pids
+        local pre_pids ssh_out ssh_err
         pre_pids="$(_list_tunnel_pids "$local_port" || true)"
+        ssh_out=$(mktemp /tmp/supa_mcp_out_XXXXXX)
+        ssh_err=$(mktemp /tmp/supa_mcp_err_XXXXXX)
 
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+                ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" </dev/null >"$ssh_out" 2>"$ssh_err" || exit_code=$?
         else
-            ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
+            ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" </dev/null >"$ssh_out" 2>"$ssh_err" || exit_code=$?
         fi
+        [[ -s "$ssh_out" ]] && cat "$ssh_out"
+        if [[ $exit_code -ne 0 && -s "$ssh_err" ]]; then
+            cat "$ssh_err" >&2
+        fi
+        rm -f "$ssh_out" "$ssh_err"
         _cleanup_askpass_helper "$helper_path"
         if [[ $exit_code -ne 0 ]]; then
             die "Failed to establish background MCP SSH tunnel (exit code $exit_code)."

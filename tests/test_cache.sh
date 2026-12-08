@@ -20,6 +20,10 @@ echo "=== Running Cache & Optimization Tests ==="
 
 load_config "${SCRIPT_DIR}/../config/supabase-stack.conf"
 
+STACK_CACHE_DIR="$(mktemp -d /tmp/supa_test_cache_XXXXXX)"
+export STACK_CACHE_DIR
+trap 'rm -rf "${STACK_CACHE_DIR}"' EXIT
+
 # 1. Test Git ignore policy for cache directory
 echo -n "Test 1: Git ignore policy for cache directory... "
 if git check-ignore -q "${SCRIPT_DIR}/../cache/certs/stage/letsencrypt-certs.tar.gz" 2>/dev/null &&
@@ -36,7 +40,7 @@ STAGE_HOST="${STAGE_HOST:-198.51.100.25}"
 STAGE_USER="${STAGE_USER:-ubuntu}"
 STAGE_DOMAIN="${STAGE_DOMAIN:-stage.example.com}"
 resolve_env "stage"
-stage_cert_dir="${SCRIPT_DIR}/../cache/certs/stage"
+stage_cert_dir="${STACK_CACHE_DIR}/certs/stage"
 stage_cert_archive="${stage_cert_dir}/letsencrypt-certs.tar.gz"
 if [[ ! -f "$stage_cert_archive" ]] || ! is_cert_cache_valid "stage"; then
     mkdir -p "$stage_cert_dir"

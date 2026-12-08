@@ -30,6 +30,7 @@ TARGET_ENV="dev"
 CUSTOM_CONFIG=""
 TEST_DOCKER_RESTART=0
 TEST_REBOOT=0
+EXPECT_UFW_ACTIVE=0
 JUMP_FLAG=""
 
 usage() {
@@ -43,6 +44,7 @@ Options:
   -c, --config <file>          Custom config file (default: config/supabase-stack.conf)
   -j, --jump                   Force SSH jump host routing
   --no-jump                    Force direct SSH routing
+  --expect-ufw-active          Require UFW to be installed and active (pre-hardened hosts)
   --test-docker-restart        Restart Docker daemon on target and re-verify perimeter
   --test-reboot                Reboot target host (--wait) and verify boot persistence
   -h, --help                   Show this help message and exit
@@ -67,6 +69,10 @@ while [[ $# -gt 0 ]]; do
         --no-jump)
             export CLI_USE_JUMP=0
             JUMP_FLAG="--no-jump"
+            shift
+            ;;
+        --expect-ufw-active)
+            EXPECT_UFW_ACTIVE=1
             shift
             ;;
         --test-docker-restart)
@@ -127,10 +133,15 @@ if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W -f='\${Status}' ufw 2>
     echo 'UFW package is installed.'
     if ufw status | grep -qi 'Status: active'; then
         echo 'UFW is active and preserved.'
-    else
-        echo 'ERROR: UFW is installed but NOT active!' >&2
+    elif [ '${EXPECT_UFW_ACTIVE}' -eq 1 ]; then
+        echo 'ERROR: UFW expected active (--expect-ufw-active) but is NOT active!' >&2
         exit 1
+    else
+        echo 'UFW is inactive on clean Ubuntu host (unchanged by supabase-stack).'
     fi
+elif [ '${EXPECT_UFW_ACTIVE}' -eq 1 ]; then
+    echo 'ERROR: UFW expected active (--expect-ufw-active) but ufw package is not installed!' >&2
+    exit 1
 else
     echo 'UFW not installed on this host (clean Ubuntu host).'
 fi
@@ -145,6 +156,30 @@ https_p="${TARGET_HTTPS_PORT:-${HTTPS_PORT:-${DEFAULT_HTTPS_PORT}}}"
 pg_p="${DEFAULT_POSTGRES_PORT:-5432}"
 pool_p="${DEFAULT_POOLER_PORT:-6543}"
 gw_p="${DEFAULT_KONG_HTTP_PORT:-8000}"
+
+is_rfc1918_host() {
+    local ip="$1"
+    [[ "$ip" =~ ^10\. ]] && return 0
+    [[ "$ip" =~ ^192\.168\. ]] && return 0
+    [[ "$ip" =~ ^172\.(1[6-9]|2[0-9]|3[0-1])\. ]] && return 0
+    return 1
+}
+
+wait_for_stack_healthy() {
+    local max_wait="${1:-240}"
+    local elapsed=0
+    local interval=5
+    log_info "Waiting up to ${max_wait}s for all stack containers and HTTPS gateway on ${TARGET_HOST} to become healthy..."
+    while [[ "$elapsed" -lt "$max_wait" ]]; do
+        if remote_exec "cd '${INSTALL_DIR}' && lines=\$(docker compose ps --format '{{.Service}} {{.Status}}' 2>/dev/null) && [ -n \"\$lines\" ] && ! printf '%s\n' \"\$lines\" | grep -qE '(starting|unhealthy|Exited|Restarting)' && hc=\$(curl -sk --max-time 3 -o /dev/null -w '%{http_code}' 'https://${DEFAULT_LOOPBACK_IP:-127.0.0.1}:${https_p}/auth/v1/health' 2>/dev/null || echo 000) && [ \"\$hc\" = '${HTTP_STATUS_OK:-200}' -o \"\$hc\" = '${HTTP_STATUS_UNAUTHORIZED:-401}' ]" "${DEFAULT_COMMAND_TIMEOUT_SEC:-30}" 2>/dev/null; then
+            log_info "All stack containers and HTTPS gateway settled in healthy state (${elapsed}s)."
+            return 0
+        fi
+        sleep "$interval"
+        elapsed=$((elapsed + interval))
+    done
+    die "Timed out waiting ${max_wait}s for containers on ${TARGET_HOST} to reach healthy state."
+}
 
 probe_tcp_closed() {
     local host="$1"
@@ -167,7 +202,14 @@ probe_tcp_open() {
 }
 
 if [[ "${TARGET_USE_JUMP:-false}" == "true" ]]; then
-    log_info "Jump host active (${TARGET_JUMP_HOST}); running external port probes from target-external perspective via jump host or verifying DOCKER-USER rules."
+    log_info "Jump host active (${TARGET_JUMP_HOST}); verifying DOCKER-USER rules remotely."
+    "$BIN" "${CLI_COMMON_ARGS[@]}" check-perimeter
+elif is_rfc1918_host "$TARGET_HOST"; then
+    log_info "RFC1918 LAN/VMware target (${TARGET_HOST}): verifying HTTP isolation on ${gw_p} and DOCKER-USER WAN DROP rules."
+    if curl -sS -o /dev/null --max-time 3 --connect-timeout 2 "http://${TARGET_HOST}:${gw_p}/mcp" 2>/dev/null; then
+        die "External HTTP on ${TARGET_HOST}:${gw_p}/mcp succeeded from LAN (expected loopback-only bind)!"
+    fi
+    log_info "  [PASS] External HTTP ${TARGET_HOST}:${gw_p}/mcp refused/reset cleanly."
     "$BIN" "${CLI_COMMON_ARGS[@]}" check-perimeter
 else
     for blocked_port in "$pg_p" "$pool_p" "$gw_p"; do
@@ -187,19 +229,27 @@ else
 fi
 log_success "Step 4 passed: External port isolation verified."
 
+if [[ "${TARGET_MCP_MODE:-disabled}" == "ssh-tunnel" ]]; then
+    log_step "Step 4b/5: Live MCP SSH tunnel start, JSON-RPC probe & stop"
+    "$BIN" "${CLI_COMMON_ARGS[@]}" mcp-tunnel -d
+    "$BIN" "${CLI_COMMON_ARGS[@]}" mcp-tunnel --stop
+    log_success "Step 4b passed: MCP SSH tunnel lifecycle verified."
+fi
+
 # 5. Reboot & Docker Restart Persistence Verification
 log_step "Step 5/5: Persistence verification (systemd & sysctl)"
 if [[ "$TEST_DOCKER_RESTART" -eq 1 ]]; then
     log_info "Restarting Docker daemon on ${TARGET_HOST} and re-checking perimeter..."
     remote_sudo "systemctl restart docker" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
-    sleep 3
-    "$BIN" "${CLI_COMMON_ARGS[@]}" check-perimeter
+    wait_for_stack_healthy 180
+    "$BIN" "${CLI_COMMON_ARGS[@]}" verify
     log_success "Docker restart persistence verified."
 fi
 
 if [[ "$TEST_REBOOT" -eq 1 ]]; then
     log_info "Rebooting ${TARGET_HOST} and waiting for recovery..."
     "$BIN" "${CLI_COMMON_ARGS[@]}" reboot --wait --timeout 180
+    wait_for_stack_healthy 180
     "$BIN" "${CLI_COMMON_ARGS[@]}" verify
     log_success "Full host reboot persistence verified."
 else

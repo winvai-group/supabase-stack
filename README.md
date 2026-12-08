@@ -709,9 +709,9 @@ For Windows 11 workstations, use the dedicated PowerShell script [`scripts/Start
 ```
 
 #### `reboot [options]`
-Gracefully reboots the target host. When `--wait` (`-w`) is specified, blocks until the host initiates reboot, recovers network connectivity, and returns its active system uptime.
+Gracefully reboots the target host. When `--wait` (`-w`) is specified, blocks until the host completes a kernel reboot (verified via `/proc/sys/kernel/random/boot_id`), recovers SSH connectivity, and returns its active system uptime.
 - **Supported Flags**:
-  - `-w`, `--wait`: Polls target host after reboot until SSH connection succeeds.
+  - `-w`, `--wait`: Polls target host after reboot until SSH recovers with a new boot ID.
   - `--timeout <seconds>`: Maximum recovery wait timeout in seconds (default: 120s).
 ```bash
 # Graceful reboot without blocking
@@ -1053,7 +1053,7 @@ Validate `DOCKER-USER` container isolation and run full end-to-end endpoint prob
 
 Each verification confirms:
 1. `net.ipv4.ip_forward=1` and `DOCKER-USER` drops unsolicited WAN ingress to internal container ports (`5432`, `6543`, `8000`) while preserving host firewall (`UFW`/`firewalld`) rules untouched.
-2. All Supabase containers, HTTPS reverse proxy endpoints, S3 SigV4 gateway, Logflare/Vector observability, email templates, non-superuser DB ownership, and MCP isolation are healthy.
+2. All Supabase containers (including `nginx` waiting on `api-gw` DNS and RFC 7919 `ffdhe2048` DH params on Dev), HTTPS reverse proxy endpoints, S3 SigV4 gateway, Logflare/Vector observability, email templates, non-superuser DB ownership, and MCP isolation are healthy (and live server smoke runs via `tests/live_server_smoke.sh` with `--expect-ufw-active`, `--test-docker-restart`, and `--test-reboot`).
 
 ---
 
