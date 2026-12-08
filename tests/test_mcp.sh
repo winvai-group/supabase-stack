@@ -29,18 +29,28 @@ else
     exit 1
 fi
 
-# 2. Test resolve_docker_bridge_gateway mock
+# 2. Test resolve_docker_bridge_gateway mock (including 'invalid IP' fallback)
 echo -n "Test 2: resolve_docker_bridge_gateway mock detection... "
 (
+    _is_valid_ipv4 "172.22.0.1"
+    ! _is_valid_ipv4 "invalidIP"
     remote_exec() {
         echo "172.22.0.1"
     }
     TARGET_HOST="127.0.0.1"
     gw=$(resolve_docker_bridge_gateway)
-    if [[ "$gw" == "172.22.0.1" ]]; then
-        exit 0
-    fi
-    exit 1
+    [[ "$gw" == "172.22.0.1" ]] || exit 1
+
+    remote_exec() {
+        if [[ "$1" == *"docker network inspect"* ]]; then
+            echo "172.24.0.1"
+        else
+            echo "invalid IP"
+        fi
+    }
+    gw_fallback=$(resolve_docker_bridge_gateway)
+    [[ "$gw_fallback" == "172.24.0.1" ]] || exit 1
+    exit 0
 )
 echo "PASS"
 

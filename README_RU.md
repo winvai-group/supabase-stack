@@ -677,7 +677,7 @@ PROD_SUDO_PASS=""
 ```
 
 #### `mcp-tunnel` / `mcp-tunnel-stop` / `mcp-config` / `mcp-status`
-Управление защищённым подключением к Model Context Protocol через зашифрованный SSH-туннель (`-o ExitOnForwardFailure=yes`, с автоматической проверкой loopback JSON-RPC `initialize` в фоновом режиме) в соответствии с официальным стандартом Supabase:
+Управление защищённым подключением к Model Context Protocol через зашифрованный SSH-туннель (`-o ExitOnForwardFailure=yes`, валидация IPv4-адреса шлюза Docker для Envoy RBAC и автоматическая проверка loopback JSON-RPC `initialize` в фоновом режиме) в соответствии с официальным стандартом Supabase:
 ```bash
 # Поднять зашифрованный SSH-туннель (проброс локального порта 8000 на 127.0.0.1:8000 удаленного хоста, интерактивный режим)
 ./bin/supabase-stack mcp-tunnel dev
