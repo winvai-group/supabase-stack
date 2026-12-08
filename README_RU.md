@@ -57,7 +57,9 @@ Supabase Stack — это на 100% самостоятельный, автоно
 - **Полная поддержка всех рабочих флагов**: CLI-оркестратор поддерживает флаги оригинальных вендорных скриптов (`run.sh`, `setup.sh`, `update.sh`, `reset.sh`, `utils/*.sh`), а также специализированные флаги изоляции периметра Docker, кэширования, Jump-хоста и интеграции с Windows 11.
 - **Автономная изоляция периметра Docker (`DOCKER-USER`)**:
   - При публикации портов контейнеров (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`) Docker создаёт правила `PREROUTING`, которые обходят файрвол хоста (UFW/firewalld).
-  - Модуль `lib/docker_perimeter.sh` автономно включает `net.ipv4.ip_forward=1`, настраивает цепочку `DOCKER-USER` (разрешая `ESTABLISHED,RELATED`, `127.0.0.1/32`, подсети RFC1918 и порты `HTTP_PORT`/`HTTPS_PORT` из WAN) и сбрасывает весь остальной внешний трафик (`-j DROP`) — не затрагивая `INPUT`, SSH, fail2ban, UFW или firewalld.
+  - Модуль `lib/docker_perimeter.sh` автономно включает `net.ipv4.ip_forward=1`, настраивает цепочку `DOCKER-USER` (разрешая `ESTABLISHED,RELATED`, `127.0.0.1/32`, подсети RFC1918 и порты `HTTP_PORT`/`HTTPS_PORT` из WAN) и сбрасывает весь остальной внешний трафик (`-j DROP`) через нейтральный к хостовым файрволам systemd-сервис `supabase-docker-perimeter.service` (`/usr/local/sbin/supabase-docker-perimeter.sh`) — не затрагивая `INPUT`/`OUTPUT`, SSH, fail2ban, UFW, firewalld и не устанавливая конфликтующие с `ufw` пакеты.
+- **Усиленная защита файлов, асимметричная аутентификация и контроль переключателей**:
+  - Строгие права `0600` на `.env`, `.env.bak.*` и приватные ключи TLS (`privkey.pem`, `local-ca.key`), удаление остаточных `.old`-файлов, атомарное обновление `.env` через Python 3 (безопасное для спецсимволов), сохранение асимметричных переменных ES256/JWKS и шаблонов писем в `overlays/docker-compose.custom.yml`, а также строгая обработка `STACK_COMPOSE_OVERRIDES`, `STACK_ENABLE_CUSTOM_EMAIL`, `STACK_ENABLE_S3_PROTOCOL` и валидация `CERTBOT_EMAIL`.
 - **Кэширование сертификатов Let's Encrypt (Stage & Prod)**: Автоматическое сохранение сертификатов, учетных записей ACME и параметров DH в локальном каталоге `cache/certs/` (в `.gitignore`). Предотвращает исчерпание лимитов Let's Encrypt при повторных развёртываниях.
 - **Кэширование образов контейнеров (Dev)**: Потоковая передача архивов образов (`cache/images/*.tar`) через SSH для ускорения тестирования чистых установок без повторной загрузки из интернета.
 - **Интеграция со Studio из Windows 11**: Утилиты для автоматического обновления `hosts` (`C:\Windows\System32\drivers\etc\hosts`) с созданием резервных копий и экспорт корневого сертификата Dev Root CA для браузеров.
@@ -195,7 +197,9 @@ supabase-stack/
 │   ├── test_preflight.sh         # Тесты констант и проверки зеркал
 │   ├── test_mcp.sh               # Модульные тесты Model Context Protocol (MCP)
 │   ├── test_ssh.sh               # Тесты SSH, SCP и Jump-хоста
+│   ├── test_security_remediations.sh # Тесты безопасности, прав доступа, оверлеев и флагов
 │   ├── test_readme_sync.sh       # Тесты синхронизации документации
+│   ├── live_server_smoke.sh      # Опциональный smoke-тест на реальном сервере
 │   ├── coverage_analyzer.py      # Анализатор покрытия кода и неиспользуемых функций
 │   └── run_all.sh                # Главный скрипт запуска всей тестовой сюиты
 ├── supabase-master/              # Официальный репозиторий Supabase (read-only)
@@ -649,7 +653,7 @@ PROD_SUDO_PASS=""
 ```
 
 #### `docker-perimeter` (синоним: `perimeter`)
-Настраивает автономную изоляцию периметра контейнеров Docker через `lib/docker_perimeter.sh`: включает `net.ipv4.ip_forward=1`, настраивает цепочку `DOCKER-USER` для блокировки внешнего доступа из WAN к портам контейнеров (`5432`, `6543`, `8000`) с разрешением только `ESTABLISHED,RELATED`, `127.0.0.1/32`, подсетей RFC1918 и `HTTP_PORT`/`HTTPS_PORT`, а также сохраняет правила через `netfilter-persistent` без вмешательства в `INPUT`, UFW, firewalld, SSH или fail2ban.
+Настраивает автономную изоляцию периметра контейнеров Docker через `lib/docker_perimeter.sh`: включает `net.ipv4.ip_forward=1`, настраивает цепочку `DOCKER-USER` для блокировки внешнего доступа из WAN к портам контейнеров (`5432`, `6543`, `8000`) с разрешением только `ESTABLISHED,RELATED`, `127.0.0.1/32`, подсетей RFC1918 и `HTTP_PORT`/`HTTPS_PORT`, а также сохраняет правила через выделенный systemd-сервис `supabase-docker-perimeter.service` (`/usr/local/sbin/supabase-docker-perimeter.sh`) без вмешательства в `INPUT`/`OUTPUT`, UFW, firewalld, SSH, fail2ban или `/etc/iptables/rules.v*`.
 ```bash
 ./bin/supabase-stack -e dev docker-perimeter
 ./bin/supabase-stack -e stage -j perimeter
@@ -657,7 +661,7 @@ PROD_SUDO_PASS=""
 ```
 
 #### `check-perimeter`
-Проверяет состояние цепочки `DOCKER-USER`, связь `FORWARD -> DOCKER-USER`, завершающее правило `DROP` и `net.ipv4.ip_forward=1` на целевом сервере.
+Проверяет состояние цепочки `DOCKER-USER`, связь `FORWARD -> DOCKER-USER`, завершающее правило `DROP`, `net.ipv4.ip_forward=1`, активность и автозапуск `supabase-docker-perimeter.service`, а также отсутствие конфликтующих пакетов сохранения netfilter на целевом сервере.
 ```bash
 ./bin/supabase-stack -e dev check-perimeter
 ./bin/supabase-stack -e stage -j check-perimeter
@@ -665,7 +669,7 @@ PROD_SUDO_PASS=""
 ```
 
 #### `verify`
-Запускает полный цикл сквозных проверок здоровья: статус контейнеров, авторизованный доступ к Studio по HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/`, S3 Gateway `/storage/v1/s3` с проверкой SigV4, Logflare analytics `/health`, Vector collector `/health`, доступность кастомных шаблонов писем, владение объектами базы данных, изоляцию Studio MCP Server (проверяет, что внешний доступ по WAN возвращает 403 Forbidden, а локальный loopback отвечает при включенном режиме) и изоляцию периметра `DOCKER-USER`.
+Запускает строгий гейт сквозной проверки (возвращает ненулевой код при любом сбое): состояние и healthcheck всех контейнеров, права `0600` на `.env`/`.env.bak.*`/`privkey.pem` и отсутствие `.old`-артефактов, авторизованный доступ к Studio по HTTPS, GoTrue Auth `/health`, PostgREST `/rest/v1/` (legacy `SERVICE_ROLE_KEY` и `SUPABASE_SECRET_KEY`), асимметричный JWKS `/.well-known/jwks.json`, S3 Gateway `/storage/v1/s3` с проверкой SigV4, Logflare analytics `/health`, Vector collector `/health`, все 10 переменных `GOTRUE_MAILER_*` в контейнере и HTTP `200` шаблонов писем, владение объектами базы данных, изоляцию Studio MCP Server (WAN `403`/`401` и проверка loopback JSON-RPC при включённом режиме), сохранность `/etc/sysctl.d/99-supabase-stack.conf` (`ip_forward` + `disable_ipv6`), изоляцию периметра `DOCKER-USER` и отчёт о сохранности `ufw`.
 ```bash
 ./bin/supabase-stack -e dev verify
 ./bin/supabase-stack -e stage -j verify
@@ -673,7 +677,7 @@ PROD_SUDO_PASS=""
 ```
 
 #### `mcp-tunnel` / `mcp-tunnel-stop` / `mcp-config` / `mcp-status`
-Управление защищённым подключением к Model Context Protocol через зашифрованный SSH-туннель в соответствии с официальным стандартом Supabase:
+Управление защищённым подключением к Model Context Protocol через зашифрованный SSH-туннель (`-o ExitOnForwardFailure=yes`, с автоматической проверкой loopback JSON-RPC `initialize` в фоновом режиме) в соответствии с официальным стандартом Supabase:
 ```bash
 # Поднять зашифрованный SSH-туннель (проброс локального порта 8000 на 127.0.0.1:8000 удаленного хоста, интерактивный режим)
 ./bin/supabase-stack mcp-tunnel dev
@@ -705,9 +709,9 @@ PROD_SUDO_PASS=""
 ```
 
 #### `reboot [options]`
-Выполняет корректную перезагрузку целевого хоста. При указании флага `--wait` (`-w`) ожидает завершения перезагрузки, восстановления сетевого подключения и возврата аптайма хоста.
+Выполняет корректную перезагрузку целевого хоста. При указании флага `--wait` (`-w`) ожидает завершения перезагрузки ядра (подтверждается сменой `/proc/sys/kernel/random/boot_id`), восстановления SSH и возврата аптайма хоста.
 - **Поддерживаемые флаги**:
-  - `-w`, `--wait`: Ожидать восстановления доступности хоста по SSH.
+  - `-w`, `--wait`: Ожидать восстановления доступности хоста по SSH с новым идентификатором загрузки.
   - `--timeout <seconds>`: Максимальное время ожидания восстановления в секундах (по умолчанию: 120s).
 ```bash
 # Перезагрузка без ожидания восстановления
@@ -1049,7 +1053,7 @@ sudo ./bin/supabase-stack -e dev hosts --apply
 
 Каждая проверка подтверждает:
 1. Включён `net.ipv4.ip_forward=1`, а цепочка `DOCKER-USER` блокирует внешний доступ из WAN к портам контейнеров (`5432`, `6543`, `8000`), не затрагивая файрвол хоста (`UFW`/`firewalld`).
-2. Все контейнеры Supabase, HTTPS-прокси, шлюз S3 SigV4, конвейер Logflare/Vector, шаблоны email, владение объектами БД и изоляция MCP работают корректно.
+2. Все контейнеры Supabase (включая ожидание DNS `api-gw` в `nginx` и параметры Диффи-Хеллмана RFC 7919 `ffdhe2048` для Dev), HTTPS-прокси, шлюз S3 SigV4, конвейер Logflare/Vector, шаблоны email, владение объектами БД и изоляция MCP работают корректно (а живые проверки доступны через `tests/live_server_smoke.sh` с флагами `--expect-ufw-active`, `--test-docker-restart` и `--test-reboot`).
 
 ---
 

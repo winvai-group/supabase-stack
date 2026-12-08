@@ -85,7 +85,7 @@ The overriding objective of this repository is to maintain an enterprise-grade, 
 6. **Windows 11 Studio Integration**:
    - Full support for Windows 11 developers: `hosts --windows` helper, PowerShell `Manage-HostsFile.ps1`, Dev CA certificate export, and `--studio-credentials` flag.
 7. **Autonomous Docker Perimeter Isolation (`DOCKER-USER`) & Port Conflict Guard**:
-   - [`lib/docker_perimeter.sh`](lib/docker_perimeter.sh) isolates published container ports (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`) from WAN access via `DOCKER-USER` (enabling `net.ipv4.ip_forward=1` and persisting rules via `netfilter-persistent`) while remaining strictly neutral to host firewalls (`INPUT`, UFW, firewalld, SSH, fail2ban).
+   - [`lib/docker_perimeter.sh`](lib/docker_perimeter.sh) isolates published container ports (PostgreSQL `5432`, Supavisor `6543`, Kong/Envoy `8000`) from WAN access via `DOCKER-USER` (enabling `net.ipv4.ip_forward=1` and persisting rules via the host-firewall-neutral systemd oneshot unit `supabase-docker-perimeter.service` invoking `/usr/local/sbin/supabase-docker-perimeter.sh`, never installing `iptables-persistent`/`netfilter-persistent`) while remaining strictly neutral to host firewalls (`INPUT`, `OUTPUT`, UFW, firewalld, SSH, fail2ban).
    - [`lib/port_guard.sh`](lib/port_guard.sh) checks target `HTTP_PORT` / `HTTPS_PORT` availability before `docker compose up`, honoring `PORT_CONFLICT_POLICY` (`"fail"` host-neutral default or opt-in `"stop-host-nginx"`).
 8. **100% Standalone Autonomy**:
    - Designed as a self-contained, autonomous Supabase deployment engine that runs cleanly on any standard Linux host (bare or pre-hardened) with zero dependencies on external orchestration or monitoring projects.

@@ -29,7 +29,7 @@ mask_secrets_filter() {
         -e "s/([[:space:]]*[A-Za-z0-9_-]+ \(${SENSITIVE_KEY_PATTERN}\): ).+$/\1**************** [MASKED]/"
 }
 
-# Wrap command execution on remote host with automatic output masking
+# Wrap command execution on remote host with automatic output masking (pipefail-safe)
 remote_exec_masked() {
     local cmd="$1"
     local timeout_secs="${2:-$DEFAULT_SSH_TIMEOUT}"
@@ -38,6 +38,13 @@ remote_exec_masked() {
     if [[ "$unmask" == "true" ]]; then
         remote_exec "$cmd" "$timeout_secs"
     else
-        remote_exec "${cmd} | ${REMOTE_MASK_FILTER}" "$timeout_secs"
+        local masked_script
+        masked_script="set -o pipefail
+{
+${cmd}
+} 2>&1 | ${REMOTE_MASK_FILTER}"
+        local b64_pipe
+        b64_pipe=$(printf '%s' "$masked_script" | base64 | tr -d '\r\n')
+        remote_exec "bash -o pipefail -c \"\$(echo '${b64_pipe}' | base64 -d)\"" "$timeout_secs"
     fi
 }

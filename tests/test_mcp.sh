@@ -251,12 +251,16 @@ echo -n "Test 7: cmd_mcp_tunnel argument parsing & mock invocation... "
         echo "SSH_TUNNEL_EXEC: $*"
         return 0
     }
+    curl() {
+        echo "200"
+        return 0
+    }
     tunnel_out=$(cmd_mcp_tunnel dev --port 8000 --background)
-    if ! echo "$tunnel_out" | grep -q "SSH_TUNNEL_EXEC: -f -N -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
+    if ! echo "$tunnel_out" | grep -q "SSH_TUNNEL_EXEC: -f -N -o ExitOnForwardFailure=yes -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
         exit 1
     fi
     tunnel_fg=$(cmd_mcp_tunnel dev --port 8000)
-    if ! echo "$tunnel_fg" | grep -q "SSH_TUNNEL_EXEC: -N -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
+    if ! echo "$tunnel_fg" | grep -q "SSH_TUNNEL_EXEC: -N -o ExitOnForwardFailure=yes -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
         exit 1
     fi
     exit 0
@@ -279,6 +283,31 @@ echo -n "Test 8: cmd_mcp_tunnel_stop & mcp-tunnel stop dispatch... "
     stop_out2=$(cmd_mcp_tunnel_stop dev)
     if echo "$stop_out1" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated" &&
         echo "$stop_out2" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated"; then
+        exit 0
+    fi
+    exit 1
+)
+echo "PASS"
+
+# 9. Test _list_tunnel_pids ignores non-ssh client PIDs
+echo -n "Test 9: _list_tunnel_pids filters out non-ssh client processes... "
+(
+    lsof() {
+        printf '11111\n22222\n'
+    }
+    kill() {
+        return 0
+    }
+    ps() {
+        if [[ "$2" == "11111" ]]; then
+            echo "language_server"
+        else
+            echo "ssh"
+        fi
+    }
+    _is_live_non_ssh_pid 11111
+    pids_out="$(_list_tunnel_pids 8000)"
+    if [[ "$pids_out" == "22222" ]]; then
         exit 0
     fi
     exit 1

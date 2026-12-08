@@ -20,6 +20,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 
 get_image_cache_dir() {
     local base_dir
+    if [[ -n "${STACK_CACHE_DIR:-}" ]]; then
+        base_dir="${STACK_CACHE_DIR}/images"
+        ensure_dir "$base_dir" "${DIR_MODE_STD:-0755}"
+        echo "$base_dir"
+        return 0
+    fi
     base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/cache/images"
     ensure_dir "$base_dir" "${DIR_MODE_STD:-0755}"
 
@@ -60,7 +66,24 @@ get_stack_images() {
         compose_dir="$(resolve_local_vendor_dir)"
         overlays_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/overlays"
         if [[ -d "$compose_dir" && -f "${compose_dir}/docker-compose.yml" ]]; then
-            images=$(cd "$compose_dir" && docker compose -f docker-compose.yml -f docker-compose.logs.yml -f docker-compose.nginx.yml -f "${overlays_dir}/docker-compose.custom.yml" config --images 2>/dev/null || true)
+            local compose_list
+            compose_list="$(build_compose_file_list "$compose_dir" "${COMPOSE_OVERRIDES-logs:nginx}" "${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}")"
+            local -a compose_args=()
+            local -a cf_entries=()
+            IFS=':' read -ra cf_entries <<<"$compose_list"
+            local cf
+            for cf in "${cf_entries[@]}"; do
+                if [[ "$cf" == "docker-compose.custom.yml" || "$cf" == "docker-compose.mcp.yml" ]]; then
+                    compose_args+=(-f "${overlays_dir}/${cf}")
+                else
+                    compose_args+=(-f "${compose_dir}/${cf}")
+                fi
+            done
+            local -a env_file_args=()
+            if [[ ! -f "${compose_dir}/.env" && -f "${compose_dir}/.env.example" ]]; then
+                env_file_args=(--env-file "${compose_dir}/.env.example")
+            fi
+            images=$(cd "$compose_dir" && docker compose "${env_file_args[@]}" "${compose_args[@]}" config --images 2>/dev/null || true)
         fi
     fi
 

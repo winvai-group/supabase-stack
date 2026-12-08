@@ -9,6 +9,24 @@ services:
       - "${PROXY_BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-443}:${INTERNAL_HTTPS_PORT:-443}"
     environment:
       USE_LOCAL_CA: ${USE_LOCAL_CA:-0}
+    command:
+      - /bin/bash
+      - -c
+      - |
+        printf '%s:%s\n' "$${PROXY_AUTH_USERNAME}" "$$(openssl passwd -apr1 "$${PROXY_AUTH_PASSWORD}")" > /etc/nginx/user_conf.d/dashboard-passwd && \
+        envsubst '$${PROXY_DOMAIN}' < /etc/nginx/supabase-nginx.conf.tpl > /etc/nginx/user_conf.d/nginx.conf && \
+        for _i in $$(seq 1 60); do getent hosts api-gw >/dev/null 2>&1 && break; sleep 1; done && \
+        /scripts/start_nginx_certbot.sh
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "test -e /etc/nginx/conf.d/nginx.conf && grep -q 'END DH PARAMETERS' /etc/letsencrypt/dhparams/dhparam.pem 2>/dev/null && nginx -t >/dev/null 2>&1"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 180s
     volumes:
       - ./volumes/proxy/nginx/templates:/etc/nginx/email-templates:ro
       - ./volumes/proxy/nginx/email-templates.conf:/etc/nginx/user_conf.d/email-templates.conf:ro
@@ -17,8 +35,26 @@ services:
     depends_on:
       nginx:
         condition: service_started
+    environment:
+      GOTRUE_JWT_KEYS: ${JWT_KEYS:-[]}
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: ${GOTRUE_MAILER_TEMPLATES_CONFIRMATION:-}
+      GOTRUE_MAILER_TEMPLATES_RECOVERY: ${GOTRUE_MAILER_TEMPLATES_RECOVERY:-}
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: ${GOTRUE_MAILER_TEMPLATES_MAGIC_LINK:-}
+      GOTRUE_MAILER_TEMPLATES_INVITE: ${GOTRUE_MAILER_TEMPLATES_INVITE:-}
+      GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE: ${GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE:-}
+      GOTRUE_MAILER_SUBJECTS_CONFIRMATION: ${GOTRUE_MAILER_SUBJECTS_CONFIRMATION:-}
+      GOTRUE_MAILER_SUBJECTS_RECOVERY: ${GOTRUE_MAILER_SUBJECTS_RECOVERY:-}
+      GOTRUE_MAILER_SUBJECTS_MAGIC_LINK: ${GOTRUE_MAILER_SUBJECTS_MAGIC_LINK:-}
+      GOTRUE_MAILER_SUBJECTS_INVITE: ${GOTRUE_MAILER_SUBJECTS_INVITE:-}
+      GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE: ${GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE:-}
+
+  rest:
+    environment:
+      PGRST_JWT_SECRET: ${JWT_JWKS:-${JWT_SECRET}}
 
   realtime:
+    environment:
+      API_JWT_JWKS: ${JWT_JWKS:-{"keys":[]}}
     healthcheck:
       test:
         [
@@ -29,3 +65,11 @@ services:
       interval: 10s
       retries: 10
       start_period: 90s
+
+  storage:
+    environment:
+      JWT_JWKS: ${JWT_JWKS:-{"keys":[]}}
+
+  functions:
+    environment:
+      SUPABASE_JWKS: ${JWT_JWKS:-{"keys":[]}}

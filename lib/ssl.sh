@@ -24,6 +24,7 @@ generate_dev_ssl() {
     local loopback_ip="${DEFAULT_LOOPBACK_IP:-127.0.0.1}"
     local dev_localhost="${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"
     local dir_mode_sec="${DIR_MODE_SECURE:-0700}"
+    local file_mode_sec="${FILE_MODE_SECURE:-0600}"
 
     log_step "Generating cryptographically secure self-signed SSL certificate for ${domain}"
     ensure_dir "$output_dir" "$dir_mode_sec"
@@ -43,6 +44,7 @@ generate_dev_ssl() {
         -keyout "$ca_key" \
         -out "$ca_crt" \
         -subj "/CN=Supabase-Dev-Local-Root-CA/O=Supabase-Stack" 2>/dev/null
+    chmod "$file_mode_sec" "$ca_key"
 
     # 2. Generate Server Key & CSR
     openssl req -new -nodes -sha256 \
@@ -50,6 +52,7 @@ generate_dev_ssl() {
         -keyout "$srv_key" \
         -out "$srv_csr" \
         -subj "/CN=${domain}/O=Supabase-Stack" 2>/dev/null
+    chmod "$file_mode_sec" "$srv_key"
 
     # 3. Create OpenSSL ext file for SAN (Subject Alternative Names)
     local ext_file="${output_dir}/san.cnf"
@@ -80,8 +83,11 @@ EOF
     cat "$srv_crt" "$ca_crt" >"$fullchain"
     cp "$ca_crt" "$chain"
 
-    # 6. Generate DH parameters
-    openssl dhparam -dsaparam -out "$dhparam" "$rsa_bits" 2>/dev/null
+    # 6. Generate RFC 7919 standard DH parameters with standard PEM header expected by nginx-certbot
+    if ! openssl genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048 -out "$dhparam" 2>/dev/null; then
+        openssl dhparam -out "$dhparam" "$rsa_bits" 2>/dev/null
+    fi
+    chmod "$file_mode_sec" "$dhparam"
 
     rm -f "$srv_csr" "$ext_file" "${output_dir}/local-ca.srl"
     log_info "Generated self-signed certificates successfully in ${output_dir}"
@@ -103,10 +109,12 @@ deploy_ssl_to_target() {
         remote_sudo "chown -R ${TARGET_USER}:${TARGET_USER} ${INSTALL_DIR}/volumes/proxy/nginx/certs"
 
         # Transfer certificates
+        local file_mode_sec="${FILE_MODE_SECURE:-0600}"
         remote_copy "${local_tmp}/fullchain.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/fullchain.pem"
         remote_copy "${local_tmp}/privkey.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/privkey.pem"
         remote_copy "${local_tmp}/chain.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/chain.pem"
         remote_copy "${local_tmp}/dhparam.pem" "${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/dhparam.pem"
+        remote_sudo "chmod '${file_mode_sec}' '${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/privkey.pem'" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}"
 
         # Synchronize certificates into docker volume supabase_nginx_letsencrypt for jonasal/nginx-certbot
         local sync_vol_script="
@@ -115,7 +123,10 @@ vol_path=\$(docker volume inspect supabase_nginx_letsencrypt --format '{{.Mountp
 if [ -n \"\$vol_path\" ]; then
     mkdir -p \"\$vol_path/live/${domain}\" \"\$vol_path/dhparams\"
     cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/live/${domain}/'* \"\$vol_path/live/${domain}/\" 2>/dev/null || true
-    cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/'* \"\$vol_path/dhparams/\" 2>/dev/null || true
+    if [ ! -f \"\$vol_path/dhparams/dhparam.pem\" ] || ! grep -q 'END DH PARAMETERS' \"\$vol_path/dhparams/dhparam.pem\" 2>/dev/null; then
+        cp -f '${INSTALL_DIR}/volumes/proxy/nginx/certs/dhparams/'* \"\$vol_path/dhparams/\" 2>/dev/null || true
+    fi
+    chmod '${file_mode_sec}' \"\$vol_path/live/${domain}/privkey.pem\" \"\$vol_path/dhparams/dhparam.pem\" 2>/dev/null || true
 fi
 "
         remote_sudo "$sync_vol_script" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true

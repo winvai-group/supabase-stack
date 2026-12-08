@@ -187,7 +187,7 @@ resolve_env() {
 
     # Global stack parameters
     INSTALL_DIR="${STACK_INSTALL_DIR:-/opt/supabase-project}"
-    COMPOSE_OVERRIDES="${STACK_COMPOSE_OVERRIDES:-logs:nginx}"
+    COMPOSE_OVERRIDES="${STACK_COMPOSE_OVERRIDES-logs:nginx}"
     ENABLE_S3_PROTOCOL="${STACK_ENABLE_S3_PROTOCOL:-true}"
     REMOVE_SUPERUSER="${STACK_REMOVE_SUPERUSER:-true}"
     ENABLE_CUSTOM_EMAIL="${STACK_ENABLE_CUSTOM_EMAIL:-true}"
@@ -232,4 +232,92 @@ resolve_env() {
     if [[ -z "$TARGET_USER" ]]; then
         die "User is not configured for environment '${env}'. Check ${ACTIVE_CONFIG_FILE}"
     fi
+}
+
+# Resolve local upstream Supabase docker directory
+resolve_local_vendor_dir() {
+    if [[ -n "${STACK_VENDOR_DIR:-}" && -d "${STACK_VENDOR_DIR}" ]]; then
+        echo "${STACK_VENDOR_DIR}"
+        return 0
+    fi
+
+    local candidate
+    candidate="$(dirname "${BASH_SOURCE[0]}")/../supabase-master/docker"
+    if [[ -d "$candidate" ]]; then
+        echo "$candidate"
+        return 0
+    fi
+
+    if command -v git >/dev/null 2>&1; then
+        local common_git
+        common_git=$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+        if [[ -n "$common_git" && -d "$(dirname "$common_git")/supabase-master/docker" ]]; then
+            echo "$(dirname "$common_git")/supabase-master/docker"
+            return 0
+        fi
+    fi
+
+    echo "$candidate"
+}
+
+# Build colon-separated COMPOSE_FILE value from COMPOSE_OVERRIDES and MCP_MODE,
+# validating each referenced compose file exists in the local vendor directory.
+build_compose_file_list() {
+    local docker_dir="${1:-$(resolve_local_vendor_dir)}"
+    local overrides="${2-${COMPOSE_OVERRIDES-logs:nginx}}"
+    local mcp_mode="${3:-${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}}"
+
+    if [[ ! -f "${docker_dir}/docker-compose.yml" ]]; then
+        die "Base compose file not found: ${docker_dir}/docker-compose.yml"
+    fi
+
+    local -a files=("docker-compose.yml")
+    local -a tokens=()
+    if [[ -n "$overrides" ]]; then
+        IFS=':' read -ra tokens <<<"$overrides"
+        local tok fname
+        for tok in "${tokens[@]}"; do
+            [[ -z "$tok" ]] && continue
+            [[ "$tok" == "custom" || "$tok" == "mcp" ]] && continue
+            fname="docker-compose.${tok}.yml"
+            if [[ ! -f "${docker_dir}/${fname}" ]]; then
+                die "Compose override '${tok}' not found: ${docker_dir}/${fname}"
+            fi
+            local already=0 existing
+            for existing in "${files[@]}"; do
+                [[ "$existing" == "$fname" ]] && already=1 && break
+            done
+            [[ "$already" -eq 0 ]] && files+=("$fname")
+        done
+    fi
+
+    files+=("docker-compose.custom.yml")
+    if [[ "$mcp_mode" == "ssh-tunnel" ]]; then
+        files+=("docker-compose.mcp.yml")
+    fi
+
+    local IFS=':'
+    echo "${files[*]}"
+}
+
+# Validate CERTBOT_EMAIL when SSL mode is letsencrypt (reject empty or placeholder emails)
+validate_certbot_email() {
+    local ssl_mode="${1:-${TARGET_SSL_MODE:-}}"
+    local email="${2:-${TARGET_CERTBOT_EMAIL:-}}"
+
+    if [[ "$ssl_mode" != "letsencrypt" ]]; then
+        return 0
+    fi
+
+    if [[ -z "$email" || "$email" != *@* ]]; then
+        die "Invalid CERTBOT_EMAIL '${email}' for letsencrypt SSL mode. Set a valid contact email in ${ACTIVE_CONFIG_FILE}."
+    fi
+
+    local email_domain="${email##*@}"
+    email_domain="${email_domain,,}"
+    case "$email_domain" in
+        example.com | example.org | example.net | dev.local | localhost | *.local | *.localhost)
+            die "Invalid CERTBOT_EMAIL '${email}' for letsencrypt SSL mode (placeholder domain '${email_domain}' is rejected by Let's Encrypt). Set a real email in ${ACTIVE_CONFIG_FILE}."
+            ;;
+    esac
 }

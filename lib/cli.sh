@@ -226,6 +226,9 @@ cmd_setup() {
         INSTALL_DIR="$custom_dir"
     fi
 
+    validate_certbot_email "${TARGET_SSL_MODE:-}" "${TARGET_CERTBOT_EMAIL:-}"
+    build_compose_file_list "$(resolve_local_vendor_dir)" "${COMPOSE_OVERRIDES-logs:nginx}" "${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}" >/dev/null
+
     prepare_target_host "$skip_deps" "$with_aws"
     sync_project_files
     configure_target_env
