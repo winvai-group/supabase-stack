@@ -201,6 +201,39 @@ probe_tcp_open() {
     return 1
 }
 
+probe_pg_l7_closed() {
+    local host="$1"
+    local port="$2"
+    python3 - "$host" "$port" <<'PY'
+import socket
+import sys
+
+host = sys.argv[1]
+port = int(sys.argv[2])
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(3.0)
+try:
+    s.connect((host, port))
+    # Postgres SSLRequest wire packet: if server responds ('S'/'N'/Error), port is exposed.
+    s.sendall(b"\x00\x00\x00\x08\x04\xd2\x16\x2f")
+    data = s.recv(16)
+    if data:
+        sys.exit(1)
+    sys.exit(0)
+except (OSError, TimeoutError):
+    sys.exit(0)
+finally:
+    s.close()
+PY
+}
+
+probe_http_open() {
+    local url="$1"
+    local code
+    code=$(curl -sk --max-time 5 --connect-timeout 3 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo "000")
+    [[ "$code" != "000" ]]
+}
+
 if [[ "${TARGET_USE_JUMP:-false}" == "true" ]]; then
     log_info "Jump host active (${TARGET_JUMP_HOST}); verifying DOCKER-USER rules remotely."
     "$BIN" "${CLI_COMMON_ARGS[@]}" check-perimeter
@@ -212,20 +245,47 @@ elif is_rfc1918_host "$TARGET_HOST"; then
     log_info "  [PASS] External HTTP ${TARGET_HOST}:${gw_p}/mcp refused/reset cleanly."
     "$BIN" "${CLI_COMMON_ARGS[@]}" check-perimeter
 else
-    for blocked_port in "$pg_p" "$pool_p" "$gw_p"; do
-        if probe_tcp_closed "$TARGET_HOST" "$blocked_port"; then
-            log_info "  [PASS] External TCP ${TARGET_HOST}:${blocked_port} is blocked/dropped."
-        else
-            die "External TCP ${TARGET_HOST}:${blocked_port} is reachable from outside (DOCKER-USER failure)!"
+    sentinel_closed_port="${PROBE_SENTINEL_CLOSED_PORT:-59999}"
+    if probe_tcp_open "$TARGET_HOST" "$sentinel_closed_port"; then
+        log_warn "Client-side transparent TCP proxy detected (${TARGET_HOST}:${sentinel_closed_port} handshake completed locally); using L7 probes + remote DOCKER-USER verification."
+        for blocked_pg_port in "$pg_p" "$pool_p"; do
+            if probe_pg_l7_closed "$TARGET_HOST" "$blocked_pg_port"; then
+                log_info "  [PASS] External PostgreSQL L7 probe ${TARGET_HOST}:${blocked_pg_port} returned no response."
+            else
+                die "External PostgreSQL L7 handshake succeeded on ${TARGET_HOST}:${blocked_pg_port} (DOCKER-USER failure)!"
+            fi
+        done
+        if curl -sS -o /dev/null --max-time 3 --connect-timeout 2 "http://${TARGET_HOST}:${gw_p}/mcp" 2>/dev/null; then
+            die "External HTTP on ${TARGET_HOST}:${gw_p}/mcp succeeded (expected blocked)!"
         fi
-    done
-    for open_port in "$http_p" "$https_p"; do
-        if probe_tcp_open "$TARGET_HOST" "$open_port"; then
-            log_info "  [PASS] External TCP ${TARGET_HOST}:${open_port} is reachable."
+        log_info "  [PASS] External HTTP ${TARGET_HOST}:${gw_p}/mcp returned no response."
+        if probe_http_open "http://${TARGET_HOST}:${http_p}/"; then
+            log_info "  [PASS] External HTTP ${TARGET_HOST}:${http_p}/ responded cleanly."
         else
-            die "External TCP ${TARGET_HOST}:${open_port} is NOT reachable!"
+            die "External HTTP ${TARGET_HOST}:${http_p}/ did NOT respond!"
         fi
-    done
+        if probe_http_open "https://${TARGET_HOST}:${https_p}/auth/v1/health"; then
+            log_info "  [PASS] External HTTPS ${TARGET_HOST}:${https_p}/auth/v1/health responded cleanly."
+        else
+            die "External HTTPS ${TARGET_HOST}:${https_p}/auth/v1/health did NOT respond!"
+        fi
+        "$BIN" "${CLI_COMMON_ARGS[@]}" check-perimeter
+    else
+        for blocked_port in "$pg_p" "$pool_p" "$gw_p"; do
+            if probe_tcp_closed "$TARGET_HOST" "$blocked_port"; then
+                log_info "  [PASS] External TCP ${TARGET_HOST}:${blocked_port} is blocked/dropped."
+            else
+                die "External TCP ${TARGET_HOST}:${blocked_port} is reachable from outside (DOCKER-USER failure)!"
+            fi
+        done
+        for open_port in "$http_p" "$https_p"; do
+            if probe_tcp_open "$TARGET_HOST" "$open_port"; then
+                log_info "  [PASS] External TCP ${TARGET_HOST}:${open_port} is reachable."
+            else
+                die "External TCP ${TARGET_HOST}:${open_port} is NOT reachable!"
+            fi
+        done
+    fi
 fi
 log_success "Step 4 passed: External port isolation verified."
 
