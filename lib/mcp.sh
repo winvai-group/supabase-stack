@@ -26,6 +26,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
 # shellcheck source=lib/mcp_tunnel.sh
 source "$(dirname "${BASH_SOURCE[0]}")/mcp_tunnel.sh"
 
+# Validate dotted IPv4 address syntax
+_is_valid_ipv4() {
+    local ip="${1:-}"
+    [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]
+}
+
 # Detect Docker bridge gateway IP on the target host
 resolve_docker_bridge_gateway() {
     local detect_cmd="docker inspect supabase-envoy --format '{{range .NetworkSettings.Networks}}{{println .Gateway}}{{end}}' 2>/dev/null | head -n1 || true"
@@ -33,13 +39,13 @@ resolve_docker_bridge_gateway() {
     gateway_ip=$(remote_exec "$detect_cmd" "${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-6}" 2>/dev/null || echo "")
     gateway_ip=$(echo "$gateway_ip" | tr -d '\r\n[:space:]')
 
-    if [[ -z "$gateway_ip" ]]; then
-        local net_cmd="docker network inspect supabase-project_default --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' 2>/dev/null | head -n1 || true"
+    if ! _is_valid_ipv4 "$gateway_ip"; then
+        local net_cmd="docker network inspect supabase_default supabase-project_default --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' 2>/dev/null | head -n1 || true"
         gateway_ip=$(remote_exec "$net_cmd" "${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-6}" 2>/dev/null || echo "")
         gateway_ip=$(echo "$gateway_ip" | tr -d '\r\n[:space:]')
     fi
 
-    if [[ -z "$gateway_ip" ]]; then
+    if ! _is_valid_ipv4 "$gateway_ip"; then
         gateway_ip="${DEFAULT_DOCKER_BRIDGE_GATEWAY_IP}"
     fi
 

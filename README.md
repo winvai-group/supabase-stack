@@ -677,7 +677,7 @@ Runs a strict fail-closed end-to-end verification gate (exiting non-zero on any 
 ```
 
 #### `mcp-tunnel` / `mcp-tunnel-stop` / `mcp-config` / `mcp-status`
-Manages secure Model Context Protocol access via encrypted SSH tunnel (`-o ExitOnForwardFailure=yes`, with automated background loopback JSON-RPC `initialize` verification) in accordance with official Supabase self-hosting standards:
+Manages secure Model Context Protocol access via encrypted SSH tunnel (`-o ExitOnForwardFailure=yes`, IPv4-validated Envoy RBAC bridge gateway detection, and automated background loopback JSON-RPC `initialize` verification) in accordance with official Supabase self-hosting standards:
 ```bash
 # Establish secure SSH tunnel forwarding local port 8000 to remote host 127.0.0.1:8000 (foreground)
 ./bin/supabase-stack mcp-tunnel dev
