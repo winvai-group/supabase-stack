@@ -37,6 +37,17 @@ echo "=== Running Security & Functional Remediation Tests ==="
 load_config "${PROJECT_ROOT}/config/supabase-stack.conf.example"
 resolve_env "dev"
 
+# Use a minimal temporary vendor stub when gitignored supabase-master/ is absent (e.g. CI)
+_real_vendor_dir="$(resolve_local_vendor_dir)"
+if [[ ! -d "$_real_vendor_dir" ]]; then
+    _stub_vendor_dir="$(mktemp -d /tmp/supa_remed_vendor_XXXXXX)"
+    trap 'rm -rf "$_stub_vendor_dir"' EXIT
+    touch "${_stub_vendor_dir}/docker-compose.yml" "${_stub_vendor_dir}/docker-compose.logs.yml" "${_stub_vendor_dir}/docker-compose.nginx.yml"
+    export STACK_VENDOR_DIR="$_stub_vendor_dir"
+    # shellcheck disable=SC2034 # Consumed by sourced lib/deploy.sh
+    LOCAL_DOCKER_DIR="$_stub_vendor_dir"
+fi
+
 # 1. Test .env 0600 enforcement, .env.old cleanup & special-character safety
 echo -n "Test 1: configure_target_env .env 0600, backup 0600, cleanup & special chars... "
 (

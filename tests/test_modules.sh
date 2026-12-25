@@ -190,16 +190,21 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow & Ubuntu 24.04/26.
     }
     export SKIP_IMAGE_CACHE=1
     v_dir=$(resolve_local_vendor_dir)
-    if [[ -d "$v_dir" ]]; then
-        prepare_target_host 1 0 >/dev/null 2>&1
-        [[ "$os_gate_ok" -eq 0 ]] || exit 1
-        sync_project_files >/dev/null 2>&1
-        configure_target_env >/dev/null 2>&1
-        start_target_stack >/dev/null 2>&1
-        verify_stack_health >/dev/null 2>&1
-        exit 0
+    if [[ ! -d "$v_dir" ]]; then
+        stub_vendor="$(mktemp -d /tmp/supa_mod_vendor_XXXXXX)"
+        trap 'rm -rf "$stub_vendor"' EXIT
+        touch "${stub_vendor}/docker-compose.yml" "${stub_vendor}/docker-compose.logs.yml" "${stub_vendor}/docker-compose.nginx.yml"
+        export STACK_VENDOR_DIR="$stub_vendor"
+        # shellcheck disable=SC2034 # Consumed by sourced lib/deploy.sh
+        LOCAL_DOCKER_DIR="$stub_vendor"
     fi
-    exit 1
+    prepare_target_host 1 0 >/dev/null 2>&1
+    [[ "$os_gate_ok" -eq 0 ]] || exit 1
+    sync_project_files >/dev/null 2>&1
+    configure_target_env >/dev/null 2>&1
+    start_target_stack >/dev/null 2>&1
+    verify_stack_health >/dev/null 2>&1
+    exit 0
 )
 echo "PASS"
 

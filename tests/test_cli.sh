@@ -102,6 +102,10 @@ fi
 # 8. Test cmd_setup, cmd_reboot mock execution
 echo -n "Test 8: lib/cli.sh dispatch helpers (cmd_setup, cmd_reboot)... "
 (
+    stub_vendor="$(mktemp -d /tmp/supa_cli_vendor_XXXXXX)"
+    trap 'rm -rf "$stub_vendor"' EXIT
+    touch "${stub_vendor}/docker-compose.yml" "${stub_vendor}/docker-compose.logs.yml" "${stub_vendor}/docker-compose.nginx.yml"
+    export STACK_VENDOR_DIR="$stub_vendor"
     # shellcheck disable=SC2034 # Fixture consumed by sourced lib/cli.sh
     TARGET_HOST="127.0.0.1"
     TARGET_ENV="dev"
