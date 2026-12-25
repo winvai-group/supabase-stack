@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -24,19 +23,34 @@ jobs:
   lint-and-audit:
     name: Fast Lint & Security Audits
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           fetch-depth: 0
 
-      - name: Install lint & audit tools
+      - name: Install verified lint & audit tools
+        env:
+          ACTIONLINT_VER: "1.7.12"
+          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
         run: |
+          set -Eeuo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck shfmt yamllint python3-yaml
-          curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | sudo bash -s -- latest /usr/local/bin
+          sudo apt-get install -y -qq shellcheck shfmt yamllint python3-yaml jq bats kcov
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          tarball="actionlint_${ACTIONLINT_VER}_linux_amd64.tar.gz"
+          curl -fsSL --connect-timeout 5 --max-time 30 \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VER}/${tarball}" \
+            -o "${tmp_dir}/${tarball}"
+          printf '%s  %s\n' "${ACTIONLINT_SHA256}" "${tmp_dir}/${tarball}" | sha256sum -c -
+          tar -xzf "${tmp_dir}/${tarball}" -C "${tmp_dir}" actionlint
+          sudo install -m 0755 "${tmp_dir}/actionlint" /usr/local/bin/actionlint
 
       - name: Run Bash syntax check (bash -n)
         run: make syntax
@@ -48,25 +62,34 @@ jobs:
         run: bash .agents/scripts/audit-github.sh
 
       - name: Run bilingual documentation parity audit
-        run: bash .agents/scripts/check-readme-sync.sh
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME:-}" == "pull_request" && -n "${BASE_SHA:-}" && -n "${HEAD_SHA:-}" ]]; then
+            bash .agents/scripts/check-readme-sync.sh --diff-base "${BASE_SHA}" --diff-head "${HEAD_SHA}"
+          else
+            bash .agents/scripts/check-readme-sync.sh
+          fi
 
       - name: Run operational data & secret audit
         run: bash .agents/scripts/audit-secrets.sh
 
       - name: Run yamllint
-        run: yamllint -c .yamllint.yml .github overlays .pre-commit-config.yaml
+        run: make yamllint
 
       - name: Run actionlint
-        run: actionlint
+        run: make actionlint
 
       - name: Run shfmt formatting check
-        run: bash .agents/scripts/format-code.sh --check
+        run: make format
 
       - name: Run ShellCheck
         run: make shellcheck
 
       - name: Run Gitleaks secret scan
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
@@ -75,36 +98,85 @@ jobs:
     name: Unit Tests & Coverage
     runs-on: ubuntu-latest
     needs: lint-and-audit
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         env:
           GIT_DEFAULT_HASH: sha256
 
-      - name: Run automated test suite and coverage analyzer
+      - name: Install test & coverage tools
         run: |
+          set -Eeuo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq bats kcov
+
+      - name: Run automated test suite and bats tests
+        run: |
+          set -Eeuo pipefail
           bash tests/run_all.sh | tee test-results.log
+          make bats | tee -a test-results.log
+
+      - name: Run real Bash coverage via kcov
+        env:
+          MIN_KCOV_PERCENT: "25"
+        run: |
+          set -Eeuo pipefail
+          make coverage-kcov | tee kcov-summary.log
+          python3 - "${MIN_KCOV_PERCENT}" <<'EOF_PY'
+          import json, sys
+          threshold = float(sys.argv[1])
+          with open("coverage/merged/kcov-merged/coverage.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          pct = float(data["percent_covered"])
+          print(f"kcov real coverage: {pct:.2f}% (minimum threshold: {threshold:.2f}%)")
+          if pct < threshold:
+              sys.exit(f"FAIL: kcov coverage {pct:.2f}% is below threshold {threshold:.2f}%")
+          EOF_PY
 
       - name: Upload test & coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-coverage-report
-          path: test-results.log
+          path: |
+            test-results.log
+            kcov-summary.log
           retention-days: 14
 
   security-scan:
     name: Security Scan (Trivy)
     runs-on: ubuntu-latest
     needs: lint-and-audit
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         env:
           GIT_DEFAULT_HASH: sha256
 
-      - name: Run Trivy misconfiguration & secret scan
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Run Trivy misconfiguration & secret scan (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          format: sarif
+          output: trivy-results.sarif
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+
+      - name: Upload Trivy SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@ff0a06e83cb2de871e5a09832bc6a81e7276941f # v3.28.18
+        with:
+          sarif_file: trivy-results.sarif
+
+      - name: Enforce Trivy exit gate on HIGH/CRITICAL findings
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -116,22 +188,30 @@ jobs:
   promotion-gatekeeper:
     name: Tri-Branch Promotion Gatekeeper
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && (github.base_ref == 'stage' || github.base_ref == 'main')
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           fetch-depth: 0
 
-      - name: Enforce tri-branch promotion policy
+      - name: Enforce tri-branch promotion policy & version integrity
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          set -Eeuo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" || ( "$BASE_REF" != "stage" && "$BASE_REF" != "main" ) ]]; then
+            echo "Not a promotion PR to stage/main (event=${EVENT_NAME}, base=${BASE_REF:-none}); fast pass."
+            exit 0
+          fi
+
           echo "Evaluating promotion PR: ${HEAD_REF} -> ${BASE_REF}"
           if [[ "$BASE_REF" == "stage" ]]; then
             if [[ "$HEAD_REF" != "develop" && "$HEAD_REF" != hotfix/* ]]; then
@@ -152,5 +232,31 @@ jobs:
               echo "::error::Release PRs into 'main' must update CHANGELOG.md."
               exit 1
             fi
+            python3 - <<'EOF_PY'
+          import re, sys
+          ver = open("VERSION", "r", encoding="utf-8").read().strip()
+          if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$", ver):
+              sys.exit(f"::error::Invalid SemVer in VERSION: {ver!r}")
+          ch = open("CHANGELOG.md", "r", encoding="utf-8").read()
+          headings = list(re.finditer(r"^## \[([^\]]+)\]", ch, flags=re.M))
+          if not headings:
+              sys.exit("::error::No release heading found in CHANGELOG.md")
+          top = headings[0]
+          top_ver = top.group(1)
+          if top_ver.lower() == "unreleased" and len(headings) > 1:
+              top = headings[1]
+              top_ver = top.group(1)
+              end_pos = headings[2].start() if len(headings) > 2 else len(ch)
+          else:
+              end_pos = headings[1].start() if len(headings) > 1 else len(ch)
+          if top_ver != ver:
+              sys.exit(f"::error::CHANGELOG.md top release heading [{top_ver}] does not match VERSION [{ver}]")
+          rest = ch[top.end():end_pos]
+          # Drop the remainder of the heading line before trimming whitespace
+          after_heading = rest.split("\n", 1)[1] if "\n" in rest else ""
+          if not after_heading.strip():
+              sys.exit(f"::error::CHANGELOG.md section [{ver}] is empty")
+          print(f"Verified VERSION={ver} matches non-empty CHANGELOG.md section [{top_ver}].")
+          EOF_PY
           fi
           echo "Tri-branch promotion check passed."

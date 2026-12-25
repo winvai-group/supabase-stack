@@ -96,11 +96,13 @@ supabase-stack/
 │   ├── superuser.sh              # Лишение Studio прав суперпользователя и перенос схемы public
 │   ├── mask.sh                   # Фильтр потока для маскирования секретов и паролей в консоли
 │   ├── mcp.sh                    # Политики RBAC, статус и конфиги клиентов Model Context Protocol
+│   ├── mcp_envoy.sh              # Общий локатор маршрутов Envoy MCP, билдеры RBAC и статуса
 │   ├── mcp_tunnel.sh             # Управление защищёнными SSH-туннелями к Studio MCP
 │   ├── port_guard.sh             # Предварительная проверка конфликтов портов и политика прокси
 │   ├── upstream.sh               # Диспетчер оригинальных скриптов Docker и их флагов
 │   ├── studio.sh                 # Извлечение учетных данных Studio и настройка доступа Windows 11
-│   ├── deploy.sh                 # Подготовка хоста, синхронизация и запуск стека
+│   ├── deploy.sh                 # Синхронизация проекта, генерация .env и запуск стека
+│   ├── deploy_prep.sh            # Проверка ОС, установка Docker Engine и системных зависимостей
 │   ├── verify.sh                 # Сквозное автоматизированное тестирование сервисов и периметра
 │   ├── hosts.sh                  # Помощник настройки /etc/hosts и hosts в Windows 11
 │   ├── cache_certs.sh            # Управление локальным кэшем сертификатов SSL (Stage и Prod)
@@ -146,16 +148,20 @@ supabase-stack/
 │   ├── mcp_config.json           # Определение серверов Model Context Protocol
 │   ├── scripts/                  # Скрипты автоматизации, форматирования и аудита
 │   │   ├── lib/common.sh         # Общие функции логирования и определения корня репозитория
+│   │   ├── lib/os_matrix_def.sh  # Матрица Ubuntu LTS и проверка SHA-256 code_tree_hash
+│   │   ├── lib/vmware_ctl.sh     # Безопасные обёртки vmrun.exe, гарды clone-* и RAM
+│   │   ├── run-vmware-matrix.sh  # Последовательный раннер VMware E2E (1 VM за раз)
 │   │   ├── dev-workflow.sh       # Оркестратор трёхветкового цикла (worktree, check, PR, release)
 │   │   ├── format-code.sh        # Форматирование скриптов через shfmt (--check / --fix)
 │   │   ├── audit-magic-numbers.sh# Аудит отсутствия захардкоженных IP и портов
 │   │   ├── audit-github.sh       # Аудит файлов управления, ссылок и автономности
 │   │   ├── audit-secrets.sh      # Аудит отсутствия секретов и операционных литералов
 │   │   ├── check-readme-sync.sh  # Проверка синхронизации документации
+│   │   ├── check-tools.sh        # Проверка 11 инструментов разработки и CI (fail-closed)
 │   │   ├── release-version.sh    # Бамп версии SemVer в VERSION и CHANGELOG.md
 │   │   ├── worktree-cleanup.sh   # Безопасная очистка worktree и слитых веток
 │   │   ├── bootstrap-github.sh   # Настройка GitHub-репозитория под план Free
-│   │   ├── configure-branch-protection.sh # Защита веток (--allow-free-plan)
+│   │   ├── configure-branch-protection.sh # Строгая защита веток публичного репо
 │   │   ├── post-tool-audit.sh    # Обработчик PostToolUse проверки
 │   │   └── pre-tool-audit.sh     # Обработчик PreToolUse гейта безопасности
 │   └── plugins/                  # Плагины рабочей области (supabase-stack-ops)
@@ -164,13 +170,16 @@ supabase-stack/
 │   └── images/                   # Архивы образов контейнеров (*.tar) и манифест
 ├── config/
 │   ├── supabase-stack.conf.example # Пример безопасной конфигурации
+│   ├── vmware-lab.conf.example   # Пример конфигурации VMware-лаборатории (заглушки)
 │   ├── supabase-stack.conf       # Активная конфигурация (в .gitignore)
+│   ├── vmware-lab.conf           # Локальная конфигурация VMware (в .gitignore, chmod 600)
 │   └── dev-root-ca.crt           # Корневой сертификат Dev CA для Windows 11
 ├── docs/                         # Техническая документация проекта
 │   ├── README.md                 # Каталог документации
 │   ├── architecture.md           # Архитектура и модель безопасности
 │   ├── production-guide.md       # Руководство по эксплуатации в Production
 │   ├── plan.md                   # Архитектурный план
+│   ├── toolchain.md              # Матрица установки и проверки 11 инструментов
 │   └── walkthrough.md            # Отчеты о тестировании и верификации
 ├── overlays/
 │   └── docker-compose.custom.yml # Оверлей Compose для шаблонов email и dev SSL
@@ -194,11 +203,14 @@ supabase-stack/
 │   ├── test_modules.sh           # Тесты модулей ядра стека
 │   ├── test_upstream_sync.sh     # Тесты синхронизации supabase-master с upstream Git
 │   ├── test_agents.sh            # Тесты каталога кастомизаций Antigravity
+│   ├── test_contracts.sh         # Поведенческие тесты безопасности и контрактов
+│   ├── test_security_core.bats   # Юнит-тесты bats-core
 │   ├── test_preflight.sh         # Тесты констант и проверки зеркал
 │   ├── test_mcp.sh               # Модульные тесты Model Context Protocol (MCP)
 │   ├── test_ssh.sh               # Тесты SSH, SCP и Jump-хоста
 │   ├── test_security_remediations.sh # Тесты безопасности, прав доступа, оверлеев и флагов
 │   ├── test_readme_sync.sh       # Тесты синхронизации документации
+│   ├── test_vmware_matrix.sh     # Тесты гардов безопасности VMware и аттестации матрицы
 │   ├── live_server_smoke.sh      # Опциональный smoke-тест на реальном сервере
 │   ├── coverage_analyzer.py      # Анализатор покрытия кода и неиспользуемых функций
 │   └── run_all.sh                # Главный скрипт запуска всей тестовой сюиты
@@ -231,11 +243,51 @@ supabase-stack/
 - **Ubuntu Server 26.04 LTS** (`resolute`) с systemd, APT и Docker Engine
 - Любые другие дистрибутивы Linux и неподдерживаемые версии Ubuntu отклоняются на этапе предварительной проверки ОС.
 
-### Зависимости на рабочей машине
+### Минимальные зависимости оператора (Runtime)
+Минимальный набор утилит на рабочей машине для запуска `bin/supabase-stack`:
 - `bash` (v4.4+)
 - `ssh`, `scp` (клиент OpenSSH)
-- `curl`, `jq`
+- `curl` (v7.81+), `jq` (v1.6+)
 - `openssl` (v1.1+)
+
+### Инструментарий разработчика и CI (11 обязательных инструментов)
+Для разработки, линтинга, сканирования безопасности и тестирования требуются все **11 инструментов** ниже. Команда `make check-tools` выводит версии и пути; при отсутствии любого инструмента или плагина Docker Compose v2 она завершается с ошибкой (fail-closed). Подробные рецепты для рабочих станций и CI см. в [`docs/toolchain.md`](docs/toolchain.md).
+
+| Инструмент | Назначение | Мин. версия / Команда проверки |
+|:---|:---|:---|
+| `shellcheck` | Статический анализ shell-скриптов | `v0.9+` — `shellcheck --version` |
+| `shfmt` | Форматирование shell-скриптов (`-i 4 -ci`) | `v3.6+` — `shfmt --version` |
+| `actionlint` | Линтинг GitHub Actions workflow | `v1.6+` — `actionlint --version` |
+| `yamllint` | Линтинг YAML-конфигов и workflow | `v1.30+` — `yamllint --version` |
+| `gitleaks` | Сканирование секретов (код и история) | `v8.18+` — `gitleaks version` |
+| `kcov` | Реальное покрытие выполнения Bash-кода | `v40+` — `kcov --version` |
+| `trivy` | Сканирование FS, IaC, misconfig и секретов | `v0.50+` — `trivy --version` |
+| `docker` | Docker Engine + Compose v2 контракт-тесты | `v24+ / Compose v2.20+` — `docker --version && docker compose version` |
+| `gh` | GitHub CLI (PR, защита веток, проверки) | `v2.40+` — `gh --version` |
+| `jq` | Структурированный парсинг JSON (скрипты, хуки, CI) | `v1.6+` — `jq --version` |
+| `bats` | Фреймворк юнит-тестов Bash (`bats-core`) | `v1.9+` — `bats --version` |
+
+> **Политика цепочки поставок**: Никогда не запускайте непроверенные удалённые скрипты (`curl ... | sudo bash`). Устанавливайте инструменты только из официальных APT-репозиториев с подписью GPG или из закреплённых архивов релизов с проверкой SHA-256 в `$HOME/.local/bin` или `/usr/local/bin`.
+
+#### Установка на Ubuntu 24.04 / 26.04 и WSL
+```bash
+# 1. Официальные пакеты Ubuntu APT
+sudo timeout 60s apt-get update -qq
+sudo timeout 180s apt-get install -y shellcheck shfmt yamllint kcov jq bats
+
+# 2. Закреплённые релизы с проверкой SHA-256 (actionlint, gitleaks -> $HOME/.local/bin)
+# Скачайте архив релиза и файл контрольных сумм, проверьте через sha256sum -c, затем распакуйте.
+# Полные команды: docs/toolchain.md
+
+# 3. Официальные APT-репозитории с подписью GPG (docker, gh, trivy)
+# В WSL2 Docker обычно предоставляется через интеграцию Docker Desktop WSL.
+# Для работы kcov в WSL/контейнерах требуется разрешение ptrace.
+
+# 4. Проверка всех 11 инструментов и Docker Compose v2 (fail-closed)
+make check-tools
+```
+
+> **Опциональный линтинг PowerShell**: `pwsh`, `PSScriptAnalyzer` и `Pester` могут использоваться для проверки скриптов в `scripts/`. Команда `make check-tools` сообщает об их статусе без ошибки на Linux CI, где PowerShell отсутствует.
 
 ---
 
@@ -257,7 +309,7 @@ STACK_REMOVE_SUPERUSER="true"
 STACK_ENABLE_CUSTOM_EMAIL="true"
 MCP_MODE="disabled"
 MCP_LOCAL_PORT=8000
-DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
+DOCKER_REGISTRY_MIRROR="" # опционально: "<DOCKER_REGISTRY_MIRROR>"
 
 # Публичные порты edge-прокси и политика разрешения конфликтов портов
 HTTP_PORT="80"

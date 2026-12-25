@@ -1,25 +1,10 @@
 ---
 trigger: always_on
-description: "Lifecycle hooks execution safety, working directory resolution, and anti-deadlock resilience in Antigravity."
+description: "Lifecycle hooks execution safety, working directory resolution, and anti-deadlock resilience."
 ---
 
-# Antigravity Lifecycle Hooks Safety & Anti-Deadlock Invariant
+# Lifecycle Hooks Safety
 
-1. **Working Directory Awareness in Hooks**:
-   - According to Antigravity specification, the execution working directory for command hooks is set to the directory containing `hooks.json` (i.e. `.agents/`), NOT the project root.
-   - Hook commands MUST NEVER assume CWD is the repository root. Paths must be resilient to execution both from `.agents/` and from the repository root:
-     ```bash
-     if [ -f ./scripts/<name>.sh ]; then bash ./scripts/<name>.sh; elif [ -f ./.agents/scripts/<name>.sh ]; then bash ./.agents/scripts/<name>.sh; else echo '{"decision": "allow"}'; fi
-     ```
-
-2. **Explicit Interpreter Execution (`bash <script>`)**:
-   - Hooks must invoke shell scripts explicitly via `bash <script>` rather than `./<script>`.
-   - On Windows/WSL DrvFs filesystems without metadata, files created without executable bits fail with status 126 or 127 if invoked directly with `./`. Explicit interpreter invocation prevents execution permissions failures.
-
-3. **Zero Deadlock Guarantee (Never Break Tool Execution)**:
-   - A failing hook exits with a non-zero status (e.g. 127) and fatally halts all matching agent tools (`write_file`, `run_command`), deadlocking the workspace.
-   - If a hook script is absent or cannot be resolved, the hook command MUST fallback to allow execution gracefully:
-     ```json
-     "command": "test -f ./scripts/pre-tool-audit.sh && bash ./scripts/pre-tool-audit.sh || exit 0"
-     ```
-   - Agents MUST NEVER commit `"enabled": true` in `hooks.json` without independently verifying that the hook command executes cleanly without errors.
+1. **CWD Resilience**: Command hooks run from `.agents/`, not the repo root. Resolve both `./scripts/<name>.sh` and `./.agents/scripts/<name>.sh`.
+2. **Explicit Interpreter**: Invoke via `bash <script>` (never `./<script>`) to avoid permission failures on WSL/DrvFs.
+3. **Fail-Closed Validation**: `pre-tool-audit.sh` reads JSON from `stdin` and fails closed on missing parser or malformed JSON; verify hooks in CI (`bash tests/test_agents.sh`) before committing `"enabled": true` in `hooks.json`.

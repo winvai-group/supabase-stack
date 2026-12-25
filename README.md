@@ -97,11 +97,13 @@ supabase-stack/
 │   ├── superuser.sh              # Studio non-superuser enforcer and DB object reassigner
 │   ├── mask.sh                   # Stream filter masking passwords and secrets on stdout
 │   ├── mcp.sh                    # Model Context Protocol (MCP) RBAC, status & client config
+│   ├── mcp_envoy.sh              # Shared Envoy MCP route locator, RBAC & status script builders
 │   ├── mcp_tunnel.sh             # Secure SSH tunnel lifecycle for Studio MCP access
 │   ├── port_guard.sh             # Edge proxy port conflict preflight & policy enforcement
 │   ├── upstream.sh               # Upstream Docker script and utility flag dispatcher
 │   ├── studio.sh                 # Studio credentials extractor and Windows 11 access helpers
-│   ├── deploy.sh                 # Host bootstrap, synchronization, and stack launcher
+│   ├── deploy.sh                 # Project synchronization, .env rendering, and stack launcher
+│   ├── deploy_prep.sh            # Host OS validation, Docker engine & prerequisite setup
 │   ├── verify.sh                 # End-to-end integration health & perimeter probes
 │   ├── hosts.sh                  # Client /etc/hosts & Windows 11 hosts helper
 │   ├── cache_certs.sh            # SSL certificate local cache manager (Stage & Prod)
@@ -147,16 +149,20 @@ supabase-stack/
 │   ├── mcp_config.json           # Workspace Model Context Protocol server definitions
 │   ├── scripts/                  # Automated workflow, formatting & audit scripts
 │   │   ├── lib/common.sh         # Shared logging and repo helpers
+│   │   ├── lib/os_matrix_def.sh  # Ubuntu LTS matrix & SHA-256 code_tree_hash verification
+│   │   ├── lib/vmware_ctl.sh     # Safe vmrun.exe lifecycle, clone-* & RAM guards
+│   │   ├── run-vmware-matrix.sh  # Sequential VMware E2E runner (1 VM at a time)
 │   │   ├── dev-workflow.sh       # Tri-branch orchestrator (worktree, check, PR, release)
 │   │   ├── format-code.sh        # shfmt code formatter (--check / --fix)
 │   │   ├── audit-magic-numbers.sh# Zero hardcoded IPs/ports audit
 │   │   ├── audit-github.sh       # Governance, portable links & standalone audit
 │   │   ├── audit-secrets.sh      # Zero secret and operational data audit
 │   │   ├── check-readme-sync.sh  # Documentation & bilingual sync checker
+│   │   ├── check-tools.sh        # Developer & CI 11-tool verifier (fails closed)
 │   │   ├── release-version.sh    # SemVer & CHANGELOG.md release bumper
 │   │   ├── worktree-cleanup.sh   # Safe worktree & merged branch pruner
 │   │   ├── bootstrap-github.sh   # GitHub repository settings & Free-plan bootstrap
-│   │   ├── configure-branch-protection.sh # Branch protection (--allow-free-plan)
+│   │   ├── configure-branch-protection.sh # Strict public-repo branch protection
 │   │   ├── post-tool-audit.sh    # PostToolUse verification handler
 │   │   └── pre-tool-audit.sh     # PreToolUse safety gate handler
 │   └── plugins/                  # Workspace bundled plugins (supabase-stack-ops)
@@ -165,13 +171,16 @@ supabase-stack/
 │   └── images/                   # Exported container image archives (*.tar) & manifest
 ├── config/
 │   ├── supabase-stack.conf.example # Tracked safe template with dummy placeholders
+│   ├── vmware-lab.conf.example   # Tracked VMware E2E lab template (placeholders only)
 │   ├── supabase-stack.conf       # Active configuration (gitignored)
+│   ├── vmware-lab.conf           # Local VMware lab config (gitignored, chmod 600)
 │   └── dev-root-ca.crt           # Exported Dev Root CA for Windows 11 trust store
 ├── docs/                         # Technical documentation & project specifications
 │   ├── README.md                 # Documentation catalog index
 │   ├── architecture.md           # System architecture, topology, and security model
 │   ├── production-guide.md       # Operational runbook for production maintenance
 │   ├── plan.md                   # Implementation plan & phase decomposition
+│   ├── toolchain.md              # 11-tool workstation & CI verification matrix
 │   └── walkthrough.md            # Verification walkthrough & test reports
 ├── overlays/
 │   └── docker-compose.custom.yml # Compose layer for email templates & dev SSL
@@ -195,11 +204,14 @@ supabase-stack/
 │   ├── test_modules.sh           # Core modules unit & mock tests
 │   ├── test_upstream_sync.sh     # Upstream supabase-master Git sync tests
 │   ├── test_agents.sh            # Antigravity catalog & agents tests
+│   ├── test_contracts.sh         # Behavioral security & contract tests
+│   ├── test_security_core.bats   # Real bats-core unit tests
 │   ├── test_preflight.sh         # Constants & pre-flight mirror sweep tests
 │   ├── test_mcp.sh               # Model Context Protocol (MCP) unit tests
 │   ├── test_ssh.sh               # Remote connectivity and jump-host tests
 │   ├── test_security_remediations.sh # Security, permissions, overlay & toggle tests
 │   ├── test_readme_sync.sh       # Documentation & bilingual sync unit tests
+│   ├── test_vmware_matrix.sh     # VMware safety-guard & matrix attestation tests
 │   ├── live_server_smoke.sh      # Opt-in live-server end-to-end smoke & perimeter suite
 │   ├── coverage_analyzer.py      # Code coverage & dead-code analyzer
 │   └── run_all.sh                # Test suite master runner
@@ -232,11 +244,51 @@ Target hosts strictly require **Ubuntu Server 24.04 LTS** or **Ubuntu Server 26.
 - **Ubuntu Server 26.04 LTS** (`resolute`) with systemd, APT, and Docker Engine
 - Other Linux distributions and non-LTS Ubuntu releases are rejected during preflight OS validation.
 
-### Local Machine Dependencies
+### Runtime Operator Prerequisites
+Minimum tools needed on an operator workstation to run `bin/supabase-stack`:
 - `bash` (v4.4+)
 - `ssh`, `scp` (OpenSSH client)
-- `curl`, `jq`
+- `curl` (v7.81+), `jq` (v1.6+)
 - `openssl` (v1.1+)
+
+### Contributor & CI Toolchain (11 Required Tools)
+Developers and CI runners require all **11 tools** below. Run `make check-tools` to print installed versions and paths; it fails closed if any tool or Docker Compose v2 is missing. See [`docs/toolchain.md`](docs/toolchain.md) for full workstation vs CI installation recipes.
+
+| Tool | Purpose | Minimum Version / Verification Command |
+|:---|:---|:---|
+| `shellcheck` | Shell static analysis | `v0.9+` — `shellcheck --version` |
+| `shfmt` | Shell formatting (`-i 4 -ci`) | `v3.6+` — `shfmt --version` |
+| `actionlint` | GitHub Actions workflow linting | `v1.6+` — `actionlint --version` |
+| `yamllint` | YAML configuration & workflow linting | `v1.30+` — `yamllint --version` |
+| `gitleaks` | Secret scanning (repository + history) | `v8.18+` — `gitleaks version` |
+| `kcov` | Real Bash execution code coverage | `v40+` — `kcov --version` |
+| `trivy` | Filesystem, IaC, misconfig & secret scanning | `v0.50+` — `trivy --version` |
+| `docker` | Docker Engine + Compose v2 contract tests | `v24+ / Compose v2.20+` — `docker --version && docker compose version` |
+| `gh` | GitHub CLI (PRs, branch protection, checks) | `v2.40+` — `gh --version` |
+| `jq` | Structured JSON parsing (scripts, hooks, CI) | `v1.6+` — `jq --version` |
+| `bats` | Bash unit testing framework (`bats-core`) | `v1.9+` — `bats --version` |
+
+> **Supply-Chain Policy**: Never run unverified remote installer scripts (`curl ... | sudo bash`). Install from official GPG-verified APT repositories or pinned, SHA-256-verified release archives into `$HOME/.local/bin` or `/usr/local/bin`.
+
+#### Ubuntu 24.04 / 26.04 & WSL Installation
+```bash
+# 1. Official Ubuntu APT packages
+sudo timeout 60s apt-get update -qq
+sudo timeout 180s apt-get install -y shellcheck shfmt yamllint kcov jq bats
+
+# 2. Pinned SHA-256-verified releases (actionlint, gitleaks -> $HOME/.local/bin)
+# Download both the release tarball and checksums file, verify with sha256sum -c, then extract.
+# Full copy-paste commands: docs/toolchain.md
+
+# 3. Official GPG-signed APT repositories (docker, gh, trivy)
+# On WSL2, Docker is typically provided via Docker Desktop WSL integration.
+# kcov requires ptrace permission in WSL/container kernels.
+
+# 4. Verify all 11 tools and Docker Compose v2 (fails closed if any is missing)
+make check-tools
+```
+
+> **Optional PowerShell Linting**: `pwsh`, `PSScriptAnalyzer`, and `Pester` can optionally lint scripts under `scripts/`. `make check-tools` reports their status without failing Linux CI runners where PowerShell is absent.
 
 ---
 
@@ -258,7 +310,7 @@ STACK_REMOVE_SUPERUSER="true"
 STACK_ENABLE_CUSTOM_EMAIL="true"
 MCP_MODE="disabled"
 MCP_LOCAL_PORT=8000
-DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
+DOCKER_REGISTRY_MIRROR="" # optional opt-in: "<DOCKER_REGISTRY_MIRROR>"
 
 # Edge proxy public port binding & host port conflict policy
 HTTP_PORT="80"

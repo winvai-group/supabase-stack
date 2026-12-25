@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 ENV="dev"
-./bin/supabase-stack -e "$ENV" test-ssh
+./bin/supabase-stack -e "$ENV" check-connection
 ./bin/supabase-stack -e "$ENV" setup
 ./bin/supabase-stack -e "$ENV" start
 ./bin/supabase-stack -e "$ENV" verify

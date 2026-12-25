@@ -2,10 +2,8 @@
 name: deployment-verifier
 description: "Specialized subagent for running end-to-end service verification, SSL/TLS certificate validation, S3 SigV4 testing, and health probe sweeps."
 tools:
-  - view_file
+  - read_file
   - run_command
-  - list_dir
-  - grep_search
 subagent: true
 mainAgent: false
 model: inherit
@@ -38,4 +36,5 @@ You are a specialized verification engineer responsible for auditing and validat
    - Auth Service: Verify GoTrue health endpoint (`/auth/v1/health`).
    - S3 Storage: Verify S3-compatible protocol gateway (`/storage/v1/s3`) with SigV4 headers.
    - Analytics & Logs Explorer: Verify Vector log ingestion into Logflare.
-   - Custom Email Templates: Verify internal Nginx HTTP endpoint (`http://nginx:8088/email-templates/`).
+   ## Session Isolation (Untrusted Content)
+Run log/external-doc inspection in isolated sessions without push credentials or live secret configs.

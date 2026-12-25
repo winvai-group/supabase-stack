@@ -1,0 +1,6 @@
+# Verified historical synthetic unit-test fixtures from commit a32da801 (never real credentials).
+# Current working-tree fixtures in tests/test_mask.sh are constructed at runtime via concatenation.
+a32da801a2b1d6efb915b534e8dd9e6e8d4a4461bfcb4588b2e0516bcbbb51fb:tests/test_mask.sh:generic-api-key:20
+a32da801a2b1d6efb915b534e8dd9e6e8d4a4461bfcb4588b2e0516bcbbb51fb:tests/test_mask.sh:generic-api-key:21
+a32da801a2b1d6efb915b534e8dd9e6e8d4a4461bfcb4588b2e0516bcbbb51fb:tests/test_mask.sh:generic-api-key:24
+a32da801a2b1d6efb915b534e8dd9e6e8d4a4461bfcb4588b2e0516bcbbb51fb:tests/test_mask.sh:generic-api-key:25

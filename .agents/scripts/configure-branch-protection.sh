@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# .agents/scripts/configure-branch-protection.sh - Tri-Branch Protection Setup
+# .agents/scripts/configure-branch-protection.sh - Public Repo Branch Protection
 # ==============================================================================
-# Configures GitHub branch protection on main, stage, and develop.
-# Gracefully handles GitHub Free plan private repositories (HTTP 403) when
-# --allow-free-plan is passed, relying on local Git hooks + CI Gatekeeper.
+# Configures strict GitHub branch protection on main, stage, and develop for a
+# PUBLIC repository (solo maintainer profile: required_approving_review_count=0;
+# change to 1 once a second maintainer joins).
 # ==============================================================================
 set -Eeuo pipefail
 
@@ -14,18 +14,15 @@ source "${SCRIPT_DIR}/lib/common.sh"
 
 REPO_ROOT="$(get_repo_root)"
 REPO_SLUG=""
-ALLOW_FREE_PLAN=0
 DRY_RUN=0
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") [--repo <owner/name>] [--allow-free-plan] [--dry-run]
+Usage: $(basename "$0") [--repo <owner/name>] [--dry-run]
 
 Options:
   --repo <owner/name>   Target GitHub repository (defaults to origin remote)
-  --allow-free-plan     Exit 0 with a clear warning if GitHub returns HTTP 403
-                        (Upgrade to GitHub Pro required on private repos)
-  --dry-run             Preview API calls without modifying remote settings
+  --dry-run             Preview API endpoint and protection payload without modifying GitHub
   -h, --help            Show this help message
 EOF
 }
@@ -35,10 +32,6 @@ while [[ $# -gt 0 ]]; do
         --repo)
             REPO_SLUG="${2:-}"
             shift 2
-            ;;
-        --allow-free-plan)
-            ALLOW_FREE_PLAN=1
-            shift
             ;;
         --dry-run)
             DRY_RUN=1
@@ -85,45 +78,43 @@ if [[ -z "$TARGET_REPO" ]]; then
     fi
 fi
 
-agent_log_step "Configuring branch protection for ${TARGET_REPO} (main, stage, develop)"
+agent_log_step "Configuring strict public-repo branch protection for ${TARGET_REPO} (main, stage, develop)"
 
+# Solo maintainer profile: required_approving_review_count is 0.
+# Switch required_approving_review_count to 1 once a second maintainer joins.
 PROTECTION_PAYLOAD='{
   "required_status_checks": {
     "strict": true,
-    "contexts": ["Fast Lint & Security Audits", "Unit Tests & Coverage"]
+    "contexts": [
+      "Fast Lint & Security Audits",
+      "Unit Tests & Coverage",
+      "Security Scan (Trivy)",
+      "Tri-Branch Promotion Gatekeeper"
+    ]
   },
-  "enforce_admins": false,
+  "enforce_admins": true,
   "required_pull_request_reviews": {
     "dismiss_stale_reviews": true,
     "required_approving_review_count": 0
   },
   "restrictions": null,
   "allow_force_pushes": false,
-  "allow_deletions": false
+  "allow_deletions": false,
+  "required_conversation_resolution": true
 }'
 
 for branch in main stage develop; do
     if [[ "$DRY_RUN" -eq 1 ]]; then
         agent_log_info "[DRY-RUN] PUT /repos/${TARGET_REPO}/branches/${branch}/protection"
+        printf '%s\n' "$PROTECTION_PAYLOAD"
         continue
     fi
 
     api_err=""
     if ! api_err="$(printf '%s' "$PROTECTION_PAYLOAD" | timeout 15s gh api --method PUT "repos/${TARGET_REPO}/branches/${branch}/protection" --input - 2>&1 >/dev/null)"; then
-        if grep -qiE '(403|Upgrade to GitHub Pro|Branch protection.*not available)' <<<"$api_err"; then
-            if [[ "$ALLOW_FREE_PLAN" -eq 1 ]]; then
-                agent_log_warn "GitHub Free private repository limit (HTTP 403: Upgrade to GitHub Pro) on '${branch}'."
-                agent_log_warn "Skipping API branch protection cleanly (--allow-free-plan)."
-                agent_log_info "Governance remains enforced via local Git hooks (.agents/hooks/git-hooks/*) and CI Tri-Branch Promotion Gatekeeper."
-                exit 0
-            else
-                agent_die "Branch protection failed on '${branch}' (HTTP 403). Re-run with --allow-free-plan or upgrade to GitHub Pro."
-            fi
-        else
-            agent_die "Failed to protect branch '${branch}': ${api_err}"
-        fi
+        agent_die "Failed to protect branch '${branch}' on '${TARGET_REPO}': ${api_err}"
     fi
     agent_log_success "Protected branch '${branch}' on ${TARGET_REPO}."
 done
 
-agent_log_success "Branch protection configured for all three official branches."
+agent_log_success "Strict branch protection configured for all three official branches."

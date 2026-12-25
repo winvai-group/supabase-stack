@@ -30,11 +30,14 @@ validate_external_url() {
     local url="$1"
     local label="$2"
     local expected_pattern="${3:-^(200|301|302|404)$}"
-    local timeout="${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-6}"
+    local timeout="${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-10}"
     local conn_timeout="${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
+    if ((conn_timeout >= timeout)); then
+        timeout=$((conn_timeout + 5))
+    fi
 
     local http_code
-    http_code=$(curl -k -s -o /dev/null -w "%{http_code}" -I -L \
+    http_code=$(curl -s -o /dev/null -w "%{http_code}" -I -L \
         -A "supabase-stack-preflight/1.0 (Linux; x86_64)" \
         --connect-timeout "$conn_timeout" \
         --max-time "$timeout" \

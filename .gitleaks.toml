@@ -4,18 +4,19 @@ title = "Supabase Stack Gitleaks Configuration"
 useDefault = true
 
 [allowlist]
-description = "Allow documentation placeholders, test fixtures, and template examples"
+description = "Narrow placeholder and masking regex allowlists only (no blanket docs/tests/README excludes)"
 paths = [
   '''^config/supabase-stack\.conf\.example$''',
   '''^config/\.secret_signatures\.example$''',
-  '''^tests/''',
-  '''^README(_RU)?\.md$''',
-  '''^docs/''',
   '''^\.gitleaks\.toml$'''
 ]
 regexes = [
   '''\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]''',
   '''your-super-secret''',
   '''smtp_password_here''',
-  '''(dev|stage|prod)_password_placeholder'''
+  '''(dev|stage|prod)_password_placeholder''',
+  '''<(GENERATED_PASSWORD|MASKED|DEV_DOMAIN|STAGE_DOMAIN|PROD_DOMAIN|DEV_HOST_IP|STAGE_HOST_IP|PROD_HOST_IP|JUMP_HOST_IP|DOCKER_REGISTRY_MIRROR)>''',
+  '''mock_[a-z0-9_]*secret[a-z0-9_]*''',
+  '''test_(password|secret|token|key)_[a-z0-9_]*''',
+  '''dummy_[a-z0-9_]*(key|secret|pass|token)'''
 ]

@@ -71,7 +71,7 @@ while IFS= read -r file; do
     [[ -f "$file" ]] || continue
     rel="${file#"${REPO_ROOT}"/}"
     case "$rel" in
-        .git | .git/* | supabase-master | supabase-master/* | cache/* | volumes/* | *.tar | *.tar.gz | *.png | *.jpg | *.svg)
+        .git | .git/* | supabase-master | supabase-master/* | cache/* | volumes/* | coverage | coverage/* | *.tar | *.tar.gz | *.png | *.jpg | *.svg)
             continue
             ;;
     esac
@@ -87,11 +87,12 @@ while IFS= read -r file; do
         grep -nE "$path_pat" "$file" | head -n 5 >&2
         ERRORS=$((ERRORS + 1))
     fi
-done < <(find "${REPO_ROOT}" -maxdepth 6 -type f \
+done < <(find "${REPO_ROOT}" -type f \
     -not -path "${REPO_ROOT}/.git/*" \
     -not -path "${REPO_ROOT}/supabase-master/*" \
     -not -path "${REPO_ROOT}/cache/*" \
-    -not -path "${REPO_ROOT}/volumes/*" 2>/dev/null | sort)
+    -not -path "${REPO_ROOT}/volumes/*" \
+    -not -path "${REPO_ROOT}/coverage/*" 2>/dev/null | sort)
 
 if [[ $ERRORS -eq 0 ]]; then
     agent_log_success "GitHub readiness, governance files, portable links, and standalone identity verified."

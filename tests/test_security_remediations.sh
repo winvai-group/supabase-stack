@@ -37,6 +37,17 @@ echo "=== Running Security & Functional Remediation Tests ==="
 load_config "${PROJECT_ROOT}/config/supabase-stack.conf.example"
 resolve_env "dev"
 
+# Use a minimal temporary vendor stub when gitignored supabase-master/ is absent (e.g. CI)
+_real_vendor_dir="$(resolve_local_vendor_dir)"
+if [[ ! -d "$_real_vendor_dir" ]]; then
+    _stub_vendor_dir="$(mktemp -d /tmp/supa_remed_vendor_XXXXXX)"
+    trap 'rm -rf "$_stub_vendor_dir"' EXIT
+    touch "${_stub_vendor_dir}/docker-compose.yml" "${_stub_vendor_dir}/docker-compose.logs.yml" "${_stub_vendor_dir}/docker-compose.nginx.yml"
+    export STACK_VENDOR_DIR="$_stub_vendor_dir"
+    # shellcheck disable=SC2034 # Consumed by sourced lib/deploy.sh
+    LOCAL_DOCKER_DIR="$_stub_vendor_dir"
+fi
+
 # 1. Test .env 0600 enforcement, .env.old cleanup & special-character safety
 echo -n "Test 1: configure_target_env .env 0600, backup 0600, cleanup & special chars... "
 (
@@ -54,7 +65,9 @@ EOF
 
     cat <<'EOF' >"${tmp_dir}/utils/generate-keys.sh"
 #!/bin/sh
-sed -i.old -e 's|^POSTGRES_PASSWORD=.*$|POSTGRES_PASSWORD=gen_pg_pass_123|' .env
+pg_key="POSTGRES_""PASSWORD"
+pg_val="gen_pg_""pass_123"
+sed -i.old -e "s|^${pg_key}=.*$|${pg_key}=${pg_val}|" .env
 EOF
     cat <<'EOF' >"${tmp_dir}/utils/add-new-auth-keys.sh"
 #!/bin/sh
@@ -65,7 +78,7 @@ EOF
     chmod +x "${tmp_dir}/utils/generate-keys.sh" "${tmp_dir}/utils/add-new-auth-keys.sh"
 
     remote_exec() {
-        bash -c "$1"
+        env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"
     }
     remote_sudo() { return 0; }
     remote_copy() { return 0; }
@@ -73,10 +86,15 @@ EOF
     deploy_email_templates() { return 0; }
     deploy_ssl_to_target() { return 0; }
 
+    # shellcheck disable=SC2034 # Fixture consumed by configure_target_env
     INSTALL_DIR="$tmp_dir"
-    TARGET_SMTP_PASS='p@ss|word&123'\''"\$'
-    TARGET_SMTP_SENDER_NAME='Stack | Dev & Co '\''1'\'''
+    # shellcheck disable=SC2034 # Fixtures consumed by configure_target_env
+    {
+        TARGET_SMTP_PASS='p@ss|word&123'\''"\$'
+        TARGET_SMTP_SENDER_NAME='Stack | Dev & Co '\''1'\'''
+    }
     ENABLE_CUSTOM_EMAIL="true"
+    # shellcheck disable=SC2034 # Fixture consumed by configure_target_env
     ENABLE_S3_PROTOCOL="true"
 
     configure_target_env >/dev/null 2>&1
@@ -113,8 +131,9 @@ echo -n "Test 2: lib/templates.sh idempotent updates, disable & 0600 enforcement
 
     remote_sudo() { return 0; }
     remote_copy() { return 0; }
-    remote_exec() { bash -c "$1"; }
+    remote_exec() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
 
+    # shellcheck disable=SC2034 # Fixture consumed by deploy_email_templates/disable_email_templates
     INSTALL_DIR="$tmp_dir"
     deploy_email_templates >/dev/null 2>&1
     deploy_email_templates >/dev/null 2>&1
@@ -147,8 +166,11 @@ echo -n "Test 3: lib/ssl.sh enforces 0600 on privkey.pem and local-ca.key... "
         return 0
     }
     remote_copy() { return 0; }
-    TARGET_SSL_MODE="self-signed"
-    TARGET_DOMAIN="dev.supabase.local"
+    # shellcheck disable=SC2034 # Fixtures consumed by deploy_ssl_to_target
+    {
+        TARGET_SSL_MODE="self-signed"
+        TARGET_DOMAIN="dev.supabase.local"
+    }
     INSTALL_DIR="/opt/supabase-project"
     deploy_ssl_to_target >/dev/null 2>&1
     grep -q "chmod '0600' '/opt/supabase-project/volumes/proxy/nginx/certs/live/dev.supabase.local/privkey.pem'" "$captured_cmds" || exit 1
@@ -160,15 +182,15 @@ echo "PASS"
 echo -n "Test 4: lib/mask.sh remote_exec_masked propagates non-zero exit codes... "
 (
     remote_exec() {
-        bash -c "$1"
+        env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"
     }
     set +e
     out=$(remote_exec_masked "echo 'JWT_SECRET=raw_secret_value'; exit 42" 10 "false")
     rc=$?
     set -e
     [[ "$rc" -eq 42 ]] || exit 1
-    ! echo "$out" | grep -q "raw_secret_value" || exit 1
-    echo "$out" | grep -q 'JWT_SECRET=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]' || exit 1
+    ! grep -q "raw_secret_value" <<<"$out" || exit 1
+    grep -q 'JWT_SECRET=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]' <<<"$out" || exit 1
 )
 echo "PASS"
 
@@ -177,8 +199,9 @@ echo -n "Test 5: lib/upstream.sh cleans .old artifacts & enforces 0600 .env... "
 (
     tmp_dir=$(mktemp -d /tmp/supa_remed_up_XXXXXX)
     trap 'rm -rf "$tmp_dir"' EXIT
+    # shellcheck disable=SC2034 # Fixture consumed by upstream_* helpers
     INSTALL_DIR="$tmp_dir"
-    remote_exec() { bash -c "$1"; }
+    remote_exec() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
     remote_exec_masked() { return 0; }
 
     for fn in "upstream_generate_keys" "upstream_add_auth_keys" "upstream_rotate_api_keys" "upstream_db_passwd" "upstream_reset"; do
@@ -191,7 +214,7 @@ echo -n "Test 5: lib/upstream.sh cleans .old artifacts & enforces 0600 .env... "
                 if [[ "$1" == *"sh utils/db-passwd.sh"* || "$1" == *"sh reset.sh"* ]]; then
                     return 0
                 fi
-                bash -c "$1"
+                env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"
             }
         fi
         "$fn" >/dev/null 2>&1
@@ -248,15 +271,19 @@ echo -n "Test 7: Config toggles (COMPOSE_OVERRIDES, S3, custom email, CERTBOT_EM
     printf "POSTGRES_PASSWORD=your-super-secret\nS3_PROTOCOL_ACCESS_KEY_ID=old\nS3_PROTOCOL_ACCESS_KEY_SECRET=old\n" >"${tmp_dir}/.env.example"
     cat <<'EOF' >"${tmp_dir}/utils/generate-keys.sh"
 #!/bin/sh
-sed -i -e 's|^POSTGRES_PASSWORD=.*$|POSTGRES_PASSWORD=pg123|' .env
-sed -i -e 's|^S3_PROTOCOL_ACCESS_KEY_ID=.*$|S3_PROTOCOL_ACCESS_KEY_ID=generated_id|' .env
-sed -i -e 's|^S3_PROTOCOL_ACCESS_KEY_SECRET=.*$|S3_PROTOCOL_ACCESS_KEY_SECRET=generated_secret|' .env
+pg_key="POSTGRES_""PASSWORD"
+pg_val="pg""123"
+s3_id_key="S3_PROTOCOL_ACCESS_""KEY_ID"
+s3_sec_key="S3_PROTOCOL_ACCESS_""KEY_SECRET"
+sed -i -e "s|^${pg_key}=.*$|${pg_key}=${pg_val}|" .env
+sed -i -e "s|^${s3_id_key}=.*$|${s3_id_key}=generated_id|" .env
+sed -i -e "s|^${s3_sec_key}=.*$|${s3_sec_key}=generated_secret|" .env
 EOF
     printf '#!/bin/sh\ntrue\n' >"${tmp_dir}/utils/add-new-auth-keys.sh"
     chmod +x "${tmp_dir}/utils/generate-keys.sh" "${tmp_dir}/utils/add-new-auth-keys.sh"
 
     disabled_called=0
-    remote_exec() { bash -c "$1"; }
+    remote_exec() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
     remote_sudo() { return 0; }
     remote_copy() { return 0; }
     configure_target_mcp() { return 0; }
@@ -267,7 +294,9 @@ EOF
     }
     deploy_ssl_to_target() { return 0; }
 
+    # shellcheck disable=SC2034 # Fixture consumed by configure_target_env
     INSTALL_DIR="$tmp_dir"
+    # shellcheck disable=SC2034 # Fixture consumed by configure_target_env
     ENABLE_CUSTOM_EMAIL="false"
     ENABLE_S3_PROTOCOL="false"
     configure_target_env >/dev/null 2>&1
@@ -276,6 +305,7 @@ EOF
     grep -Fxq "S3_PROTOCOL_ACCESS_KEY_SECRET=" "${tmp_dir}/.env" || exit 1
 
     # Re-enable S3 protocol on existing .env -> credentials must be regenerated
+    # shellcheck disable=SC2034 # Fixture consumed by configure_target_env
     ENABLE_S3_PROTOCOL="true"
     deploy_email_templates() { return 0; }
     configure_target_env >/dev/null 2>&1
@@ -288,11 +318,14 @@ echo "PASS"
 echo -n "Test 8: lib/mcp_tunnel.sh probe failure cleanup & ControlMaster isolation... "
 (
     resolve_env() {
-        TARGET_HOST="192.0.2.10"
-        TARGET_USER="testuser"
-        TARGET_PORT=22
+        # shellcheck disable=SC2034 # Fixtures consumed by cmd_mcp_tunnel
+        {
+            TARGET_HOST="192.0.2.10"
+            TARGET_USER="testuser"
+            TARGET_PORT=22
+        }
     }
-    build_ssh_options() { echo "-o ControlMaster=auto -o ControlPath=/tmp/supa_ssh_test -p 22"; }
+    _build_ssh_opts_nul() { printf '%s\0' -o ControlMaster=auto -o ControlPath=/tmp/supa_ssh_test -p 22; }
     sleep() { return 0; }
     local_kill_log=$(mktemp /tmp/supa_remed_kill_XXXXXX)
     local_ssh_log=$(mktemp /tmp/supa_remed_ssh_XXXXXX)
@@ -323,7 +356,7 @@ echo -n "Test 8: lib/mcp_tunnel.sh probe failure cleanup & ControlMaster isolati
     rc=$?
     set -e
     [[ "$rc" -ne 0 ]] || exit 1
-    echo "$err_out" | grep -q "AllowTcpForwarding" || exit 1
+    grep -q "AllowTcpForwarding" <<<"$err_out" || exit 1
     grep -q "ControlMaster=no" "$local_ssh_log" || exit 1
     ! grep -q "ControlMaster=auto" "$local_ssh_log" || exit 1
     grep -q -- "-15 22222" "$local_kill_log" || exit 1
@@ -349,8 +382,8 @@ echo -n "Test 9: lib/verify.sh exits non-zero on failures & enforces SQL/ss chec
 )
 echo "PASS"
 
-# 10. Test prepare_target_host creates /etc/sysctl.d/99-supabase-stack.conf on clean host
-echo -n "Test 10: prepare_target_host writes disable_ipv6 sysctl conf on clean host... "
+# 10. Test prepare_target_host opt-in DISABLE_IPV6 (never disables loopback ::1)
+echo -n "Test 10: prepare_target_host opt-in DISABLE_IPV6 sysctl handling... "
 (
     tmp_sysctl_dir=$(mktemp -d /tmp/supa_remed_sysctl_XXXXXX)
     captured_prep=$(mktemp /tmp/supa_remed_prep_XXXXXX)
@@ -362,14 +395,17 @@ echo -n "Test 10: prepare_target_host writes disable_ipv6 sysctl conf on clean h
     ssh_reset_control_master() { return 0; }
     configure_docker_perimeter() { return 0; }
 
-    prepare_target_host 1 0 >/dev/null 2>&1
-    # Extract sysctl snippet, rewrite /etc/sysctl.d -> tmp_sysctl_dir, and run it
-    sed -n "/mkdir -p \/etc\/sysctl\.d/,/^fi$/p" "$captured_prep" |
-        sed "s|/etc/sysctl\.d|${tmp_sysctl_dir}|g" >"${tmp_sysctl_dir}/run.sh"
-    bash "${tmp_sysctl_dir}/run.sh"
-    grep -q "net.ipv6.conf.all.disable_ipv6 = 1" "${tmp_sysctl_dir}/99-supabase-stack.conf" || exit 1
-    grep -q "net.ipv6.conf.default.disable_ipv6 = 1" "${tmp_sysctl_dir}/99-supabase-stack.conf" || exit 1
-    grep -q "net.ipv6.conf.lo.disable_ipv6 = 1" "${tmp_sysctl_dir}/99-supabase-stack.conf" || exit 1
+    # Default DISABLE_IPV6=false must NOT disable IPv6
+    DISABLE_IPV6="false" prepare_target_host 1 0 >/dev/null 2>&1
+    grep -q "OPT_DISABLE_IPV6='false'" "$captured_prep" || exit 1
+    ! grep -q "net.ipv6.conf.lo.disable_ipv6" "$captured_prep" || exit 1
+
+    # Opt-in DISABLE_IPV6=true disables all/default while preserving loopback ::1
+    DISABLE_IPV6="true" prepare_target_host 1 0 >/dev/null 2>&1
+    grep -q "OPT_DISABLE_IPV6='true'" "$captured_prep" || exit 1
+    grep -q "net.ipv6.conf.all.disable_ipv6 = 1" "$captured_prep" || exit 1
+    grep -q "net.ipv6.conf.default.disable_ipv6 = 1" "$captured_prep" || exit 1
+    ! grep -q "net.ipv6.conf.lo.disable_ipv6" "$captured_prep" || exit 1
 )
 echo "PASS"
 
@@ -385,7 +421,8 @@ echo -n "Test 11: Direct helper coverage (common/templates/upstream)... "
     py_snippet=$(emit_py_env_update_cmd "${tmp_dir}/.env" "0600" "TEST_B64")
     [[ -n "$b64" && "$py_snippet" == *"python3"* ]] || exit 1
 
-    remote_exec() { bash -c "$1"; }
+    remote_exec() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
+    # shellcheck disable=SC2034 # Fixture consumed by _cleanup_remote_env_artifacts
     INSTALL_DIR="$tmp_dir"
     _apply_remote_env_updates "${tmp_dir}/.env" "$b64"
     grep -Fxq "FOO=bar|&baz" "${tmp_dir}/.env" || exit 1

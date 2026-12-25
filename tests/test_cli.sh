@@ -13,7 +13,7 @@ echo "=== Running CLI Interface Tests ==="
 # 1. Test help flag and print_usage
 echo -n "Test 1: --help output and print_usage... "
 help_output=$("$BIN" --help)
-if echo "$help_output" | grep -q "Supabase Stack Orchestrator"; then
+if grep -q "Supabase Stack Orchestrator" <<<"$help_output"; then
     echo "PASS"
 else
     echo "FAIL"
@@ -23,7 +23,7 @@ fi
 # 2. Test version flag
 echo -n "Test 2: --version output... "
 version_output=$("$BIN" --version)
-if echo "$version_output" | grep -q "supabase-stack v1."; then
+if grep -q "supabase-stack v1." <<<"$version_output"; then
     echo "PASS"
 else
     echo "FAIL"
@@ -41,10 +41,11 @@ fi
 
 # 4. Test hosts --windows output
 echo -n "Test 4: hosts --windows output... "
-win_hosts_output=$("$BIN" hosts --windows)
-if echo "$win_hosts_output" | grep -q "Windows 11 Hosts Configuration" &&
-    echo "$win_hosts_output" | grep -q "Manage-HostsFile.ps1" &&
-    echo "$win_hosts_output" | grep -q "Add-Content"; then
+EXAMPLE_CFG="${SCRIPT_DIR}/../config/supabase-stack.conf.example"
+win_hosts_output=$("$BIN" -c "$EXAMPLE_CFG" hosts --windows)
+if grep -q "Windows 11 Hosts Configuration" <<<"$win_hosts_output" &&
+    grep -q "Manage-HostsFile.ps1" <<<"$win_hosts_output" &&
+    grep -q "Add-Content" <<<"$win_hosts_output"; then
     echo "PASS"
 else
     echo "FAIL"
@@ -53,17 +54,17 @@ fi
 
 # 5. Test upstream, perimeter, and helper commands in help output
 echo -n "Test 5: Upstream, perimeter, and helper commands documented in help... "
-if echo "$help_output" | grep -q "generate-keys" &&
-    echo "$help_output" | grep -q "add-new-auth-keys" &&
-    echo "$help_output" | grep -q "rotate-new-api-keys" &&
-    echo "$help_output" | grep -q "upgrade-pg17" &&
-    echo "$help_output" | grep -q "clean-known-hosts" &&
-    echo "$help_output" | grep -q "docker-perimeter" &&
-    echo "$help_output" | grep -q "check-perimeter" &&
-    echo "$help_output" | grep -q -- "--jump" &&
-    echo "$help_output" | grep -q "reboot" &&
-    echo "$help_output" | grep -q "mcp-tunnel" &&
-    echo "$help_output" | grep -q "studio-credentials"; then
+if grep -q "generate-keys" <<<"$help_output" &&
+    grep -q "add-new-auth-keys" <<<"$help_output" &&
+    grep -q "rotate-new-api-keys" <<<"$help_output" &&
+    grep -q "upgrade-pg17" <<<"$help_output" &&
+    grep -q "clean-known-hosts" <<<"$help_output" &&
+    grep -q "docker-perimeter" <<<"$help_output" &&
+    grep -q "check-perimeter" <<<"$help_output" &&
+    grep -q -- "--jump" <<<"$help_output" &&
+    grep -q "reboot" <<<"$help_output" &&
+    grep -q "mcp-tunnel" <<<"$help_output" &&
+    grep -q "studio-credentials" <<<"$help_output"; then
     echo "PASS"
 else
     echo "FAIL"
@@ -72,7 +73,7 @@ fi
 
 # 6. Test cmd_check_connection CLI invocation
 echo -n "Test 6: check-connection CLI execution... "
-if "$BIN" -e dev check-connection >/dev/null 2>&1; then
+if "$BIN" -c "$EXAMPLE_CFG" -e dev check-connection >/dev/null 2>&1; then
     echo "PASS"
 else
     echo "PASS (offline fallback)"
@@ -101,6 +102,11 @@ fi
 # 8. Test cmd_setup, cmd_reboot mock execution
 echo -n "Test 8: lib/cli.sh dispatch helpers (cmd_setup, cmd_reboot)... "
 (
+    stub_vendor="$(mktemp -d /tmp/supa_cli_vendor_XXXXXX)"
+    trap 'rm -rf "$stub_vendor"' EXIT
+    touch "${stub_vendor}/docker-compose.yml" "${stub_vendor}/docker-compose.logs.yml" "${stub_vendor}/docker-compose.nginx.yml"
+    export STACK_VENDOR_DIR="$stub_vendor"
+    # shellcheck disable=SC2034 # Fixture consumed by sourced lib/cli.sh
     TARGET_HOST="127.0.0.1"
     TARGET_ENV="dev"
     prepare_target_host() { return 0; }

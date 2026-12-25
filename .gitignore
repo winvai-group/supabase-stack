@@ -7,6 +7,9 @@
 !*.conf.example
 config/*.conf
 !config/*.conf.example
+config/vmware-lab.conf
+config/vmware-active-*.conf
+.agents/knowledge/os-matrix-state.json
 .env
 .env.*
 !.env.example
@@ -35,6 +38,7 @@ supabase-master/
 *.tmp
 backups/
 .tmp/
+coverage/
 cache/
 cache/**
 *.tar

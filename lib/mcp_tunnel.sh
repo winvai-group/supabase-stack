@@ -200,7 +200,7 @@ cmd_mcp_tunnel() {
 
     local -a raw_ssh_opts=()
     local -a ssh_opts=()
-    read -r -a raw_ssh_opts <<<"$(build_ssh_options "$target_env")"
+    mapfile -d '' -t raw_ssh_opts < <(_build_ssh_opts_nul "$target_env")
     local stripped_cm=0 idx=0
     while [[ $idx -lt ${#raw_ssh_opts[@]} ]]; do
         local opt="${raw_ssh_opts[$idx]}"
@@ -224,14 +224,38 @@ cmd_mcp_tunnel() {
     fi
 
     local exit_code=0
+    local jump_host=""
+    if [[ -n "$helper_path" ]]; then
+        jump_host="$(_get_askpass_jump_host)"
+    fi
+    _MCP_TUNNEL_TMP_OUT=""
+    _MCP_TUNNEL_TMP_ERR=""
+    _MCP_TUNNEL_ASKPASS="$helper_path"
+    _mcp_tunnel_cleanup() {
+        [[ -n "${_MCP_TUNNEL_TMP_OUT:-}" ]] && rm -f "$_MCP_TUNNEL_TMP_OUT"
+        [[ -n "${_MCP_TUNNEL_TMP_ERR:-}" ]] && rm -f "$_MCP_TUNNEL_TMP_ERR"
+        _MCP_TUNNEL_TMP_OUT=""
+        _MCP_TUNNEL_TMP_ERR=""
+        if [[ -n "${_MCP_TUNNEL_ASKPASS:-}" ]]; then
+            _cleanup_askpass_helper "$_MCP_TUNNEL_ASKPASS" 2>/dev/null || true
+            _MCP_TUNNEL_ASKPASS=""
+        fi
+    }
     if [[ "$background" -eq 1 ]]; then
         local pre_pids ssh_out ssh_err
         pre_pids="$(_list_tunnel_pids "$local_port" || true)"
         ssh_out=$(mktemp /tmp/supa_mcp_out_XXXXXX)
         ssh_err=$(mktemp /tmp/supa_mcp_err_XXXXXX)
+        _MCP_TUNNEL_TMP_OUT="$ssh_out"
+        _MCP_TUNNEL_TMP_ERR="$ssh_err"
+        trap '_mcp_tunnel_cleanup' INT TERM EXIT
 
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+                SUPA_ASKPASS_JUMP_HOST="$jump_host" \
+                SUPA_ASKPASS_JUMP_PASS="${TARGET_JUMP_PASS:-}" \
+                SUPA_ASKPASS_TARGET_HOST="${TARGET_HOST:-}" \
+                SUPA_ASKPASS_TARGET_PASS="${TARGET_PASS:-}" \
                 ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" </dev/null >"$ssh_out" 2>"$ssh_err" || exit_code=$?
         else
             ssh -f -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" </dev/null >"$ssh_out" 2>"$ssh_err" || exit_code=$?
@@ -240,8 +264,8 @@ cmd_mcp_tunnel() {
         if [[ $exit_code -ne 0 && -s "$ssh_err" ]]; then
             cat "$ssh_err" >&2
         fi
-        rm -f "$ssh_out" "$ssh_err"
-        _cleanup_askpass_helper "$helper_path"
+        _mcp_tunnel_cleanup
+        trap - INT TERM EXIT
         if [[ $exit_code -ne 0 ]]; then
             die "Failed to establish background MCP SSH tunnel (exit code $exit_code)."
         fi
@@ -282,15 +306,19 @@ cmd_mcp_tunnel() {
         log_info "To close tunnel: ./bin/supabase-stack mcp-tunnel stop ${target_env} (or: ./bin/supabase-stack mcp-tunnel-stop ${target_env})"
     else
         log_info "Press Ctrl+C to terminate tunnel."
-        trap '_cleanup_askpass_helper "'"$helper_path"'" 2>/dev/null || true' INT TERM EXIT
+        trap '_mcp_tunnel_cleanup' INT TERM EXIT
         if [[ -n "$helper_path" ]]; then
             DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
+                SUPA_ASKPASS_JUMP_HOST="$jump_host" \
+                SUPA_ASKPASS_JUMP_PASS="${TARGET_JUMP_PASS:-}" \
+                SUPA_ASKPASS_TARGET_HOST="${TARGET_HOST:-}" \
+                SUPA_ASKPASS_TARGET_PASS="${TARGET_PASS:-}" \
                 ssh -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
         else
             ssh -N -o ExitOnForwardFailure=yes -L "${local_port}:${DEFAULT_LOOPBACK_IP}:${remote_port}" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" || exit_code=$?
         fi
+        _mcp_tunnel_cleanup
         trap - INT TERM EXIT
-        _cleanup_askpass_helper "$helper_path"
         if [[ $exit_code -ne 0 && $exit_code -ne 130 ]]; then
             die "MCP SSH tunnel terminated with error (exit code $exit_code)."
         fi

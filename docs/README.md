@@ -11,6 +11,7 @@ This directory contains technical architecture specifications, operational runbo
 | [`architecture.md`](architecture.md) | English | System architecture, control vs. data planes, Docker Compose overlays, and security model. |
 | [`production-guide.md`](production-guide.md) | English | Operational runbook for production maintenance, key rotation, certificate caching, and hardening. |
 | [`plan.md`](plan.md) | English | Comprehensive implementation plan, phase decomposition, and requirements mapping. |
+| [`toolchain.md`](toolchain.md) | English | Developer & CI 11-tool installation guide, verification matrix, and WSL/CI notes. |
 | [`walkthrough.md`](walkthrough.md) | English | Verification walkthrough with automated test results, probe executions, and Windows 11 setup. |
 
 ---

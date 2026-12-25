@@ -1,0 +1,86 @@
+# ==============================================================================
+# Supabase Stack: VMware Workstation Sequential E2E Lab Configuration Template
+# File: config/vmware-lab.conf.example
+#
+# INSTRUCTIONS:
+# 1. Copy this file to 'config/vmware-lab.conf':
+#      cp config/vmware-lab.conf.example config/vmware-lab.conf
+# 2. Restrict permissions to protect credentials:
+#      chmod 600 config/vmware-lab.conf
+# 3. Adjust paths, clone names, IPs, and credentials for your VMware lab.
+#
+# NOTE: 'config/vmware-lab.conf' is git-ignored to prevent credential exposure.
+# All values below are RFC 5737 / placeholder values only.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# SECTION 1: VMware Workstation Control & Network Preferences
+# Used by .agents/scripts/run-vmware-matrix.sh and .agents/scripts/lib/vmware_ctl.sh
+# ------------------------------------------------------------------------------
+
+# Path to VMware Workstation vmrun.exe binary (WSL2 mount path).
+VMRUN_BIN="/mnt/c/Program Files/VMware/VMware Workstation/vmrun.exe"
+
+# Windows base directory containing VMware VM folders (backslashes for vmrun.exe).
+VMWARE_VM_ROOT_WIN="C:\\Users\\PLACEHOLDER_USER\\Documents\\Virtual Machines"
+
+# Preferred network route from WSL2 to VMware guests:
+# - "nat":       Try NAT IP first, then host-only IP.
+# - "host_only": Try host-only IP first, then NAT IP.
+# - "auto":      Try NAT, host-only, then vmrun getGuestIPAddress.
+VMWARE_NETWORK_MODE="auto"
+
+# Baseline snapshot name used when --snapshot-revert mode is selected.
+VMWARE_BASELINE_SNAPSHOT="clean-baseline"
+
+# Maximum wait timeout (seconds) for VM boot + SSH banner readiness.
+VMWARE_BOOT_TIMEOUT_SEC=180
+
+# Maximum wait timeout (seconds) for graceful VM shutdown (soft stop).
+VMWARE_STOP_TIMEOUT_SEC=60
+
+
+# ------------------------------------------------------------------------------
+# SECTION 2: Supabase Stack Test Profile Applied During VMware E2E Runs
+# Rendered into temporary git-ignored config/vmware-active-<os_id>.conf (0600).
+# ------------------------------------------------------------------------------
+
+# Target SSH port on clean VMware Ubuntu Server templates (defaults to lib/constants.sh).
+VMWARE_SSH_PORT=22
+
+# Optional SSH private key path (used when a target password field is empty).
+VMWARE_SSH_KEY_FILE=""
+
+# Domain suffix appended to clone name for DEV_DOMAIN in rendered test configs.
+VMWARE_DEV_DOMAIN_SUFFIX="lab.example.invalid"
+
+# Remote installation directory for Supabase Stack during VMware E2E tests.
+VMWARE_STACK_INSTALL_DIR="/opt/supabase-project"
+
+# MCP security mode during VMware E2E tests ("disabled" | "ssh-tunnel").
+VMWARE_MCP_MODE="disabled"
+
+# Host port conflict policy ("fail" | "stop-host-nginx").
+VMWARE_PORT_CONFLICT_POLICY="fail"
+
+# Contact email used for self-signed dev certificate generation (placeholder).
+VMWARE_CERTBOT_EMAIL="admin@lab.example.invalid"
+
+# Compose overlays applied during E2E tests.
+VMWARE_COMPOSE_OVERRIDES="logs:nginx"
+
+
+# ------------------------------------------------------------------------------
+# SECTION 3: 2 Canonical Ubuntu LTS VMware Test Targets
+# Format: "os_id|golden_template|clone_name|user|password|host_only_ip|nat_ip|priv_esc"
+# - priv_esc: "none" (when user=root), "sudo_password", or "sudo_nopasswd"
+# - SAFETY RULE: golden_template is ONLY used for Full Clone creation;
+#                clone_name MUST start with "clone-" and differ from golden_template.
+# - RAM GUARD:   VMs are executed strictly sequentially (Total running VMs: 0).
+# ------------------------------------------------------------------------------
+
+# 2 canonical Ubuntu LTS test clones (strictly 1 running VM at a time).
+VMWARE_TEST_TARGETS=(
+    "ubuntu-24.04|test-u2404ser64b|clone-test-u2404ser64b|placeholder_user|REPLACE_WITH_PASSWORD|192.0.2.10|198.51.100.10|sudo_password"
+    "ubuntu-26.04|test-u2604ser64b|clone-test-u2604ser64b|placeholder_user|REPLACE_WITH_PASSWORD|192.0.2.11|198.51.100.11|sudo_password"
+)

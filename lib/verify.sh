@@ -36,6 +36,7 @@ verify_stack_health() {
     local remove_su="${REMOVE_SUPERUSER:-true}"
     local mcp_mode="${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}"
     local ssl_mode="${TARGET_SSL_MODE:-self-signed}"
+    local disable_ipv6="${DISABLE_IPV6:-false}"
     local compose_overrides="${COMPOSE_OVERRIDES-logs:nginx}"
 
     local has_logs="false"
@@ -53,7 +54,7 @@ tpl_port="'"${tpl_port}"'"; vector_port="'"${vector_port}"'"; analytics_port="'"
 mcp_port="'"${mcp_port}"'"; loopback="'"${loopback_ip}"'"; probe_ip="'"${probe_ip}"'"
 code_ok="'"${http_ok}"'"; code_forbidden="'"${http_forbidden}"'"; expected_mode="'"${expected_stat_mode}"'"
 enable_s3="'"${enable_s3}"'"; enable_email="'"${enable_email}"'"; remove_su="'"${remove_su}"'"
-mcp_mode="'"${mcp_mode}"'"; ssl_mode="'"${ssl_mode}"'"; has_logs="'"${has_logs}"'"
+mcp_mode="'"${mcp_mode}"'"; ssl_mode="'"${ssl_mode}"'"; has_logs="'"${has_logs}"'"; disable_ipv6="'"${disable_ipv6}"'"
 
 echo "=== 1. Container Health & Status ==="
 docker compose ps --format "table {{.Service}}\t{{.Status}}\t{{.Ports}}" || true
@@ -161,44 +162,53 @@ anon_key="${env_ANON_KEY}"; service_key="${env_SERVICE_ROLE_KEY}"; secret_key="$
 jwt_keys="${env_JWT_KEYS}"; s3_key_id="${env_S3_PROTOCOL_ACCESS_KEY_ID}"; s3_key_sec="${env_S3_PROTOCOL_ACCESS_KEY_SECRET}"
 dashboard_user="${env_DASHBOARD_USERNAME}"; dashboard_pass="${env_DASHBOARD_PASSWORD}"
 
-# 3.1 Studio via HTTPS
-studio_code=$(curl -k -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -u "${dashboard_user}:${dashboard_pass}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/" || echo "000")
-if [ "$studio_code" = "$code_ok" ] || [ "$studio_code" = "307" ]; then
-    echo "[PASS] Supabase Studio (HTTPS): HTTP ${studio_code}"
-else
-    echo "[FAIL] Supabase Studio (HTTPS) returned HTTP ${studio_code} (expected 200 or 307)" >&2; failures=$((failures + 1))
+# Build strict TLS curl arguments (never use -k; self-signed dev validates against Dev CA)
+curl_cfg_escape() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\''\r'\''/}"
+    s="${s//$'\''\n'\''/}"
+    s="${s//$'\''\t'\''/\\t}"
+    printf "%s" "$s"
+}
+curl_tls_args=()
+if [ "$ssl_mode" = "self-signed" ]; then
+    dev_ca_file="volumes/proxy/nginx/certs/live/${domain}/chain.pem"
+    [ -f "$dev_ca_file" ] && curl_tls_args=(--cacert "$dev_ca_file") || { echo "[FAIL] Dev CA certificate not found at ${dev_ca_file}; refusing insecure TLS bypass" >&2; failures=$((failures + 1)); }
 fi
+
+# 3.1 Studio via HTTPS (credentials escaped & passed via curl -K - on stdin, never argv)
+studio_code=$(printf "user = \"%s:%s\"\n" "$(curl_cfg_escape "$dashboard_user")" "$(curl_cfg_escape "$dashboard_pass")" | \
+    curl -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -K - "${curl_tls_args[@]}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/" || true)
+[ -n "$studio_code" ] || studio_code="000"
+[ "$studio_code" = "$code_ok" ] || [ "$studio_code" = "307" ] && echo "[PASS] Supabase Studio (HTTPS): HTTP ${studio_code}" || { echo "[FAIL] Supabase Studio (HTTPS) returned HTTP ${studio_code} (expected 200 or 307)" >&2; failures=$((failures + 1)); }
 
 # 3.2 GoTrue Auth via HTTPS
-auth_resp=$(curl -k -s --max-time 10 --connect-timeout 5 -w "\n%{http_code}" -H "apikey: ${anon_key}" -H "Authorization: Bearer ${anon_key}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/auth/v1/health" || printf "\n000")
+esc_anon="$(curl_cfg_escape "$anon_key")"
+auth_resp=$(printf "header = \"apikey: %s\"\nheader = \"Authorization: Bearer %s\"\n" "$esc_anon" "$esc_anon" | \
+    curl -s --max-time 10 --connect-timeout 5 -w "\n%{http_code}" -K - "${curl_tls_args[@]}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/auth/v1/health" || printf "\n000")
 auth_code=$(printf "%s\n" "$auth_resp" | tail -n1)
 auth_body=$(printf "%s\n" "$auth_resp" | sed "\$d")
-if [ "$auth_code" = "$code_ok" ] && printf "%s" "$auth_body" | grep -q "GoTrue"; then
-    echo "[PASS] GoTrue Auth (/auth/v1/health): HTTP ${auth_code}"
-else
-    echo "[FAIL] GoTrue Auth (/auth/v1/health) failed (HTTP ${auth_code})" >&2; failures=$((failures + 1))
-fi
+[ "$auth_code" = "$code_ok" ] && printf "%s" "$auth_body" | grep -q "GoTrue" && echo "[PASS] GoTrue Auth (/auth/v1/health): HTTP ${auth_code}" || { echo "[FAIL] GoTrue Auth (/auth/v1/health) failed (HTTP ${auth_code})" >&2; failures=$((failures + 1)); }
 
 # 3.3 PostgREST OpenAPI via HTTPS (legacy SERVICE_ROLE_KEY + optional sb_secret_*)
-rest_code=$(curl -k -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -H "apikey: ${service_key}" -H "Authorization: Bearer ${service_key}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/rest/v1/" || echo "000")
-if [ "$rest_code" = "$code_ok" ]; then
-    echo "[PASS] PostgREST (/rest/v1/ legacy SERVICE_ROLE_KEY): HTTP ${rest_code}"
-else
-    echo "[FAIL] PostgREST (/rest/v1/ legacy SERVICE_ROLE_KEY) returned HTTP ${rest_code}" >&2; failures=$((failures + 1))
-fi
+esc_svc="$(curl_cfg_escape "$service_key")"
+rest_code=$(printf "header = \"apikey: %s\"\nheader = \"Authorization: Bearer %s\"\n" "$esc_svc" "$esc_svc" | \
+    curl -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -K - "${curl_tls_args[@]}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/rest/v1/" || true)
+[ -n "$rest_code" ] || rest_code="000"
+[ "$rest_code" = "$code_ok" ] && echo "[PASS] PostgREST (/rest/v1/ legacy SERVICE_ROLE_KEY): HTTP ${rest_code}" || { echo "[FAIL] PostgREST (/rest/v1/ legacy SERVICE_ROLE_KEY) returned HTTP ${rest_code}" >&2; failures=$((failures + 1)); }
 
 if [ -n "$secret_key" ]; then
-    rest_sb_code=$(curl -k -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -H "apikey: ${secret_key}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/rest/v1/" || echo "000")
-    if [ "$rest_sb_code" = "$code_ok" ]; then
-        echo "[PASS] PostgREST (/rest/v1/ opaque SUPABASE_SECRET_KEY): HTTP ${rest_sb_code}"
-    else
-        echo "[FAIL] PostgREST (/rest/v1/ opaque SUPABASE_SECRET_KEY) returned HTTP ${rest_sb_code}" >&2; failures=$((failures + 1))
-    fi
+    rest_sb_code=$(printf "header = \"apikey: %s\"\n" "$(curl_cfg_escape "$secret_key")" | \
+        curl -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -K - "${curl_tls_args[@]}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/rest/v1/" || true)
+    [ -n "$rest_sb_code" ] || rest_sb_code="000"
+    [ "$rest_sb_code" = "$code_ok" ] && echo "[PASS] PostgREST (/rest/v1/ opaque SUPABASE_SECRET_KEY): HTTP ${rest_sb_code}" || { echo "[FAIL] PostgREST (/rest/v1/ opaque SUPABASE_SECRET_KEY) returned HTTP ${rest_sb_code}" >&2; failures=$((failures + 1)); }
 fi
 
 # 3.4 Asymmetric JWKS endpoint
 if [ -n "$jwt_keys" ] && [ "$jwt_keys" != "[]" ]; then
-    jwks_resp=$(curl -k -s --max-time 10 --connect-timeout 5 -w "\n%{http_code}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/auth/v1/.well-known/jwks.json" || printf "\n000")
+    jwks_resp=$(curl -s --max-time 10 --connect-timeout 5 -w "\n%{http_code}" "${curl_tls_args[@]}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/auth/v1/.well-known/jwks.json" || printf "\n000")
     jwks_code=$(printf "%s\n" "$jwks_resp" | tail -n1)
     jwks_body=$(printf "%s\n" "$jwks_resp" | sed "\$d")
     if [ "$jwks_code" = "$code_ok" ] && python3 -c "import json,sys; d=json.loads(sys.argv[1]); keys=d.get(\"keys\",[]); sys.exit(0 if any(k.get(\"kty\")==\"EC\" for k in keys) else 1)" "$jwks_body" 2>/dev/null; then
@@ -213,7 +223,8 @@ if [ "$enable_s3" = "true" ]; then
     if [ -z "$s3_key_id" ] || [ -z "$s3_key_sec" ]; then
         echo "[FAIL] ENABLE_S3_PROTOCOL=true but S3_PROTOCOL_ACCESS_KEY_ID/SECRET missing in .env" >&2; failures=$((failures + 1))
     else
-        s3_code=$(curl -k -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/storage/v1/s3" || echo "000")
+        s3_code=$(curl -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" "${curl_tls_args[@]}" --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/storage/v1/s3" || true)
+        [ -n "$s3_code" ] || s3_code="000"
         if [ "$s3_code" = "$code_forbidden" ] || [ "$s3_code" = "$code_ok" ]; then
             echo "[PASS] Storage S3 Protocol (/storage/v1/s3): HTTP ${s3_code} SigV4 gate"
         else
@@ -303,10 +314,12 @@ fi
 echo ""
 echo "=== 7. Supabase Studio MCP Security Perimeter (/mcp) ==="
 mcp_payload="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"verify\",\"version\":\"1.0\"}}}"
-wan_res=$(curl -k -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -X POST \
+wan_res=$(curl -s --max-time 10 --connect-timeout 5 -o /dev/null -w "%{http_code}" -X POST \
+    "${curl_tls_args[@]}" \
     -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
     -H "MCP-Protocol-Version: 2025-06-18" -d "$mcp_payload" \
-    --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/mcp" || echo "000")
+    --resolve "${domain}:${https_port}:${probe_ip}" "https://${domain}:${https_port}/mcp" || true)
+[ -n "$wan_res" ] || wan_res="000"
 if [ "$wan_res" = "403" ] || [ "$wan_res" = "401" ]; then
     echo "[PASS] Studio MCP External WAN access blocked (HTTP ${wan_res})"
 else
@@ -340,11 +353,14 @@ echo ""
 echo "=== 8. Sysctl Persistence ==="
 sysctl_file="/etc/sysctl.d/99-supabase-stack.conf"
 if [ -f "$sysctl_file" ] &&
-   grep -qE "^net\.ipv4\.ip_forward[[:space:]]*=[[:space:]]*1" "$sysctl_file" &&
-   grep -qE "^net\.ipv6\.conf\.all\.disable_ipv6[[:space:]]*=[[:space:]]*1" "$sysctl_file"; then
-    echo "[PASS] Sysctl persistence verified in ${sysctl_file}"
+   grep -qE "^net\.ipv4\.ip_forward[[:space:]]*=[[:space:]]*1" "$sysctl_file"; then
+    if [ "$disable_ipv6" = "true" ] && ! grep -qE "^net\.ipv6\.conf\.all\.disable_ipv6[[:space:]]*=[[:space:]]*1" "$sysctl_file"; then
+        echo "[FAIL] DISABLE_IPV6=true but missing disable_ipv6=1 in ${sysctl_file}" >&2; failures=$((failures + 1))
+    else
+        echo "[PASS] Sysctl persistence verified in ${sysctl_file}"
+    fi
 else
-    echo "[FAIL] Missing or incomplete sysctl persistence in ${sysctl_file} (expected ip_forward=1 and disable_ipv6=1)" >&2; failures=$((failures + 1))
+    echo "[FAIL] Missing or incomplete sysctl persistence in ${sysctl_file} (expected ip_forward=1)" >&2; failures=$((failures + 1))
 fi
 
 if [ "$failures" -gt 0 ]; then

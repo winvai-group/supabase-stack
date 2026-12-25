@@ -9,7 +9,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 echo "=== Running Supabase Stack Pre-Push Verification Gate ==="
 
 # 1. Guard direct pushes to protected branches (require PR workflow unless bootstrap override)
-while read -r local_ref _local_sha remote_ref _remote_sha; do
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
     [[ -z "$remote_ref" ]] && continue
     case "$remote_ref" in
         refs/heads/main | refs/heads/stage)

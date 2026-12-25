@@ -41,6 +41,7 @@ echo "=== Running Core Modules Unit & Mock Tests ==="
 
 load_config "${PROJECT_ROOT}/config/supabase-stack.conf.example"
 resolve_env "dev"
+# shellcheck disable=SC2034 # Fixture consumed by sourced lib/*.sh modules
 INSTALL_DIR="/opt/supabase-project"
 
 # 1. Test studio.sh show_studio_credentials & export_dev_ca
@@ -62,9 +63,9 @@ echo -n "Test 1: studio.sh credentials presenter & export_dev_ca mock... "
     }
     out=$(show_studio_credentials)
     out_custom=$(TARGET_HTTPS_PORT=8443 show_studio_credentials)
-    if echo "$out" | grep -q "Supabase Studio Access & Credentials" &&
-        echo "$out" | grep -q "dev.supabase.local" &&
-        echo "$out_custom" | grep -q "https://dev.supabase.local:8443/"; then
+    if grep -q "Supabase Studio Access & Credentials" <<<"$out" &&
+        grep -q "dev.supabase.local" <<<"$out" &&
+        grep -q "https://dev.supabase.local:8443/" <<<"$out_custom"; then
         tmp_ca=$(mktemp /tmp/supa_test_ca_XXXXXX)
         export_dev_ca "$tmp_ca" >/dev/null 2>&1
         rm -f "$tmp_ca"
@@ -79,14 +80,14 @@ echo -n "Test 2: superuser.sh non-superuser enforcement & MCP role... "
 (
     remote_exec() {
         local script="$1"
-        if echo "$script" | grep -q "OWNER TO postgres"; then
+        if grep -q "OWNER TO postgres" <<<"$script"; then
             echo "SUPERUSER_ENFORCED"
             return 0
         fi
         return 0
     }
     out=$(enforce_remove_superuser)
-    if echo "$out" | grep -q "SUPERUSER_ENFORCED"; then
+    if grep -q "SUPERUSER_ENFORCED" <<<"$out"; then
         configure_studio_mcp_db_role >/dev/null 2>&1 || true
         exit 0
     fi
@@ -132,6 +133,14 @@ echo -n "Test 5: upstream.sh utility dispatchers & key management mock... "
         echo "UPSTREAM_DISPATCHED"
         return 0
     }
+    remote_exec_live() {
+        echo "UPSTREAM_DISPATCHED"
+        return 0
+    }
+    remote_sudo() {
+        echo "UPSTREAM_SUDO"
+        return 0
+    }
     remote_exec_masked() {
         echo "KEY=**************** [MASKED]"
         return 0
@@ -165,9 +174,9 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow & Ubuntu 24.04/26.
     }
     remote_sudo() {
         local cmd="$1"
-        if echo "$cmd" | grep -q "REQ_OS_VERSIONS='24.04 26.04'" &&
-            echo "$cmd" | grep -q "Unsupported OS" &&
-            ! echo "$cmd" | grep -qE 'dnf|centos|rhel|almalinux'; then
+        if grep -q "REQ_OS_VERSIONS='24.04 26.04'" <<<"$cmd" &&
+            grep -q "Unsupported OS" <<<"$cmd" &&
+            ! grep -qE 'dnf|centos|rhel|almalinux' <<<"$cmd"; then
             os_gate_ok=0
         fi
         return 0
@@ -181,16 +190,21 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow & Ubuntu 24.04/26.
     }
     export SKIP_IMAGE_CACHE=1
     v_dir=$(resolve_local_vendor_dir)
-    if [[ -d "$v_dir" ]]; then
-        prepare_target_host 1 0 >/dev/null 2>&1
-        [[ "$os_gate_ok" -eq 0 ]] || exit 1
-        sync_project_files >/dev/null 2>&1
-        configure_target_env >/dev/null 2>&1
-        start_target_stack >/dev/null 2>&1
-        verify_stack_health >/dev/null 2>&1
-        exit 0
+    if [[ ! -d "$v_dir" ]]; then
+        stub_vendor="$(mktemp -d /tmp/supa_mod_vendor_XXXXXX)"
+        trap 'rm -rf "$stub_vendor"' EXIT
+        touch "${stub_vendor}/docker-compose.yml" "${stub_vendor}/docker-compose.logs.yml" "${stub_vendor}/docker-compose.nginx.yml"
+        export STACK_VENDOR_DIR="$stub_vendor"
+        # shellcheck disable=SC2034 # Consumed by sourced lib/deploy.sh
+        LOCAL_DOCKER_DIR="$stub_vendor"
     fi
-    exit 1
+    prepare_target_host 1 0 >/dev/null 2>&1
+    [[ "$os_gate_ok" -eq 0 ]] || exit 1
+    sync_project_files >/dev/null 2>&1
+    configure_target_env >/dev/null 2>&1
+    start_target_stack >/dev/null 2>&1
+    verify_stack_health >/dev/null 2>&1
+    exit 0
 )
 echo "PASS"
 

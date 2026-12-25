@@ -26,9 +26,19 @@ upstream_run() {
 
     log_step "Executing upstream run.sh '${cmd}' on ${TARGET_USER}@${TARGET_HOST}:${INSTALL_DIR}"
 
+    local unmask="false"
+    local -a filtered_args=()
+    for arg in "${args[@]}"; do
+        if [[ "$arg" == "--unmask" ]]; then
+            unmask="true"
+        else
+            filtered_args+=("$arg")
+        fi
+    done
+
     local full_cmd="cd '${INSTALL_DIR}' && sh run.sh ${cmd}"
-    if [[ ${#args[@]} -gt 0 ]]; then
-        full_cmd+=" $(printf '%q ' "${args[@]}")"
+    if [[ ${#filtered_args[@]} -gt 0 ]]; then
+        full_cmd+=" $(printf '%q ' "${filtered_args[@]}")"
     fi
 
     local timeout_secs="$DEFAULT_SSH_TIMEOUT"
@@ -45,13 +55,7 @@ upstream_run() {
         status | ps)
             timeout_secs="${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
             ;;
-        secrets | printenv)
-            local unmask="false"
-            for arg in "${args[@]:-}"; do
-                if [[ "$arg" == "--unmask" ]]; then
-                    unmask="true"
-                fi
-            done
+        secrets | printenv | compose-config | inspect)
             remote_exec_masked "$full_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}" "$unmask"
             return $?
             ;;
@@ -76,7 +80,7 @@ upstream_update() {
 # Enforce 0600 on .env and remove leftover .old artifacts after upstream utilities
 _cleanup_remote_env_artifacts() {
     local file_mode_sec="${FILE_MODE_SECURE:-0600}"
-    remote_exec "cd '${INSTALL_DIR}' && rm -f .env.old docker-compose.yml.old && [ -f .env ] && chmod '${file_mode_sec}' .env || true" "${DEFAULT_COMMAND_TIMEOUT_SEC:-30}" >/dev/null 2>&1 || true
+    remote_exec "set -Eeuo pipefail; cd '${INSTALL_DIR}' && rm -f .env.old docker-compose.yml.old && if [ -f .env ]; then chmod '${file_mode_sec}' .env; fi" "${DEFAULT_COMMAND_TIMEOUT_SEC:-30}"
 }
 
 # Run upstream reset.sh supporting -y
@@ -261,7 +265,7 @@ update_supabase_master() {
     fi
 
     local sync_timeout="${DEFAULT_GIT_SYNC_TIMEOUT_SEC:-600}"
-    local ssh_opts="-o ConnectTimeout=${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-5} -o ServerAliveInterval=3 -o ServerAliveCountMax=2 -o BatchMode=yes"
+    local ssh_opts="-o ConnectTimeout=${DEFAULT_CONNECT_TIMEOUT_SEC:-5} -o ServerAliveInterval=${DEFAULT_SERVER_ALIVE_INTERVAL_SEC:-3} -o ServerAliveCountMax=${DEFAULT_SERVER_ALIVE_COUNT_MAX:-2} -o BatchMode=yes"
     local git_ssh_cmd="${GIT_SSH_COMMAND:-ssh ${ssh_opts}}"
 
     log_step "Synchronizing upstream vendor repository into '${target_dir}' from '${repo_url}'"

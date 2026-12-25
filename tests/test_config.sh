@@ -13,7 +13,7 @@ echo "=== Running Configuration Tests ==="
 
 # 1. Test loading valid config file
 echo -n "Test 1: Load active configuration... "
-load_config "${SCRIPT_DIR}/../config/supabase-stack.conf"
+load_config "${SCRIPT_DIR}/../config/supabase-stack.conf.example"
 if [[ -n "${DEV_HOST:-}" && (-n "${STAGE_HOST:-}" || -n "${PROD_HOST:-}") ]]; then
     echo "PASS"
 else
@@ -114,6 +114,7 @@ if [[ "$TARGET_PORT" != "22222" ]]; then
     echo "FAIL (Expected TARGET_PORT=22222, got $TARGET_PORT)"
     exit 1
 fi
+# shellcheck disable=SC2034 # Fixture consumed by resolve_env in lib/config.sh
 DEV_PORT="22"
 resolve_env "dev"
 if [[ "$TARGET_PORT" != "22" ]]; then

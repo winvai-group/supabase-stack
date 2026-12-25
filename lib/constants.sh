@@ -6,6 +6,7 @@
 # Enforces Single Source of Truth for standard protocol ports, operational
 # timeouts, network probes, file permissions, and system thresholds.
 # ==============================================================================
+# shellcheck disable=SC2034 # Single-source-of-truth constants consumed by sourcing modules
 
 # Include guard
 if [[ -n "${_SUPA_CONSTANTS_SH_LOADED:-}" ]]; then
@@ -31,7 +32,7 @@ readonly DEFAULT_POOLER_PORT=6543
 readonly DEFAULT_STORAGE_PORT=5000
 readonly DEFAULT_AUTH_PORT=9999
 readonly DEFAULT_REST_PORT=3001
-readonly DEFAULT_REALTIME_PORT=4000
+readonly DEFAULT_REALTIME_PORT=4001 # Distinct host default (container-internal listener may share 4000 in its own namespace)
 readonly DEFAULT_ANALYTICS_PORT=4000
 
 # Auxiliary Ports
@@ -46,17 +47,17 @@ readonly DEFAULT_MCP_DEV_LOCAL_PORT=8000
 readonly DEFAULT_MCP_STAGE_LOCAL_PORT=8001
 readonly DEFAULT_MCP_PROD_LOCAL_PORT=8002
 
-# Standard Operational Timeouts (Seconds)
-readonly DEFAULT_CONNECT_TIMEOUT_SEC=30
-readonly DEFAULT_SERVER_ALIVE_INTERVAL_SEC=15
-readonly DEFAULT_SERVER_ALIVE_COUNT_MAX=4
-readonly DEFAULT_SSH_CHECK_TIMEOUT_SEC=25
+# Standard Operational Timeouts (Seconds) - single source of truth aligned with anti-hang policy
+readonly DEFAULT_CONNECT_TIMEOUT_SEC=5
+readonly DEFAULT_SERVER_ALIVE_INTERVAL_SEC=3
+readonly DEFAULT_SERVER_ALIVE_COUNT_MAX=2
+readonly DEFAULT_SSH_CHECK_TIMEOUT_SEC=15
 readonly DEFAULT_PROBE_TIMEOUT_SEC=15
 readonly DEFAULT_COMMAND_TIMEOUT_SEC=30
 readonly DEFAULT_REMOTE_EXEC_TIMEOUT_SEC=30
 readonly DEFAULT_CERT_RESTORE_TIMEOUT_SEC=45
 readonly DEFAULT_OPERATION_TIMEOUT_SEC=60
-readonly DEFAULT_PREFLIGHT_TIMEOUT_SEC=6
+readonly DEFAULT_PREFLIGHT_TIMEOUT_SEC=10
 readonly DEFAULT_BACKUP_TIMEOUT_SEC=120
 readonly DEFAULT_EXTENDED_TIMEOUT_SEC=300
 readonly DEFAULT_START_TIMEOUT_SEC=600
@@ -64,7 +65,7 @@ readonly DEFAULT_IMAGE_STREAM_TIMEOUT_SEC=600
 readonly DEFAULT_PULL_TIMEOUT_SEC=1800
 readonly DEFAULT_IMAGE_PULL_TIMEOUT_SEC=1800
 readonly DEFAULT_IMAGE_PULL_RETRIES=5
-readonly DEFAULT_DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
+readonly DEFAULT_DOCKER_REGISTRY_MIRROR=""
 
 # File & Directory Permission Modes
 readonly DIR_MODE_STD="0755"

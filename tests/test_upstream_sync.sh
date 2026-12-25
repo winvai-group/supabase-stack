@@ -39,6 +39,7 @@ git init -q --bare -b master "${UPSTREAM_BARE}"
 git clone -q "${UPSTREAM_BARE}" "${SEED_DIR}" >/dev/null 2>&1
 git -C "${SEED_DIR}" config user.name "Test"
 git -C "${SEED_DIR}" config user.email "test@example.invalid"
+git -C "${SEED_DIR}" config commit.gpgsign false
 mkdir -p "${SEED_DIR}/docker"
 echo "v1" >"${SEED_DIR}/docker/VERSION_TEST"
 git -C "${SEED_DIR}" add .
@@ -103,7 +104,8 @@ fi
 
 # 6. Test CLI --help mentions --update-supabase-master
 echo -n "Test 6: CLI --help documents --update-supabase-master... "
-if "${PROJECT_ROOT}/bin/supabase-stack" --help | grep -q -- "--update-supabase-master"; then
+help_out="$("${PROJECT_ROOT}/bin/supabase-stack" --help)"
+if grep -q -- "--update-supabase-master" <<<"$help_out"; then
     echo "PASS"
 else
     echo "FAIL"

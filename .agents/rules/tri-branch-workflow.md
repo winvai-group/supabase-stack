@@ -1,18 +1,10 @@
 ---
 trigger: always_on
-description: "Tri-branch Git workflow (develop -> stage -> main) mapped to dev, stage, and prod deployment environments."
+description: "Tri-branch Git workflow (develop -> stage -> main) mapped to dev, stage, and prod environments."
 ---
 
-# Tri-Branch Workflow & Release Governance Rule
+# Tri-Branch Workflow
 
-1. **Tri-Branch Topology (Aligned with Target Environments)**:
-   The repository uses a three-branch workflow mirroring the three target deployment environments (`dev`, `stage`, `prod`):
-   - **`develop`** (`dev` / Integration): Active development branch. All `feat/*`, `fix/*`, and `refactor/*` branches originate from and merge into `develop` after passing `tests/run_all.sh`, secret audits, and documentation parity checks.
-   - **`stage`** (`stage` / Pre-Production): Staging promotion branch matching the `stage` environment profile (`-e stage`, `STAGE_*` variables). Receives tested states promoted from `develop` for staging VPS validation. Direct development commits are prohibited.
-   - **`main`** (`prod` / Production): Canonical production release branch matching the `prod` environment profile (`-e prod`, `PROD_*` variables). Direct development commits are prohibited; only code promoted from verified `stage` states may enter `main`.
-
-2. **Protected Branch Rules**:
-   - Never commit feature or exploratory work directly onto `main` or `stage`.
-   - Promotion flow: `feat/*` / `fix/*` -> `develop` -> `stage` -> `main`.
-   - If `stage` or `main` was initialized as a clean empty orphan branch prior to first promotion, perform the first promotion with `git merge --allow-unrelated-histories` (or fast-forward once lineage is connected).
-   - Direct commits to `main` and `stage` are guarded by `.githooks/pre-commit` (allowing promotion merge commits when `MERGE_HEAD` is present).
+1. **Topology**: `feat/*` / `fix/*` -> **`develop`** (`dev`) -> **`stage`** (`stage`) -> **`main`** (`prod`). Never commit feature work directly to `stage` or `main`.
+2. **Same-PR Ordering**: Code + tests + updated docs (`README.md`, `README_RU.md`, `docs/`) in the **same PR** -> CI checks (+ VMware E2E for `stage`/`main`) -> review -> merge -> post-merge tag/release.
+3. **Canonical Hooks**: Pre-commit/pre-push hooks live in `.agents/hooks/git-hooks/` (`make hooks`). Never use `--no-verify`, `ALLOW_PROTECTED_BRANCH_*`, or `DOCS_INTERNAL=1`.

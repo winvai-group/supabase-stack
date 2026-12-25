@@ -8,7 +8,7 @@ This guide outlines operational procedures, verification checklists, backup work
 
 Before initiating any maintenance, upgrade, or deployment on Production:
 
-- [ ] **No Upstream Edits**: Confirm `supabase-master/` is clean and unpatched (`git status supabase-master`).
+- [ ] **No Upstream Edits**: Confirm `supabase-master/` is clean and unpatched (`git -C supabase-master status` when tracked locally).
 - [ ] **Configuration Loaded**: Verify that `config/supabase-stack.conf` exists, has appropriate file permissions (`600`), and contains valid credentials.
 - [ ] **Zero Hardcoded Secrets**: Run `./.agents/scripts/audit-secrets.sh` to confirm zero credentials are hardcoded.
 - [ ] **Timeouts Enforced**: Confirm all remote calls use `timeout <N>s` and non-blocking flags.
@@ -72,7 +72,7 @@ Before initiating any maintenance, upgrade, or deployment on Production:
 ```
 
 ### 2.5 SSH Host Key & Known Hosts Recovery (OS Reinstall / Re-creation)
-When an operating system is reinstalled or a virtual server recreated, a new SSH host keypair is generated. The orchestrator automatically remediates key mismatches on connection. You can also explicitly manage known_hosts:
+When an operating system is reinstalled or a virtual server recreated, a new SSH host keypair is generated. The orchestrator **fails closed** on host key mismatches; verify the new fingerprint out-of-band and run an explicit opt-in command to refresh `known_hosts`:
 ```bash
 # Safely remove existing known_hosts entry for the target host
 ./bin/supabase-stack -e <dev|stage|prod> clean-known-hosts

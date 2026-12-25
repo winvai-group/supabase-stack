@@ -16,8 +16,10 @@ readonly AGENT_COLOR_YELLOW='\033[0;33m'
 readonly AGENT_COLOR_BLUE='\033[0;34m'
 readonly AGENT_COLOR_CYAN='\033[0;36m'
 
+# shellcheck disable=SC2034 # Shared exit-code constants consumed by sourcing scripts
 readonly AGENT_EXIT_OK=0
 readonly AGENT_EXIT_ERR=1
+# shellcheck disable=SC2034 # Shared exit-code constants consumed by sourcing scripts
 readonly AGENT_EXIT_USAGE=2
 
 get_repo_root() {

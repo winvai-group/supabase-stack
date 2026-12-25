@@ -103,37 +103,59 @@ function Get-ConfigurationValue {
         return $null
     }
 
-    $pattern = "^(?:export\s+)?${Key}=\"?([^\"\r\n]+)\"?"
+    $escapedKey = [regex]::Escape($Key)
+    $doubleQuotedPattern = "^(?:export\s+)?${escapedKey}=`"([^`"\r\n]*)`"(?:\s+#.*|\s*)$"
+    $singleQuotedPattern = "^(?:export\s+)?${escapedKey}='([^'\r\n]*)'(?:\s+#.*|\s*)$"
+    $unquotedPattern = "^(?:export\s+)?${escapedKey}=([^\r\n]*)$"
     foreach ($line in Get-Content -LiteralPath $ConfigPath) {
         $trimmed = $line.Trim()
         if ($trimmed.StartsWith('#')) { continue }
-        if ($trimmed -match $pattern) {
-            return $Matches[1].Trim()
+        $value = $null
+        if ($trimmed -match $doubleQuotedPattern) {
+            $value = $Matches[1].Trim()
         }
+        elseif ($trimmed -match $singleQuotedPattern) {
+            $value = $Matches[1].Trim()
+        }
+        elseif ($trimmed -match $unquotedPattern) {
+            $value = ($Matches[1] -replace '(?:^|\s+)#.*$', '').Trim()
+        }
+        else {
+            continue
+        }
+        if ([string]::IsNullOrEmpty($value)) {
+            return $null
+        }
+        return $value
     }
     return $null
 }
 
 function Test-LocalPortListening {
     param([Parameter(Mandatory)][int]$Port)
+    $client = $null
     try {
         $client = [System.Net.Sockets.TcpClient]::new()
         $asyncResult = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
         $success = $asyncResult.AsyncWaitHandle.WaitOne(300, $false)
         if ($success -and $client.Connected) {
             $client.EndConnect($asyncResult)
-            $client.Dispose()
             return $true
         }
-        $client.Dispose()
     }
     catch {
-        # Port is not listening
+        Write-Verbose "Local port $Port is not accepting connections: $($_.Exception.Message)"
+    }
+    finally {
+        if ($null -ne $client) {
+            $client.Dispose()
+        }
     }
     return $false
 }
 
 function Stop-SshPortForward {
+    [CmdletBinding(SupportsShouldProcess)]
     param([Parameter(Mandatory)][int]$Port)
 
     Write-Verbose "Checking for active processes listening on port $Port..."
@@ -236,8 +258,17 @@ $sshArgs = @(
     '-o', 'ConnectTimeout=15'
 )
 
-if ($targetKey -and (Test-Path -LiteralPath $targetKey)) {
-    $sshArgs += @('-i', $targetKey)
+if ($targetKey) {
+    $homeDir = if (-not [string]::IsNullOrWhiteSpace($HOME)) { $HOME } else { [System.Environment]::GetFolderPath('UserProfile') }
+    if ($targetKey -eq '~') {
+        $targetKey = $homeDir
+    }
+    elseif ($targetKey -match '^~[\\/]') {
+        $targetKey = Join-Path $homeDir ($targetKey.Substring(2))
+    }
+    if (Test-Path -LiteralPath $targetKey) {
+        $sshArgs += @('-i', $targetKey)
+    }
 }
 
 $sshArgs += "${targetUser}@${targetHost}"
@@ -246,12 +277,30 @@ if ($PSCmdlet.ShouldProcess("${targetUser}@${targetHost} (LocalPort: $LocalPort)
     if ($Background) {
         $procInfo = New-Object System.Diagnostics.ProcessStartInfo
         $procInfo.FileName = 'ssh'
-        $procInfo.Arguments = ($sshArgs -join ' ')
+        if ($null -ne $procInfo.PSObject.Properties['ArgumentList']) {
+            foreach ($arg in $sshArgs) {
+                $null = $procInfo.ArgumentList.Add($arg)
+            }
+        }
+        else {
+            $quotedArgs = foreach ($arg in $sshArgs) {
+                if ($arg -match '[\s"]') {
+                    '"' + ($arg -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+                }
+                else {
+                    $arg
+                }
+            }
+            $procInfo.Arguments = ($quotedArgs -join ' ')
+        }
         $procInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
         $procInfo.CreateNoWindow = $true
         $procInfo.UseShellExecute = $false
 
         $proc = [System.Diagnostics.Process]::Start($procInfo)
+        if ($null -eq $proc) {
+            throw "Failed to launch background ssh process."
+        }
         Start-Sleep -Milliseconds 800
 
         if (Test-LocalPortListening -Port $LocalPort) {
