@@ -17,7 +17,8 @@ fi
 
 # Extract modified file path strictly from stdin (matches Path, path, TargetFile, file_path)
 edited_path="$(
-    PY_SCRIPT="$(cat <<'EOF_PY'
+    PY_SCRIPT="$(
+        cat <<'EOF_PY'
 import json
 import sys
 

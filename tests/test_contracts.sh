@@ -368,18 +368,22 @@ EOF
     INSTALL_DIR="$tmp_dir"
     out="$(cmd_mcp_status dev)"
     grep -q "DENY_ALL" <<<"$out" || {
-        echo "Got: $out" >&2; exit 1
+        echo "Got: $out" >&2
+        exit 1
     }
     if grep -q "ALLOW_LOCAL" <<<"$out"; then
-        echo "False positive ALLOW_LOCAL: $out" >&2; exit 1
+        echo "False positive ALLOW_LOCAL: $out" >&2
+        exit 1
     fi
     # Verify ss regex rejects suffix/IPv4-mapped substring matches and matches exact loopback endpoint
     status_src="$(_emit_envoy_mcp_status_script "/opt/supa's dir/\$(id)" "8000" "127.0.0.1")"
     grep -qF "cd '/opt/supa'\\''s dir/\$(id)'" <<<"$status_src" || {
-        echo "Unsafe quoting in _emit_envoy_mcp_status_script" >&2; exit 1
+        echo "Unsafe quoting in _emit_envoy_mcp_status_script" >&2
+        exit 1
     }
     grep -qF '(^|[[:space:]])' <<<"$status_src" || {
-        echo "Missing left anchor on ss loopback regex" >&2; exit 1
+        echo "Missing left anchor on ss loopback regex" >&2
+        exit 1
     }
     fake_bin="$(mktemp -d /tmp/supa_contract_ss_XXXXXX)"
     cat <<'EOF_SS' >"${fake_bin}/ss"
@@ -390,7 +394,8 @@ EOF_SS
     out_mapped="$(PATH="${fake_bin}:${PATH}" cmd_mcp_status dev)"
     rm -rf "$fake_bin"
     grep -q "NOT BOUND" <<<"$out_mapped" || {
-        echo "False positive on mapped loopback address: $out_mapped" >&2; exit 1
+        echo "False positive on mapped loopback address: $out_mapped" >&2
+        exit 1
     }
 )
 echo "PASS"
