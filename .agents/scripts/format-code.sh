@@ -28,8 +28,7 @@ case "${1:-}" in
 esac
 
 if ! command -v shfmt >/dev/null 2>&1; then
-    agent_log_warn "shfmt not installed; skipping shell formatting check."
-    exit 0
+    agent_die "shfmt is not installed. Install via APT ('sudo apt-get install -y shfmt') or a pinned SHA-256-verified release (see docs/toolchain.md)."
 fi
 
 mapfile -t TARGET_FILES < <(

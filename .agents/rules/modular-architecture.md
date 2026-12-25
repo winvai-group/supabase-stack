@@ -31,6 +31,6 @@ description: "Architectural decomposition and line limit standards for shell scr
    - Every PowerShell module under `scripts/Modules/<ModuleName>/` must be packaged with both the implementation file `<ModuleName>.psm1` and a complete module manifest `<ModuleName>.psd1`.
    - All exported functions must be explicitly declared in `FunctionsToExport`. Wildcards (`'*'`) or omission of exported functions from the manifest are prohibited.
 
-6. **CI Test Coverage & Function Token Invariant**:
-   - All public and library functions declared in `lib/*.sh` must have explicit direct invocations or mock references in `tests/*.sh` to maintain 100.0% CI test coverage in `coverage_analyzer.py`.
-   - When extracting or adding new modular helper functions, a corresponding unit test or mock call must be added to the appropriate test suite file.
+6. **Real Behavioral Testing & Coverage**:
+   - New or changed functions in `lib/*.sh` must be covered by real behavioral assertions in `tests/*.sh` or `tests/*.bats` (asserting exact arguments, stdin usage, exit codes, and failure propagation).
+   - Measure real Bash line execution coverage with `make coverage-kcov` (never rely on static regex reference counts or empty mock stubs).

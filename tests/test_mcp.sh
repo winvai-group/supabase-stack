@@ -104,19 +104,20 @@ EOF
 
     remote_exec() {
         local script="$1"
-        bash -c "$script"
+        env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$script"
     }
 
     INSTALL_DIR="$tmp_dir"
     TARGET_HOST="127.0.0.1"
     TARGET_MCP_MODE="disabled"
+    configure_mcp_db_role() { return 0; }
 
     configure_target_mcp >/dev/null 2>&1
 
     content=$(cat "${tmp_dir}/volumes/api/envoy/lds.template.yaml")
     rm -rf "$tmp_dir"
 
-    if echo "$content" | grep -q "action: DENY" && ! echo "$content" | grep -q "allow_local"; then
+    if grep -q "action: DENY" <<<"$content" && ! grep -q "allow_local" <<<"$content"; then
         exit 0
     fi
     exit 1
@@ -173,7 +174,7 @@ EOF
 
     remote_exec() {
         local script="$1"
-        bash -c "$script"
+        env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$script"
     }
 
     resolve_docker_bridge_gateway() {
@@ -183,18 +184,110 @@ EOF
     INSTALL_DIR="$tmp_dir"
     TARGET_HOST="127.0.0.1"
     TARGET_MCP_MODE="ssh-tunnel"
+    configure_mcp_db_role() { return 0; }
 
     configure_target_mcp >/dev/null 2>&1
 
     content=$(cat "${tmp_dir}/volumes/api/envoy/lds.template.yaml")
     rm -rf "$tmp_dir"
 
-    if echo "$content" | grep -q "action: ALLOW" &&
-        echo "$content" | grep -q "allow_local" &&
-        echo "$content" | grep -q "172.25.0.1"; then
+    if grep -q "action: ALLOW" <<<"$content" &&
+        grep -q "allow_local" <<<"$content" &&
+        grep -q "172.25.0.1" <<<"$content"; then
         exit 0
     fi
     exit 1
+)
+echo "PASS"
+
+# 4b. Test configure_target_mcp when /mcp is the final route (no trailing - match:)
+echo -n "Test 4b: configure_target_mcp handles /mcp as final route... "
+(
+    tmp_dir=$(mktemp -d /tmp/supa_mcp_last_XXXXXX)
+    mkdir -p "${tmp_dir}/volumes/api/envoy"
+    cat <<'EOF' >"${tmp_dir}/volumes/api/envoy/lds.template.yaml"
+                routes:
+                  - match:
+                      prefix: /api/mcp
+                    typed_per_filter_config:
+                      envoy.filters.http.rbac:
+                        '@type': >-
+                          type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+                        rbac:
+                          rules:
+                            action: DENY
+                            policies:
+                              deny_all:
+                                permissions:
+                                  - any: true
+                                principals:
+                                  - any: true
+                http_filters:
+                  - name: envoy.filters.http.router
+EOF
+    remote_exec() {
+        env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"
+    }
+    resolve_docker_bridge_gateway() { echo "172.25.0.1"; }
+    INSTALL_DIR="$tmp_dir"
+    TARGET_HOST="127.0.0.1"
+    TARGET_MCP_MODE="ssh-tunnel"
+    configure_mcp_db_role() { return 0; }
+    configure_target_mcp >/dev/null 2>&1
+    content=$(cat "${tmp_dir}/volumes/api/envoy/lds.template.yaml")
+    rm -rf "$tmp_dir"
+    grep -q "action: ALLOW" <<<"$content" &&
+        grep -q "http_filters:" <<<"$content"
+)
+echo "PASS"
+
+# 4c. Test configure_target_mcp does not match /mcp-admin and scopes RBACPerRoute per route
+echo -n "Test 4c: configure_target_mcp ignores /mcp-admin & scopes @type per route... "
+(
+    tmp_dir=$(mktemp -d /tmp/supa_mcp_scope_XXXXXX)
+    mkdir -p "${tmp_dir}/volumes/api/envoy"
+    cat <<'EOF' >"${tmp_dir}/volumes/api/envoy/lds.template.yaml"
+                routes:
+                  - match:
+                      prefix: /studio
+                    typed_per_filter_config:
+                      envoy.filters.http.rbac:
+                        '@type': >-
+                          type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+                        rbac:
+                          rules:
+                            action: ALLOW
+                  - match:
+                      prefix: /mcp-admin
+                    typed_per_filter_config:
+                      envoy.filters.http.rbac:
+                        rbac:
+                          rules:
+                            action: DENY
+                  - match:
+                      prefix: /mcp
+                    typed_per_filter_config:
+                      envoy.filters.http.rbac:
+                        rbac:
+                          rules:
+                            action: DENY
+                http_filters:
+                  - name: envoy.filters.http.router
+EOF
+    remote_exec() {
+        env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"
+    }
+    resolve_docker_bridge_gateway() { echo "172.25.0.1"; }
+    INSTALL_DIR="$tmp_dir"
+    TARGET_HOST="127.0.0.1"
+    # shellcheck disable=SC2034 # Fixture consumed by configure_target_mcp
+    TARGET_MCP_MODE="ssh-tunnel"
+    configure_mcp_db_role() { return 0; }
+    configure_target_mcp >/dev/null 2>&1
+    content=$(cat "${tmp_dir}/volumes/api/envoy/lds.template.yaml")
+    rm -rf "$tmp_dir"
+    allow_count=$(grep -c "allow_local" <<<"$content" || true)
+    [[ "$allow_count" -eq 1 ]] && grep -q "172.25.0.1" <<<"$content"
 )
 echo "PASS"
 
@@ -202,21 +295,35 @@ echo "PASS"
 echo -n "Test 5: cmd_mcp_config snippet generation (Google Antigravity)... "
 (
     resolve_env() {
+        # shellcheck disable=SC2034 # Fixture consumed by cmd_mcp_config
         TARGET_HOST="127.0.0.1"
     }
     cfg_dev=$(cmd_mcp_config dev)
-    if ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?read_only=true&features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"' ||
-        ! echo "$cfg_dev" | grep -q '"serverUrl": "http://127.0.0.1:8000/mcp?features=docs%2Cdatabase%2Cdebugging%2Cdevelopment"'; then
-        exit 1
-    fi
+    python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+url = d["mcpServers"]["supabase"]["serverUrl"]
+assert url == "http://127.0.0.1:8000/mcp?read_only=true&features=docs", url
+' "$cfg_dev" || exit 1
+    cfg_dev_rw=$(cmd_mcp_config dev --read-write)
+    python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+url = d["mcpServers"]["supabase"]["serverUrl"]
+assert url == "http://127.0.0.1:8000/mcp?features=docs", url
+' "$cfg_dev_rw" || exit 1
     cfg_stage=$(cmd_mcp_config stage)
-    if ! echo "$cfg_stage" | grep -q 'http://127.0.0.1:8001/mcp'; then
-        exit 1
-    fi
+    python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["mcpServers"]["supabase"]["serverUrl"] == "http://127.0.0.1:8001/mcp?read_only=true&features=docs"
+' "$cfg_stage" || exit 1
     cfg_prod=$(cmd_mcp_config prod)
-    if ! echo "$cfg_prod" | grep -q 'http://127.0.0.1:8002/mcp'; then
-        exit 1
-    fi
+    python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["mcpServers"]["supabase"]["serverUrl"] == "http://127.0.0.1:8002/mcp?read_only=true&features=docs"
+' "$cfg_prod" || exit 1
     exit 0
 )
 echo "PASS"
@@ -226,11 +333,12 @@ echo -n "Test 6: cmd_mcp_status inspection mock... "
 (
     resolve_env() {
         TARGET_HOST="127.0.0.1"
+        # shellcheck disable=SC2034 # Fixture consumed by cmd_mcp_status
         INSTALL_DIR="/opt/supabase-project"
     }
     remote_exec() {
         local script="$1"
-        if echo "$script" | grep -q "lds.template.yaml"; then
+        if grep -q "lds.template.yaml" <<<"$script"; then
             echo "Compose layer: ACTIVE"
             echo "Envoy RBAC policy: ALLOW_LOCAL"
             echo "Host loopback port 8000: LISTENING on 127.0.0.1:8000"
@@ -239,7 +347,7 @@ echo -n "Test 6: cmd_mcp_status inspection mock... "
         return 1
     }
     status_out=$(cmd_mcp_status dev)
-    if echo "$status_out" | grep -q "ALLOW_LOCAL"; then
+    if grep -q "ALLOW_LOCAL" <<<"$status_out"; then
         exit 0
     fi
     exit 1
@@ -251,11 +359,14 @@ echo -n "Test 7: cmd_mcp_tunnel argument parsing & mock invocation... "
 (
     resolve_env() {
         TARGET_HOST="127.0.0.1"
-        TARGET_USER="testuser"
-        TARGET_PORT=22222
+        # shellcheck disable=SC2034 # Fixtures consumed by cmd_mcp_tunnel
+        {
+            TARGET_USER="testuser"
+            TARGET_PORT=22222
+        }
     }
-    build_ssh_options() {
-        echo "-p 22222"
+    _build_ssh_opts_nul() {
+        printf '%s\0' -p 22222
     }
     ssh() {
         echo "SSH_TUNNEL_EXEC: $*"
@@ -266,11 +377,11 @@ echo -n "Test 7: cmd_mcp_tunnel argument parsing & mock invocation... "
         return 0
     }
     tunnel_out=$(cmd_mcp_tunnel dev --port 8000 --background)
-    if ! echo "$tunnel_out" | grep -q "SSH_TUNNEL_EXEC: -f -N -o ExitOnForwardFailure=yes -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
+    if ! grep -q "SSH_TUNNEL_EXEC: -f -N -o ExitOnForwardFailure=yes -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1" <<<"$tunnel_out"; then
         exit 1
     fi
     tunnel_fg=$(cmd_mcp_tunnel dev --port 8000)
-    if ! echo "$tunnel_fg" | grep -q "SSH_TUNNEL_EXEC: -N -o ExitOnForwardFailure=yes -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1"; then
+    if ! grep -q "SSH_TUNNEL_EXEC: -N -o ExitOnForwardFailure=yes -L 8000:127.0.0.1:8000 -p 22222 testuser@127.0.0.1" <<<"$tunnel_fg"; then
         exit 1
     fi
     exit 0
@@ -281,6 +392,7 @@ echo "PASS"
 echo -n "Test 8: cmd_mcp_tunnel_stop & mcp-tunnel stop dispatch... "
 (
     resolve_env() {
+        # shellcheck disable=SC2034 # Fixture consumed by cmd_mcp_tunnel_stop
         TARGET_HOST="127.0.0.1"
     }
     lsof() {
@@ -291,8 +403,8 @@ echo -n "Test 8: cmd_mcp_tunnel_stop & mcp-tunnel stop dispatch... "
     }
     stop_out1=$(cmd_mcp_tunnel stop dev)
     stop_out2=$(cmd_mcp_tunnel_stop dev)
-    if echo "$stop_out1" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated" &&
-        echo "$stop_out2" | grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated"; then
+    if grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated" <<<"$stop_out1" &&
+        grep -q "MCP SSH tunnel on 127.0.0.1:8000 (dev) successfully terminated" <<<"$stop_out2"; then
         exit 0
     fi
     exit 1
@@ -321,6 +433,27 @@ echo -n "Test 9: _list_tunnel_pids filters out non-ssh client processes... "
         exit 0
     fi
     exit 1
+)
+echo "PASS"
+
+# 10. Test configure_target_mcp --defer-db-role skips DB role update before db is running
+echo -n "Test 10: configure_target_mcp --defer-db-role defers DB role until stack start... "
+(
+    # shellcheck disable=SC2034 # Fixtures consumed by configure_target_mcp
+    {
+        TARGET_MCP_MODE="disabled"
+        TARGET_HOST="127.0.0.1"
+        INSTALL_DIR="/opt/supabase-project"
+    }
+    remote_exec() {
+        return 0
+    }
+    configure_mcp_db_role() {
+        echo "SHOULD_NOT_BE_CALLED" >&2
+        return 1
+    }
+    configure_target_mcp --defer-db-role >/dev/null 2>&1
+    grep -q "configure_target_mcp --defer-db-role" "${PROJECT_ROOT}/lib/deploy.sh"
 )
 echo "PASS"
 

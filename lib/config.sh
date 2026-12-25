@@ -21,12 +21,20 @@ load_config() {
     local cfg_path="${1:-$ACTIVE_CONFIG_FILE}"
 
     if [[ ! -f "$cfg_path" ]]; then
-        local example_cfg
-        example_cfg="$(dirname "${BASH_SOURCE[0]}")/../config/supabase-stack.conf.example"
-        if [[ -f "$example_cfg" ]]; then
-            cfg_path="$example_cfg"
-        else
-            die "Configuration file not found: ${cfg_path}. Copy config/supabase-stack.conf.example to config/supabase-stack.conf and configure your hosts."
+        die "Configuration file not found: ${cfg_path}. Copy config/supabase-stack.conf.example to config/supabase-stack.conf, run 'chmod 600 config/supabase-stack.conf', and configure your hosts."
+    fi
+
+    # Verify ownership and restrictive permissions before sourcing live config files
+    if [[ "$cfg_path" != *.example ]]; then
+        local cur_uid file_uid file_mode
+        cur_uid="$(id -u)"
+        file_uid="$(stat -c '%u' "$cfg_path" 2>/dev/null || echo '')"
+        file_mode="$(stat -c '%a' "$cfg_path" 2>/dev/null || echo '')"
+        if [[ -n "$file_uid" && "$file_uid" != "$cur_uid" && "$cur_uid" != "0" ]]; then
+            die "Insecure ownership on '${cfg_path}' (uid=${file_uid}, expected=${cur_uid}). Refusing to source."
+        fi
+        if [[ -n "$file_mode" && "$file_mode" != "600" && "$file_mode" != "400" ]]; then
+            die "Insecure permissions '${file_mode}' on '${cfg_path}' (expected 600). Run: chmod 600 '${cfg_path}'"
         fi
     fi
 
@@ -46,6 +54,7 @@ load_config() {
 }
 
 # Resolve active profile variables based on environment
+# shellcheck disable=SC2034 # Populates global TARGET_* and STACK_* state for sourcing callers
 resolve_env() {
     local env="$1"
     TARGET_ENV="$env"

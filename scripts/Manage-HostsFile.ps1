@@ -48,7 +48,7 @@
     Restores the hosts file from the latest timestamped backup.
 
 .EXAMPLE
-    .\Manage-HostsFile.ps1 -Restore -BackupPath C:\Windows\System32\drivers\etc\hosts.20261101_120000.bak
+    .\Manage-HostsFile.ps1 -Restore -BackupPath C:\Windows\System32\drivers\etc\hosts.bak.20261101_120000_123
     Restores the hosts file from a specific backup file.
 #>
 

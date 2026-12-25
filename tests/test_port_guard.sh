@@ -50,7 +50,7 @@ EOF' \
         'exit 0' \
         'exit 1'
     export PATH="${tmp_bin}:${PATH}"
-    remote_sudo() { bash -c "$1"; }
+    remote_sudo() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
 
     PORT_CONFLICT_POLICY="fail"
     TARGET_PORT_CONFLICT_POLICY="fail"
@@ -76,7 +76,7 @@ EOF' \
 esac' \
         'exit 1'
     export PATH="${tmp_bin}:${PATH}"
-    remote_sudo() { bash -c "$1"; }
+    remote_sudo() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
 
     PORT_CONFLICT_POLICY="fail"
     TARGET_PORT_CONFLICT_POLICY="fail"
@@ -99,7 +99,7 @@ EOF' \
         'exit 0' \
         'if [ "$1" = "is-active" ]; then exit 0; fi; exit 1'
     export PATH="${tmp_bin}:${PATH}"
-    remote_sudo() { bash -c "$1"; }
+    remote_sudo() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
 
     PORT_CONFLICT_POLICY="fail"
     TARGET_PORT_CONFLICT_POLICY="fail"
@@ -132,9 +132,10 @@ if [ \"\$1\" = \"disable\" ]; then
 fi
 exit 0"
     export PATH="${tmp_bin}:${PATH}"
-    remote_sudo() { bash -c "$1"; }
+    remote_sudo() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
 
     PORT_CONFLICT_POLICY="stop-host-nginx"
+    # shellcheck disable=SC2034 # Fixture consumed by check_and_resolve_port_conflicts
     TARGET_PORT_CONFLICT_POLICY="stop-host-nginx"
     out=$(check_and_resolve_port_conflicts 2>&1)
     stopped=0
@@ -156,9 +157,10 @@ EOF' \
         'exit 0' \
         "if [ \"\$1\" = \"disable\" ] || [ \"\$1\" = \"stop\" ]; then touch '${stop_called}'; fi; exit 3"
     export PATH="${tmp_bin}:${PATH}"
-    remote_sudo() { bash -c "$1"; }
+    remote_sudo() { env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c "$1"; }
 
     PORT_CONFLICT_POLICY="stop-host-nginx"
+    # shellcheck disable=SC2034 # Fixture consumed by check_and_resolve_port_conflicts
     TARGET_PORT_CONFLICT_POLICY="stop-host-nginx"
     if err_out=$(check_and_resolve_port_conflicts 2>&1); then
         rm -rf "$tmp_bin"
@@ -178,13 +180,17 @@ echo -n "Test 6: Invalid PORT_CONFLICT_POLICY and port validation in lib/config.
     if (resolve_env "dev" 2>/dev/null); then
         exit 1
     fi
+    # shellcheck disable=SC2034 # Fixtures consumed by resolve_env
     PORT_CONFLICT_POLICY="fail"
     HTTP_PORT="not-a-port"
     if (resolve_env "dev" 2>/dev/null); then
         exit 1
     fi
-    HTTP_PORT="80"
-    HTTPS_PORT="70000"
+    # shellcheck disable=SC2034 # Fixtures consumed by resolve_env
+    {
+        HTTP_PORT="80"
+        HTTPS_PORT="70000"
+    }
     if (resolve_env "dev" 2>/dev/null); then
         exit 1
     fi
@@ -229,7 +235,7 @@ echo -n "Test 8: netstat fallback & start_target_stack preflight abort before co
     chmod +x "${tmp_bin}/netstat"
     export PATH="${tmp_bin}:${PATH}"
     remote_sudo() {
-        bash -c 'command() { if [ "${1:-}" = "-v" ] && [ "${2:-}" = "ss" ]; then return 1; fi; builtin command "$@"; }; '"$1"
+        env -u BASH_ENV -u BASH_XTRACEFD -u KCOV_BASH_XTRACEFD PS4='+ ' bash -c 'command() { if [ "${1:-}" = "-v" ] && [ "${2:-}" = "ss" ]; then return 1; fi; builtin command "$@"; }; '"$1"
     }
     raw_ns=$(inspect_port_conflicts 80 443 "0.0.0.0")
     rm -rf "$tmp_bin"

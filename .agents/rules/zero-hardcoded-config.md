@@ -1,30 +1,11 @@
 ---
 trigger: always_on
-description: "Strict prohibition of hardcoded operational parameters (IPs, domains, ports, magic numbers, credentials) and requirement for constants registry."
+description: "Zero hardcoded operational data (IPs, domains, ports, mirrors, credentials) and constants registry."
 ---
 
-# Zero Hardcoded Environment Data & Constants Rule
+# Zero Hardcoded Environment Data & Constants
 
-1. **Absolute Prohibition of Hardcoded Operational Literals**:
-   Executable scripts (Bash, Python, PowerShell), daemons, background services, test suites, and helper tools MUST NEVER contain hardcoded environment-specific data:
-   - **No Hardcoded IPs**: Never hardcode public or private IP addresses of servers, targets, or network interfaces.
-   - **No Hardcoded Domains**: Never embed domain names or FQDNs into script logic or configuration defaults. In documentation (`README.md`, `README_RU.md`, `docs/`), domains must strictly be represented as `<DEV_DOMAIN>`, `<STAGE_DOMAIN>`, `<PROD_DOMAIN>`.
-   - **No Hardcoded Usernames & Machine Names**: Never hardcode administrative or user accounts or hostnames.
-   - **No Hardcoded Ports ("No Magic Numbers")**: Never hardcode configurable network ports (such as SSH `22`, custom SSH `22222`, HTTP `80`, HTTPS `443`, Templates `8088`, Vector `9001`) as naked numbers in scripts, filter strings, socket checks, or command lines. All ports must be resolved dynamically with fallback to named constants in [`lib/constants.sh`](../../lib/constants.sh).
-   - **Ubuntu Server 24.04 & 26.04 Policy**: Target hosts are restricted strictly to Ubuntu Server 24.04 and 26.04 (`SUPPORTED_OS_ID="ubuntu"`, `SUPPORTED_OS_VERSIONS="24.04 26.04"` in [`lib/constants.sh`](../../lib/constants.sh)). Never hardcode unsupported distro fallbacks.
-   - **No Hardcoded Secrets or Tokens**: Passwords, API tokens, JWT secrets, and bot credentials must never be inlined in scripts or committed to version control.
-
-2. **Mandatory Configuration-Driven Architecture & 4-Tier Precedence**:
-   - Every variable operational parameter MUST follow the cascading precedence:
-     $$\text{CLI Flags} \succ \text{config/supabase-stack.conf} \succ \text{Environment Variables} \succ \text{Default Named Constants in lib/constants.sh}$$
-   - Scripts must query system state dynamically or source [`lib/config.sh`](../../lib/config.sh) to resolve parameters.
-   - Diverse domain naming conventions must be documented in `config/supabase-stack.conf.example` comments.
-
-3. **Pre-Commit Literal Audit**:
-   Before committing any change, systematically audit all modified files using [`.agents/scripts/audit-secrets.sh`](../scripts/audit-secrets.sh) to ensure zero hardcoded operational literals exist outside of `config/supabase-stack.conf.example` and documentation examples.
-
-4. **Audit Tooling and Signature Separation Invariant**:
-   - Audit scripts, linters, and pre-commit checks (such as `audit-secrets.sh`) MUST NEVER embed concrete operational literals, server IP addresses, passwords, or tokens in regular expression arrays or scan rules.
-   - Scanning rules must use generic entropy and pattern heuristics (e.g. JWT format, Bot API token formats, private key headers).
-   - Project-specific sensitive signatures must reside exclusively in unversioned, git-ignored configuration files (`config/.secret_signatures`).
-   - Audit scripts MUST NEVER exclude themselves from security scanning.
+1. **No Hardcoded Literals**: Executable scripts, tests, CI, and configs (except `*.example`) MUST NOT embed real IPs, domains, usernames, secrets, third-party registry mirrors, or naked configurable ports. In docs, use placeholders (`<DEV_DOMAIN>`, `<STAGE_DOMAIN>`, `<PROD_DOMAIN>`, `<DEV_HOST_IP>`, `<DOCKER_REGISTRY_MIRROR>`).
+2. **4-Tier Precedence**: `CLI Flags > config/supabase-stack.conf > Environment Variables > lib/constants.sh`.
+3. **Target OS**: Strictly Ubuntu Server 24.04 & 26.04 LTS (`SUPPORTED_OS_ID="ubuntu"`, `SUPPORTED_OS_VERSIONS="24.04 26.04"` in [`lib/constants.sh`](../../lib/constants.sh)).
+4. **Audit Separation**: Run [`.agents/scripts/audit-secrets.sh`](../scripts/audit-secrets.sh) and `audit-magic-numbers.sh`. Keep custom signatures only in git-ignored `config/.secret_signatures`; scanners must never print matched secret text or exclude themselves.

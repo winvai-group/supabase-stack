@@ -1,0 +1,8 @@
+{
+  "_comment": "Copy to .agents/mcp_config.local.json (git-ignored) only for trusted, isolated sessions over an active loopback SSH tunnel. Default enables docs-only read-only access to avoid combining private DB access, untrusted content, and shell egress.",
+  "mcpServers": {
+    "supabase": {
+      "serverUrl": "http://127.0.0.1:8000/mcp?read_only=true&features=docs"
+    }
+  }
+}

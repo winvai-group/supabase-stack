@@ -18,7 +18,7 @@ source "${SCRIPT_DIR}/../lib/cache_images.sh"
 
 echo "=== Running Cache & Optimization Tests ==="
 
-load_config "${SCRIPT_DIR}/../config/supabase-stack.conf"
+load_config "${SCRIPT_DIR}/../config/supabase-stack.conf.example"
 
 STACK_CACHE_DIR="$(mktemp -d /tmp/supa_test_cache_XXXXXX)"
 export STACK_CACHE_DIR
@@ -59,9 +59,9 @@ fi
 
 # 3. Test CLI cert-status output
 echo -n "Test 3: CLI cert-status output... "
-cert_status_out=$("$BIN" -e stage cert-status)
-if echo "$cert_status_out" | grep -q "SSL Certificate Cache Status" &&
-    echo "$cert_status_out" | grep -q "VALID (Active & Unexpired)"; then
+cert_status_out=$("$BIN" -c "${SCRIPT_DIR}/../config/supabase-stack.conf.example" -e stage cert-status)
+if grep -q "SSL Certificate Cache Status" <<<"$cert_status_out" &&
+    grep -q "VALID (Active & Unexpired)" <<<"$cert_status_out"; then
     echo "PASS"
 else
     echo "FAIL (Unexpected cert-status output)"
@@ -80,8 +80,8 @@ fi
 
 # 5. Test CLI image-status output
 echo -n "Test 5: CLI image-status output... "
-img_status_out=$("$BIN" -e dev image-status)
-if echo "$img_status_out" | grep -q "Container Image Cache Status"; then
+img_status_out=$("$BIN" -c "${SCRIPT_DIR}/../config/supabase-stack.conf.example" -e dev image-status)
+if grep -q "Container Image Cache Status" <<<"$img_status_out"; then
     echo "PASS"
 else
     echo "FAIL (Unexpected image-status output)"
@@ -91,10 +91,10 @@ fi
 # 6. Test caching commands documented in help
 echo -n "Test 6: Caching commands in help output... "
 help_out=$("$BIN" --help)
-if echo "$help_out" | grep -q "backup-certs" &&
-    echo "$help_out" | grep -q "restore-certs" &&
-    echo "$help_out" | grep -q "cache-images" &&
-    echo "$help_out" | grep -q "update-images"; then
+if grep -q "backup-certs" <<<"$help_out" &&
+    grep -q "restore-certs" <<<"$help_out" &&
+    grep -q "cache-images" <<<"$help_out" &&
+    grep -q "update-images" <<<"$help_out"; then
     echo "PASS"
 else
     echo "FAIL (Caching commands missing from help)"
@@ -108,6 +108,10 @@ cd_archive=$(get_cert_cache_archive "dev")
 if [[ -n "$cd_dir" && "$cd_archive" =~ letsencrypt-certs.tar.gz ]]; then
     show_cert_cache_status "dev" >/dev/null 2>&1
     im_dir=$(get_image_cache_dir)
+    [[ -n "$im_dir" ]] || {
+        echo "FAIL: Unexpected empty image cache dir"
+        exit 1
+    }
     show_image_cache_status >/dev/null 2>&1
     echo "PASS"
 else

@@ -32,16 +32,15 @@ function New-HostsBackup {
         throw "Source hosts file not found at '$SourcePath'."
     }
 
-    if (-not (Test-Path -LiteralPath $DestinationDirectory -PathType Container)) {
-        $null = New-Item -LiteralPath $DestinationDirectory -ItemType Directory -Force
-    }
-
     $timestamp = (Get-Date).ToString('yyyyMMdd_HHmmss_fff')
     $backupFileName = "hosts.bak.$timestamp"
     $timestampedBackup = [System.IO.Path]::Combine($DestinationDirectory, $backupFileName)
     $standardBackup = [System.IO.Path]::Combine($DestinationDirectory, 'hosts.bak')
 
     if ($PSCmdlet.ShouldProcess($SourcePath, "Create backup at '$timestampedBackup'")) {
+        if (-not (Test-Path -LiteralPath $DestinationDirectory -PathType Container)) {
+            $null = New-Item -Path $DestinationDirectory -ItemType Directory -Force
+        }
         Copy-Item -LiteralPath $SourcePath -Destination $timestampedBackup -Force
         Copy-Item -LiteralPath $SourcePath -Destination $standardBackup -Force
         Write-Verbose -Message "Timestamped backup created: $timestampedBackup"
@@ -75,11 +74,11 @@ function Find-LatestHostsBackup {
         return $null
     }
 
-    $backups = Get-ChildItem -LiteralPath $SearchDirectory -Filter 'hosts.bak.*' -File -ErrorAction SilentlyContinue |
+    $backups = @(Get-ChildItem -LiteralPath $SearchDirectory -Filter 'hosts.bak.*' -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^hosts\.bak\.\d{8}_\d{6}_\d{3}$' } |
-        Sort-Object -Property LastWriteTime -Descending
+        Sort-Object -Property @{ Expression = 'LastWriteTime'; Descending = $true }, @{ Expression = 'Name'; Descending = $true })
 
-    if ($backups -and $backups.Count -gt 0) {
+    if ($backups.Count -gt 0) {
         return $backups[0].FullName
     }
 
@@ -139,9 +138,6 @@ function Add-HostsEntry {
         throw "Hosts file does not exist at '$Path'."
     }
 
-    $backupCreated = New-HostsBackup -SourcePath $Path -DestinationDirectory $BackupDir
-    Write-Host "[INFO] Hosts backup created: $backupCreated" -ForegroundColor Cyan
-
     $rawLines = Get-Content -LiteralPath $Path -Encoding UTF8
     $normalizedNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($name in $Names) {
@@ -189,6 +185,8 @@ function Add-HostsEntry {
     $filteredLines.Add($newEntry)
 
     if ($PSCmdlet.ShouldProcess($Path, "Add host mapping '$newEntry'")) {
+        $backupCreated = New-HostsBackup -SourcePath $Path -DestinationDirectory $BackupDir
+        Write-Host "[INFO] Hosts backup created: $backupCreated" -ForegroundColor Cyan
         $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
         [System.IO.File]::WriteAllLines($Path, $filteredLines.ToArray(), $utf8NoBom)
         Write-Host "[INFO] Successfully added entry to '$Path':" -ForegroundColor Green
@@ -212,9 +210,6 @@ function Remove-HostsEntry {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw "Hosts file does not exist at '$Path'."
     }
-
-    $backupCreated = New-HostsBackup -SourcePath $Path -DestinationDirectory $BackupDir
-    Write-Host "[INFO] Hosts backup created: $backupCreated" -ForegroundColor Cyan
 
     $rawLines = Get-Content -LiteralPath $Path -Encoding UTF8
     $normalizedNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -274,6 +269,8 @@ function Remove-HostsEntry {
     }
 
     if ($PSCmdlet.ShouldProcess($Path, "Remove mapping for hostnames: $($Names -join ', ')")) {
+        $backupCreated = New-HostsBackup -SourcePath $Path -DestinationDirectory $BackupDir
+        Write-Host "[INFO] Hosts backup created: $backupCreated" -ForegroundColor Cyan
         $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
         [System.IO.File]::WriteAllLines($Path, $filteredLines.ToArray(), $utf8NoBom)
         Write-Host "[INFO] Successfully removed mappings for: $($Names -join ', ') from '$Path'" -ForegroundColor Green
@@ -316,14 +313,16 @@ function Restore-HostsBackup {
         throw "Specified backup file not found at '$resolvedBackup'."
     }
 
-    if (Test-Path -LiteralPath $Path -PathType Leaf) {
-        $timestamp = (Get-Date).ToString('yyyyMMdd_HHmmss_fff')
-        $preRestoreBackup = [System.IO.Path]::Combine($BackupDir, "hosts.bak.pre_restore_$timestamp")
-        Copy-Item -LiteralPath $Path -Destination $preRestoreBackup -Force
-        Write-Verbose -Message "Safety snapshot of current hosts saved to '$preRestoreBackup'."
-    }
-
     if ($PSCmdlet.ShouldProcess($Path, "Restore hosts file from '$resolvedBackup'")) {
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            if (-not (Test-Path -LiteralPath $BackupDir -PathType Container)) {
+                $null = New-Item -Path $BackupDir -ItemType Directory -Force
+            }
+            $timestamp = (Get-Date).ToString('yyyyMMdd_HHmmss_fff')
+            $preRestoreBackup = [System.IO.Path]::Combine($BackupDir, "hosts.bak.pre_restore_$timestamp")
+            Copy-Item -LiteralPath $Path -Destination $preRestoreBackup -Force
+            Write-Verbose -Message "Safety snapshot of current hosts saved to '$preRestoreBackup'."
+        }
         Copy-Item -LiteralPath $resolvedBackup -Destination $Path -Force
         Write-Host "[INFO] Successfully restored hosts file from:" -ForegroundColor Green
         Write-Host "       $resolvedBackup" -ForegroundColor White

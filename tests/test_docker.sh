@@ -22,6 +22,7 @@ echo "=== Running lib/docker.sh Unit Tests ==="
 
 load_config "${PROJECT_ROOT}/config/supabase-stack.conf.example"
 resolve_env "dev"
+# shellcheck disable=SC2034 # Fixture consumed by sourced lib/docker.sh
 INSTALL_DIR="/opt/supabase-project"
 
 # 1. Test check_docker_present with mock remote_exec
@@ -29,7 +30,7 @@ echo -n "Test 1: check_docker_present mock execution... "
 (
     remote_exec() {
         local cmd="$1"
-        if echo "$cmd" | grep -q "command -v docker"; then
+        if grep -q "command -v docker" <<<"$cmd"; then
             return 0
         fi
         return 1
@@ -47,7 +48,7 @@ echo -n "Test 2: run_docker_compose command construction... "
 (
     remote_exec() {
         local cmd="$1"
-        if echo "$cmd" | grep -q "docker compose ps"; then
+        if grep -q "docker compose ps" <<<"$cmd"; then
             echo "MATCH_OK"
             return 0
         fi

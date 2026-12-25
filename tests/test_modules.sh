@@ -41,6 +41,7 @@ echo "=== Running Core Modules Unit & Mock Tests ==="
 
 load_config "${PROJECT_ROOT}/config/supabase-stack.conf.example"
 resolve_env "dev"
+# shellcheck disable=SC2034 # Fixture consumed by sourced lib/*.sh modules
 INSTALL_DIR="/opt/supabase-project"
 
 # 1. Test studio.sh show_studio_credentials & export_dev_ca
@@ -62,9 +63,9 @@ echo -n "Test 1: studio.sh credentials presenter & export_dev_ca mock... "
     }
     out=$(show_studio_credentials)
     out_custom=$(TARGET_HTTPS_PORT=8443 show_studio_credentials)
-    if echo "$out" | grep -q "Supabase Studio Access & Credentials" &&
-        echo "$out" | grep -q "dev.supabase.local" &&
-        echo "$out_custom" | grep -q "https://dev.supabase.local:8443/"; then
+    if grep -q "Supabase Studio Access & Credentials" <<<"$out" &&
+        grep -q "dev.supabase.local" <<<"$out" &&
+        grep -q "https://dev.supabase.local:8443/" <<<"$out_custom"; then
         tmp_ca=$(mktemp /tmp/supa_test_ca_XXXXXX)
         export_dev_ca "$tmp_ca" >/dev/null 2>&1
         rm -f "$tmp_ca"
@@ -79,14 +80,14 @@ echo -n "Test 2: superuser.sh non-superuser enforcement & MCP role... "
 (
     remote_exec() {
         local script="$1"
-        if echo "$script" | grep -q "OWNER TO postgres"; then
+        if grep -q "OWNER TO postgres" <<<"$script"; then
             echo "SUPERUSER_ENFORCED"
             return 0
         fi
         return 0
     }
     out=$(enforce_remove_superuser)
-    if echo "$out" | grep -q "SUPERUSER_ENFORCED"; then
+    if grep -q "SUPERUSER_ENFORCED" <<<"$out"; then
         configure_studio_mcp_db_role >/dev/null 2>&1 || true
         exit 0
     fi
@@ -132,6 +133,14 @@ echo -n "Test 5: upstream.sh utility dispatchers & key management mock... "
         echo "UPSTREAM_DISPATCHED"
         return 0
     }
+    remote_exec_live() {
+        echo "UPSTREAM_DISPATCHED"
+        return 0
+    }
+    remote_sudo() {
+        echo "UPSTREAM_SUDO"
+        return 0
+    }
     remote_exec_masked() {
         echo "KEY=**************** [MASKED]"
         return 0
@@ -165,9 +174,9 @@ echo -n "Test 6: deploy.sh & verify.sh orchestration workflow & Ubuntu 24.04/26.
     }
     remote_sudo() {
         local cmd="$1"
-        if echo "$cmd" | grep -q "REQ_OS_VERSIONS='24.04 26.04'" &&
-            echo "$cmd" | grep -q "Unsupported OS" &&
-            ! echo "$cmd" | grep -qE 'dnf|centos|rhel|almalinux'; then
+        if grep -q "REQ_OS_VERSIONS='24.04 26.04'" <<<"$cmd" &&
+            grep -q "Unsupported OS" <<<"$cmd" &&
+            ! grep -qE 'dnf|centos|rhel|almalinux' <<<"$cmd"; then
             os_gate_ok=0
         fi
         return 0

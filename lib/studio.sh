@@ -30,7 +30,7 @@ fi
 dashboard_user=\$(grep '^DASHBOARD_USERNAME=' '${INSTALL_DIR}/.env' | cut -d= -f2- | tr -d '\r')
 dashboard_pass=\$(grep '^DASHBOARD_PASSWORD=' '${INSTALL_DIR}/.env' | cut -d= -f2- | tr -d '\r')
 [ -z \"\$dashboard_user\" ] && dashboard_user=\"supabase\"
-printf '%s|%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
+printf '%s\n%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
 "
 
     local raw_output
@@ -39,8 +39,9 @@ printf '%s|%s\n' \"\$dashboard_user\" \"\$dashboard_pass\"
     fi
 
     local user pass
-    user=$(echo "$raw_output" | tail -n1 | cut -d'|' -f1)
-    pass=$(echo "$raw_output" | tail -n1 | cut -d'|' -f2)
+    # Read username from second-to-last line and password from final line so '|' in passwords is preserved
+    user=$(printf '%s\n' "$raw_output" | tail -n2 | head -n1)
+    pass=$(printf '%s\n' "$raw_output" | tail -n1)
 
     if [[ -z "$pass" ]]; then
         die "DASHBOARD_PASSWORD is empty in ${TARGET_HOST}:${INSTALL_DIR}/.env"

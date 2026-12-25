@@ -36,7 +36,8 @@ fi
 
 # 2. Verify host firewall neutrality (zero INPUT/OUTPUT/UFW/firewalld/fail2ban/sshd/rules.v* mutations)
 echo -n "Test 2: Host firewall neutrality invariant (no INPUT/OUTPUT/UFW/fail2ban/sshd changes)... "
-if grep -vE '^[[:space:]]*#' "$PERIMETER_LIB" | grep -qiE '(iptables[[:space:]].*(INPUT|OUTPUT)|systemctl.*(ufw|firewalld)|fail2ban|sshd|/etc/iptables/rules\.v)'; then
+uncommented_lib="$(grep -vE '^[[:space:]]*#' "$PERIMETER_LIB")"
+if grep -qiE '(iptables[[:space:]].*(INPUT|OUTPUT)|systemctl.*(ufw|firewalld)|fail2ban|sshd|/etc/iptables/rules\.v)' <<<"$uncommented_lib"; then
     echo "FAIL: lib/docker_perimeter.sh mutates host firewall, fail2ban, sshd, or /etc/iptables/rules.v*!"
     exit 1
 fi
@@ -50,14 +51,20 @@ if grep -qiE '(iptables-persistent|netfilter-persistent)' "$PERIMETER_LIB"; then
 fi
 echo "PASS"
 
-# 4. Verify DOCKER-USER rules, sysctl ip_forward, perimeter script & systemd unit
-echo -n "Test 4: DOCKER-USER rules, RFC1918, sysctl ip_forward, script & systemd unit... "
+# 4. Verify owned SUPABASE-PERIMETER sub-chain, sysctl ip_forward, script & systemd unit
+echo -n "Test 4: SUPABASE-PERIMETER rules, DOCKER-USER jump, IPv6, sysctl ip_forward & systemd unit... "
 if grep -q "net.ipv4.ip_forward=1" "$PERIMETER_LIB" &&
     grep -q "/etc/sysctl.d/99-supabase-stack.conf" "$PERIMETER_LIB" &&
+    grep -q 'PERIMETER_CHAIN_NAME="SUPABASE-PERIMETER"' "$PERIMETER_LIB" &&
     grep -q "iptables -N DOCKER-USER" "$PERIMETER_LIB" &&
     grep -q "iptables -C FORWARD -j DOCKER-USER" "$PERIMETER_LIB" &&
     grep -q "ESTABLISHED,RELATED" "$PERIMETER_LIB" &&
-    grep -q "iptables -A DOCKER-USER -j DROP" "$PERIMETER_LIB" &&
+    grep -Fq 'iptables -A \"\$CHAIN\" -j DROP' "$PERIMETER_LIB" &&
+    ! grep -q "iptables -F DOCKER-USER" "$PERIMETER_LIB" &&
+    ! grep -q "iptables -A DOCKER-USER -j DROP" "$PERIMETER_LIB" &&
+    grep -q "ip6tables" "$PERIMETER_LIB" &&
+    grep -q "{{println .Subnet}}" "$PERIMETER_LIB" &&
+    grep -q "_insert_chain_before_return" "$PERIMETER_LIB" &&
     grep -q "/usr/local/sbin/supabase-docker-perimeter.sh" "$PERIMETER_LIB" &&
     grep -q "/etc/systemd/system/supabase-docker-perimeter.service" "$PERIMETER_LIB" &&
     grep -q "After=network-online.target docker.service" "$PERIMETER_LIB" &&
@@ -65,7 +72,7 @@ if grep -q "net.ipv4.ip_forward=1" "$PERIMETER_LIB" &&
     grep -q "systemctl enable --now supabase-docker-perimeter.service" "$PERIMETER_LIB"; then
     echo "PASS"
 else
-    echo "FAIL: Required DOCKER-USER isolation, script, or systemd unit definitions missing"
+    echo "FAIL: Required SUPABASE-PERIMETER isolation, IPv6, script, or systemd unit definitions missing"
     exit 1
 fi
 
@@ -81,16 +88,27 @@ echo -n "Test 5: configure_docker_perimeter rendered script verification... "
     if grep -q "HTTP_PORT_NUM='80'" "$captured_file" &&
         grep -q "HTTPS_PORT_NUM='443'" "$captured_file" &&
         grep -q "LOOPBACK_NET='127.0.0.1/32'" "$captured_file" &&
-        grep -q "PRIV_NET_A='10.0.0.0/8'" "$captured_file" &&
-        grep -q "PRIV_NET_B='172.16.0.0/12'" "$captured_file" &&
-        grep -q "PRIV_NET_C='192.168.0.0/16'" "$captured_file" &&
+        grep -q "CHAIN_NAME='SUPABASE-PERIMETER'" "$captured_file" &&
+        grep -q "ALLOW_CIDRS=" "$captured_file" &&
         grep -q "SCRIPT_MODE='0750'" "$captured_file" &&
         grep -q "chown root:root" "$captured_file" &&
-        grep -q "iptables -A DOCKER-USER -j DROP" "$captured_file" &&
+        grep -Fq "cat << 'EOF_PERIMETER' >>" "$captured_file" &&
+        bash -n "$captured_file" &&
+        grep -Fq 'local tool="$1"' "$captured_file" &&
+        grep -Fq 'iptables -A "$CHAIN" -j DROP' "$captured_file" &&
+        grep -Fq 'ip6tables -A "$CHAIN" -j DROP' "$captured_file" &&
+        grep -q '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' "$captured_file" &&
+        grep -q '_insert_chain_before_return' "$captured_file" &&
         grep -q "supabase-docker-perimeter.service" "$captured_file" &&
+        ! grep -q "PRIV_NET_A" "$captured_file" &&
+        ! grep -q "iptables -F DOCKER-USER" "$captured_file" &&
+        ! grep -q "iptables -A DOCKER-USER -j DROP" "$captured_file" &&
         ! grep -qE "iptables[[:space:]].*(INPUT|OUTPUT)" "$captured_file" &&
         ! grep -qiE "(iptables-persistent|netfilter-persistent)" "$captured_file"; then
-        rm -f "$captured_file"
+        inner_file=$(mktemp /tmp/supa_perimeter_inner_XXXXXX)
+        awk "/^cat << 'EOF_PERIMETER'/{flag=1; next} /^EOF_PERIMETER$/{flag=0} flag" "$captured_file" >"$inner_file"
+        bash -n "$inner_file"
+        rm -f "$inner_file" "$captured_file"
         exit 0
     fi
     rm -f "$captured_file"
@@ -116,13 +134,24 @@ echo "PASS"
 # 7. CLI help and legacy command removal check
 echo -n "Test 7: CLI exposes docker-perimeter/check-perimeter and excludes removed commands... "
 help_out="$("${PROJECT_ROOT}/bin/supabase-stack" --help)"
-if echo "$help_out" | grep -q "docker-perimeter" &&
-    echo "$help_out" | grep -q "check-perimeter" &&
-    ! echo "$help_out" | grep -qE "\b(harden|security-check|tg-bot)\b"; then
+if grep -q "docker-perimeter" <<<"$help_out" &&
+    grep -q "check-perimeter" <<<"$help_out" &&
+    ! grep -qE "\b(harden|security-check|tg-bot)\b" <<<"$help_out"; then
     echo "PASS"
 else
     echo "FAIL: CLI help mismatch for perimeter or removed commands"
     exit 1
 fi
+
+# 8. Reject shell metacharacters in DOCKER_PERIMETER_ALLOW_CIDRS
+echo -n "Test 8: DOCKER_PERIMETER_ALLOW_CIDRS rejects shell metacharacters... "
+(
+    remote_sudo() { return 0; }
+    if DOCKER_PERIMETER_ALLOW_CIDRS="192.0.2.0/24; id" configure_docker_perimeter >/dev/null 2>&1; then
+        exit 1
+    fi
+    DOCKER_PERIMETER_ALLOW_CIDRS="10.0.0.0/8, 2001:db8::/32" configure_docker_perimeter >/dev/null 2>&1
+)
+echo "PASS"
 
 echo "All Docker perimeter isolation tests passed successfully!"

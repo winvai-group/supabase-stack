@@ -9,6 +9,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/constants.sh"
 # shellcheck source=lib/ssh.sh
 source "$(dirname "${BASH_SOURCE[0]}")/ssh.sh"
+# shellcheck source=lib/mcp.sh
+source "$(dirname "${BASH_SOURCE[0]}")/mcp.sh"
 
 enforce_remove_superuser() {
     log_step "Enforcing non-superuser access for Supabase Studio on ${TARGET_HOST}"
@@ -116,16 +118,10 @@ SQL_EOF
     log_info "Superuser permissions successfully removed from Studio; schema public reassigned to 'postgres'."
 }
 
-# Configure Studio MCP database credentials for read-only user
+# Configure Studio MCP database credentials for read-only user (delegates to lib/mcp.sh)
 configure_studio_mcp_db_role() {
     log_step "Configuring Studio MCP server database credentials"
     local mcp_mode="${TARGET_MCP_MODE:-${DEFAULT_MCP_MODE}}"
-    local mcp_role_cmd
-    if [[ "$mcp_mode" == "ssh-tunnel" ]]; then
-        mcp_role_cmd="cd '${INSTALL_DIR}' && pg_pass=\$(grep '^POSTGRES_PASSWORD=' .env | cut -d= -f2-) && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD '\$pg_pass';\" 2>/dev/null || true"
-    else
-        mcp_role_cmd="cd '${INSTALL_DIR}' && docker compose exec -T db psql -U supabase_admin -d postgres -c \"ALTER ROLE supabase_read_only_user WITH PASSWORD NULL;\" 2>/dev/null || true"
-    fi
-    remote_exec "$mcp_role_cmd" "${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}"
+    configure_mcp_db_role "$mcp_mode"
     log_info "Studio MCP credentials configured for mode '${mcp_mode}'."
 }

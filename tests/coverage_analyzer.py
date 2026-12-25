@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tests/coverage_analyzer.py - Comprehensive Code Coverage & Dead Code Analyzer
-Inspects Shell scripts (bin/, lib/, services/) and Python daemons (services/).
-Computes function usage, call-graph references, executable line coverage,
-and identifies active useful vs dead/orphan code.
+tests/coverage_analyzer.py - DEPRECATED Regex Function Reference Heuristic
+NOTE: This script does NOT measure runtime execution coverage. Use
+'make coverage-kcov' for real Bash line coverage via kcov.
+Inspects Shell scripts in bin/ and lib/ for static name references only.
 """
 
 import os
@@ -187,7 +187,7 @@ def main():
     print(f"Total Defined Functions: {total_funcs}")
     print(f"Total Function Lines:    {total_lines} lines")
     print(f"Active / Useful Code:    {used_funcs}/{total_funcs} functions ({coverage_pct}% code utility)")
-    print(f"Directly Tested in CI:   {tested_funcs}/{total_funcs} functions ({test_cov_pct}% test suite coverage)")
+    print(f"Name-Referenced in Tests:{tested_funcs}/{total_funcs} functions ({test_cov_pct}% static heuristic — NOT execution coverage)")
     print("--------------------------------------------------------------------------------")
     print(f"{'Module':<24} {'Funcs':<8} {'Active':<8} {'Tested':<8} {'Dead':<8} {'Utility %':<10}")
     print("--------------------------------------------------------------------------------")

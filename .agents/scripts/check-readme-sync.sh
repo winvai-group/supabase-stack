@@ -18,9 +18,28 @@ README_EN="${ROOT_DIR}/README.md"
 README_RU="${ROOT_DIR}/README_RU.md"
 
 MODE="full"
-if [[ "${1:-}" == "--pre-commit" ]]; then
-    MODE="pre-commit"
-fi
+DIFF_BASE=""
+DIFF_HEAD=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --pre-commit)
+            MODE="pre-commit"
+            shift
+            ;;
+        --diff-base)
+            MODE="diff"
+            DIFF_BASE="${2:-}"
+            shift 2
+            ;;
+        --diff-head)
+            DIFF_HEAD="${2:-}"
+            shift 2
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
 
 ERRORS=0
 WARNINGS=0
@@ -100,26 +119,37 @@ if [[ $mismatch -eq 0 && "${#SECTIONS_EN[@]}" -gt 0 ]]; then
     log_pass "Numbered sections match 1-to-1 (${SECTIONS_EN[0]} through ${SECTIONS_EN[-1]})"
 fi
 
-# 4. CLI Commands & Options Coverage
+# 4. CLI Commands & Options Coverage (dynamically parsed from bin/supabase-stack)
 echo "4. Checking CLI commands and global options coverage..."
-CLI_COMMANDS=(
-    "setup" "start" "stop" "restart" "recreate" "status" "logs" "pull" "update" "reset" "upstream-setup"
-    "generate-keys" "add-new-auth-keys" "rotate-new-api-keys" "upgrade-pg17" "db-passwd" "reassign-owner" "remove-superuser"
-    "config" "compose-config" "secrets" "inspect" "printenv" "studio-credentials"
-    "check-urls" "check-connection" "clean-known-hosts" "refresh-known-hosts" "docker-perimeter" "perimeter" "check-perimeter" "verify" "reboot" "hosts" "export-dev-ca"
-    "mcp-tunnel" "mcp-tunnel-stop" "mcp-config" "mcp-status"
-    "backup-certs" "restore-certs" "cert-status" "cache-images" "load-images" "update-images" "image-status"
+mapfile -t CLI_COMMANDS < <(
+    awk '
+        /^case "\$COMMAND" in$/ { in_case=1; next }
+        /^esac$/ && in_case { in_case=0; next }
+        in_case && /^[[:space:]]+[a-z][a-z0-9|-]+[[:space:]|a-z0-9-]*\)$/ {
+            line=$0
+            gsub(/^[[:space:]]+|\)$/, "", line)
+            n=split(line, parts, /[[:space:]]*\|[[:space:]]*/)
+            for (i=1; i<=n; i++) {
+                cmd=parts[i]
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", cmd)
+                if (cmd != "" && cmd != "*") print cmd
+            }
+        }
+    ' "${ROOT_DIR}/bin/supabase-stack" | sort -u
 )
+# Also include documented subcommand alias
+CLI_COMMANDS+=("mcp-tunnel stop")
 
 missing_cmds_en=0
 missing_cmds_ru=0
 for cmd in "${CLI_COMMANDS[@]}"; do
-    # Search for command heading, code reference or alias
-    if ! grep -qE "(${cmd}|mcp-tunnel stop)" "$README_EN"; then
+    # Use word-boundary matching so e.g. 'ps' does not match 'https' or 'start' match 'restart'
+    cmd_re="(^|[^A-Za-z0-9_-])${cmd}([^A-Za-z0-9_-]|$)"
+    if ! grep -qE "$cmd_re" "$README_EN"; then
         log_fail "CLI command '$cmd' is not documented in README.md"
         missing_cmds_en=$((missing_cmds_en + 1))
     fi
-    if ! grep -qE "(${cmd}|mcp-tunnel stop)" "$README_RU"; then
+    if ! grep -qE "$cmd_re" "$README_RU"; then
         log_fail "CLI command '$cmd' is not documented in README_RU.md"
         missing_cmds_ru=$((missing_cmds_ru + 1))
     fi
@@ -129,13 +159,14 @@ if [[ $missing_cmds_en -eq 0 && $missing_cmds_ru -eq 0 ]]; then
     log_pass "All ${#CLI_COMMANDS[@]} CLI commands are documented in both README.md and README_RU.md"
 fi
 
-# Global flags
+# Global flags (word-boundary match)
 GLOBAL_FLAGS=("-e" "--env" "-c" "--config" "-j" "--jump" "--no-jump" "--clean-known-hosts" "--update-supabase-master" "-s" "--studio-credentials" "-h" "--help" "-v" "--version")
 for flag in "${GLOBAL_FLAGS[@]}"; do
-    if ! grep -q -- "$flag" "$README_EN"; then
+    flag_re="(^|[^A-Za-z0-9_-])${flag}([^A-Za-z0-9_-]|$)"
+    if ! grep -qE -- "$flag_re" "$README_EN"; then
         log_fail "Global flag '$flag' not found in README.md"
     fi
-    if ! grep -q -- "$flag" "$README_RU"; then
+    if ! grep -qE -- "$flag_re" "$README_RU"; then
         log_fail "Global flag '$flag' not found in README_RU.md"
     fi
 done
@@ -188,34 +219,55 @@ for doc in "$README_EN" "$README_RU"; do
 done
 log_pass "Zero hardcoded operational literals in documentation"
 
-# 7. Git Awareness & Pre-Commit Sync Verification
+# 7. Git Awareness & Pre-Commit / PR Diff Sync Verification
 echo "7. Checking git status and change synchronization..."
-CHANGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --name-only HEAD 2>/dev/null | grep -E '^(bin/|lib/|config/.*example|overlays/|scripts/|services/)' || true)
-STAGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null | grep -E '^(bin/|lib/|config/.*example|overlays/|scripts/|services/)' || true)
+CODE_FILTER='^(bin/|lib/|config/.*example|overlays/|scripts/)'
+CHANGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --name-only HEAD 2>/dev/null | grep -E "$CODE_FILTER" || true)
+STAGED_CODE_FILES=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null | grep -E "$CODE_FILTER" || true)
 
 CURRENT_BRANCH=$(cd "$ROOT_DIR" && git branch --show-current 2>/dev/null || echo "")
 
-if [[ "$MODE" == "pre-commit" ]]; then
+if [[ "$MODE" == "diff" && -n "$DIFF_BASE" ]]; then
+    DIFF_RANGE="${DIFF_BASE}...${DIFF_HEAD:-HEAD}"
+    DIFF_FAILED=0
+    if ! DIFF_FILES=$(cd "$ROOT_DIR" && git diff --name-only "$DIFF_RANGE"); then
+        log_fail "Failed to compute git diff for range '${DIFF_RANGE}' (fail-closed)."
+        DIFF_FILES=""
+        DIFF_FAILED=1
+    fi
+    DIFF_CODE_FILES=$(grep -E "$CODE_FILTER" <<<"$DIFF_FILES" || true)
+    if [[ "$DIFF_FAILED" -eq 0 && -n "$DIFF_CODE_FILES" ]]; then
+        echo "  [INFO] Codebase files changed in ${DIFF_RANGE}:"
+        echo "$DIFF_CODE_FILES" | head -n 10 | sed 's/^/    - /'
+        DOCS_EN_CHANGED=$(grep -qx 'README.md' <<<"$DIFF_FILES" && echo "yes" || true)
+        DOCS_RU_CHANGED=$(grep -qx 'README_RU.md' <<<"$DIFF_FILES" && echo "yes" || true)
+        if [[ -z "$DOCS_EN_CHANGED" || -z "$DOCS_RU_CHANGED" ]]; then
+            log_fail "PR changes codebase files in ${DIFF_RANGE} without updating BOTH README.md and README_RU.md!"
+        else
+            log_pass "Both README.md and README_RU.md updated in PR diff ${DIFF_RANGE}"
+        fi
+    elif [[ "$DIFF_FAILED" -eq 0 ]]; then
+        log_pass "No codebase files changed in PR diff ${DIFF_RANGE}"
+    fi
+elif [[ "$MODE" == "pre-commit" ]]; then
     if [[ -n "$STAGED_CODE_FILES" ]]; then
         echo "  [INFO] Staged codebase files detected:"
         while IFS= read -r line; do
             echo "    - ${line}"
         done <<<"$STAGED_CODE_FILES"
 
-        DOCS_STAGED=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null | grep -E '^(README\.md|README_RU\.md)$' || true)
-        if [[ -z "$DOCS_STAGED" ]]; then
-            if [[ "${DOCS_INTERNAL:-0}" == "1" || "${DOCS_SYNC_SKIP:-0}" == "1" || "${INTERNAL_CHANGE:-0}" == "1" ]]; then
-                log_pass "Codebase changes marked as strictly internal without documentation impact (DOCS_INTERNAL=1)"
-            elif [[ "$CURRENT_BRANCH" == "develop" || "$CURRENT_BRANCH" == "stage" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" ]]; then
-                log_fail "Codebase changes staged for branch '$CURRENT_BRANCH', but README.md / README_RU.md are NOT staged!"
-                echo "  [ACTION REQUIRED] If this change updates CLI commands, options, or architecture, update and stage README.md and README_RU.md."
-                echo "  [ACTION REQUIRED] If this change is strictly internal without operational or documentation impact, commit with:"
-                echo "                    DOCS_INTERNAL=1 git commit"
+        STAGED_ALL=$(cd "$ROOT_DIR" && git diff --cached --name-only 2>/dev/null || true)
+        DOCS_EN_STAGED=$(grep -qx 'README.md' <<<"$STAGED_ALL" && echo "yes" || true)
+        DOCS_RU_STAGED=$(grep -qx 'README_RU.md' <<<"$STAGED_ALL" && echo "yes" || true)
+        if [[ -z "$DOCS_EN_STAGED" || -z "$DOCS_RU_STAGED" ]]; then
+            if [[ "$CURRENT_BRANCH" == "develop" || "$CURRENT_BRANCH" == "stage" || "$CURRENT_BRANCH" == "main" || "$CURRENT_BRANCH" == "master" ]]; then
+                log_fail "Codebase changes staged for branch '$CURRENT_BRANCH', but BOTH README.md and README_RU.md are NOT staged!"
+                echo "  [ACTION REQUIRED] Update and stage README.md and README_RU.md in the same PR as code changes."
             else
-                log_warn "Codebase changes staged on branch '$CURRENT_BRANCH', but documentation was not updated in this commit."
+                log_warn "Codebase changes staged on branch '$CURRENT_BRANCH', but both README.md and README_RU.md were not updated in this commit."
             fi
         else
-            log_pass "Both codebase changes and documentation updates are staged"
+            log_pass "Both codebase changes and both README.md / README_RU.md are staged"
         fi
     fi
 else

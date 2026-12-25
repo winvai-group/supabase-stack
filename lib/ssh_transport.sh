@@ -20,73 +20,129 @@ source "$(dirname "${BASH_SOURCE[0]}")/known_hosts.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ssh_auth.sh"
 
 # ------------------------------------------------------------------------------
+# Internal Helpers
+# ------------------------------------------------------------------------------
+
+# Return 0 if stderr log indicates an SSH host key verification failure
+_is_host_key_mismatch() {
+    local err_log="$1"
+    [[ -s "$err_log" ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null
+}
+
+# Print fail-closed remediation guidance on SSH host key mismatch
+_report_host_key_mismatch() {
+    local err_log="$1"
+    local env_label="${TARGET_ENV:-dev}"
+    local port_label="${TARGET_PORT:-${DEFAULT_SSH_PORT}}"
+    cat "$err_log" >&2
+    log_error "SSH host key verification FAILED for ${TARGET_HOST}:${port_label} (fail-closed; auto-refresh disabled)."
+    log_error "Verify the server host key fingerprint out-of-band before trusting the new key."
+    log_error "If the host was intentionally rebuilt, run: bin/supabase-stack -e ${env_label} clean-known-hosts"
+}
+
+# Execute a command with scoped askpass environment variables (no plaintext on disk)
+_exec_with_askpass() {
+    local helper_path="$1"
+    local timeout_secs="$2"
+    shift 2
+    if [[ -n "$helper_path" ]]; then
+        local jump_host
+        jump_host="$(_get_askpass_jump_host)"
+        DISPLAY="${DISPLAY:-:0}" \
+            SSH_ASKPASS="$helper_path" \
+            SSH_ASKPASS_REQUIRE="force" \
+            SUPA_ASKPASS_JUMP_HOST="$jump_host" \
+            SUPA_ASKPASS_JUMP_PASS="${TARGET_JUMP_PASS:-}" \
+            SUPA_ASKPASS_TARGET_HOST="${TARGET_HOST:-}" \
+            SUPA_ASKPASS_TARGET_PASS="${TARGET_PASS:-}" \
+            timeout "${timeout_secs}s" "$@"
+    else
+        timeout "${timeout_secs}s" "$@"
+    fi
+}
+
+# ------------------------------------------------------------------------------
 # Remote Command Execution & Transfer Abstractions
 # ------------------------------------------------------------------------------
 
-# Execute remote command over SSH with automatic known_hosts auto-remediation
+# Module-scoped cleanup state for active transport temp files & askpass helpers
+_SUPA_SSH_ERR_LOG=""
+_SUPA_SSH_ASKPASS=""
+
+_ssh_transport_cleanup() {
+    if [[ -n "${_SUPA_SSH_ERR_LOG:-}" ]]; then
+        rm -f "$_SUPA_SSH_ERR_LOG"
+        _SUPA_SSH_ERR_LOG=""
+    fi
+    if [[ -n "${_SUPA_SSH_ASKPASS:-}" ]]; then
+        _cleanup_askpass_helper "$_SUPA_SSH_ASKPASS" 2>/dev/null || true
+        _SUPA_SSH_ASKPASS=""
+    fi
+}
+
+# Execute remote command over SSH (fails closed on host key mismatch)
 remote_exec() {
     local cmd="$1"
-    local timeout_secs="${2:-$DEFAULT_SSH_TIMEOUT}"
+    local timeout_secs="${2:-${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}}"
 
     local helper_path=""
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
-
-    _ensure_ssh_control_master "$helper_path"
-
-    local -a ssh_opts
-    read -r -a ssh_opts <<<"$(_build_ssh_opts)"
+    _SUPA_SSH_ASKPASS="$helper_path"
+    _SUPA_SSH_ERR_LOG=""
+    trap '_ssh_transport_cleanup' RETURN INT TERM
 
     local err_log
     err_log=$(mktemp /tmp/supa_ssh_err_XXXXXX)
+    _SUPA_SSH_ERR_LOG="$err_log"
     local exit_code=0
 
-    if [[ -n "$helper_path" ]]; then
-        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
-    else
-        timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
+    # Establish ControlMaster once and inspect stderr before spawning another TCP attempt
+    _ensure_ssh_control_master "$helper_path" "$err_log" || exit_code=$?
+
+    local -a ssh_opts=()
+    mapfile -d '' -t ssh_opts < <(_build_ssh_opts_nul)
+    if [[ -z "$helper_path" ]]; then
+        ssh_opts=(-o "BatchMode=yes" "${ssh_opts[@]}")
     fi
 
-    # Host key mismatch detection & transparent retry
-    if [[ $exit_code -ne 0 ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null; then
-        log_warn "Host key verification failed for ${TARGET_HOST}:${TARGET_PORT}. Safely refreshing known_hosts..."
+    if [[ $exit_code -eq 0 ]]; then
+        _exec_with_askpass "$helper_path" "$timeout_secs" \
+            ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
+    fi
+
+    if [[ $exit_code -ne 0 ]] && _is_host_key_mismatch "$err_log"; then
         ssh_reset_control_master
-        ssh_auto_remediate_known_hosts
-        _ensure_ssh_control_master "$helper_path"
-        read -r -a ssh_opts <<<"$(_build_ssh_opts)"
+        _report_host_key_mismatch "$err_log"
+        _ssh_transport_cleanup
+        trap - RETURN INT TERM
+        return "$exit_code"
+    fi
+
+    # Single-connection cooldown retry on transient reset / ufw limit (never on host key mismatch or reboot polls)
+    if [[ "${SUPA_SSH_NO_RETRY:-0}" != "1" && $exit_code -ne 0 ]] && grep -qE "(Connection reset|Connection refused|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; then
+        local retry_delay="${SUPA_SSH_RETRY_DELAY_SEC:-32}"
+        ssh_reset_control_master
+        sleep "$retry_delay"
         exit_code=0
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
-        else
-            timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
-        fi
-    # Transient connection reset / UFW rate-limit cooldown retry
-    elif [[ $exit_code -ne 0 ]] && grep -qE "(Connection reset|Connection refused|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; then
-        local retry_delay
-        for retry_delay in 8 15; do
+        _exec_with_askpass "$helper_path" "$timeout_secs" \
+            ssh -n -o "ControlPersist=180" "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
+        if [[ $exit_code -ne 0 ]] && _is_host_key_mismatch "$err_log"; then
             ssh_reset_control_master
-            sleep "$retry_delay"
-            _ensure_ssh_control_master "$helper_path"
-            exit_code=0
-            if [[ -n "$helper_path" ]]; then
-                DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                    timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
-            else
-                timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" 2>"$err_log" || exit_code=$?
-            fi
-            [[ $exit_code -eq 0 ]] && break
-        done
+            _report_host_key_mismatch "$err_log"
+            _ssh_transport_cleanup
+            trap - RETURN INT TERM
+            return "$exit_code"
+        fi
     fi
 
     if [[ $exit_code -ne 0 && -s "$err_log" ]]; then
         cat "$err_log" >&2
     fi
 
-    rm -f "$err_log"
-    _cleanup_askpass_helper "$helper_path"
+    _ssh_transport_cleanup
+    trap - RETURN INT TERM
     return "$exit_code"
 }
 
@@ -99,10 +155,13 @@ remote_exec_live() {
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
+    _SUPA_SSH_ASKPASS="$helper_path"
+    _SUPA_SSH_ERR_LOG=""
+    trap '_ssh_transport_cleanup' RETURN INT TERM
 
     local -a raw_opts=()
     local -a ssh_opts=()
-    read -r -a raw_opts <<<"$(_build_ssh_opts)"
+    mapfile -d '' -t raw_opts < <(_build_ssh_opts_nul)
     local idx=0 opt next_opt
     while [[ $idx -lt ${#raw_opts[@]} ]]; do
         opt="${raw_opts[$idx]}"
@@ -120,127 +179,99 @@ remote_exec_live() {
         idx=$((idx + 1))
     done
     ssh_opts+=(-o "ControlMaster=no" -o "ControlPath=none")
-
-    local exit_code=0
-    if [[ -n "$helper_path" ]]; then
-        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
-    else
-        timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    if [[ -z "$helper_path" ]]; then
+        ssh_opts=(-o "BatchMode=yes" "${ssh_opts[@]}")
     fi
 
-    _cleanup_askpass_helper "$helper_path"
+    local exit_code=0
+    _exec_with_askpass "$helper_path" "$timeout_secs" \
+        ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+
+    _ssh_transport_cleanup
+    trap - RETURN INT TERM
     return "$exit_code"
 }
 
-# Copy files to remote host via SCP with automatic known_hosts auto-remediation
+# Internal shared SCP transfer handler (avoids tee process-substitution race & auto-TOFU)
+_scp_transfer() {
+    local src="$1"
+    local dest="$2"
+    local timeout_secs="$3"
+
+    local helper_path=""
+    if _needs_askpass; then
+        helper_path=$(_build_askpass_helper)
+    fi
+    _SUPA_SSH_ASKPASS="$helper_path"
+    _SUPA_SSH_ERR_LOG=""
+    trap '_ssh_transport_cleanup' RETURN INT TERM
+
+    local err_log
+    err_log=$(mktemp /tmp/supa_scp_err_XXXXXX)
+    _SUPA_SSH_ERR_LOG="$err_log"
+    local exit_code=0
+
+    _ensure_ssh_control_master "$helper_path" "$err_log" || exit_code=$?
+
+    local -a scp_opts=()
+    mapfile -d '' -t scp_opts < <(_build_scp_opts_nul)
+    if [[ -z "$helper_path" ]]; then
+        scp_opts=(-o "BatchMode=yes" "${scp_opts[@]}")
+    fi
+
+    if [[ $exit_code -eq 0 ]]; then
+        _exec_with_askpass "$helper_path" "$timeout_secs" \
+            scp -r "${scp_opts[@]}" "$src" "$dest" 2>"$err_log" || exit_code=$?
+    fi
+
+    if [[ $exit_code -ne 0 ]] && _is_host_key_mismatch "$err_log"; then
+        ssh_reset_control_master
+        _report_host_key_mismatch "$err_log"
+        _ssh_transport_cleanup
+        trap - RETURN INT TERM
+        return "$exit_code"
+    fi
+
+    # Single-connection retry on transient drop / banner timeout (never on host key mismatch)
+    if [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
+        local retry_delay="${SUPA_SSH_RETRY_DELAY_SEC:-32}"
+        ssh_reset_control_master
+        sleep "$retry_delay"
+        exit_code=0
+        _exec_with_askpass "$helper_path" "$timeout_secs" \
+            scp -r -o "ControlPersist=180" "${scp_opts[@]}" "$src" "$dest" 2>"$err_log" || exit_code=$?
+        if [[ $exit_code -ne 0 ]] && _is_host_key_mismatch "$err_log"; then
+            ssh_reset_control_master
+            _report_host_key_mismatch "$err_log"
+            _ssh_transport_cleanup
+            trap - RETURN INT TERM
+            return "$exit_code"
+        fi
+    fi
+
+    if [[ $exit_code -ne 0 && -s "$err_log" ]]; then
+        cat "$err_log" >&2
+    fi
+
+    _ssh_transport_cleanup
+    trap - RETURN INT TERM
+    return "$exit_code"
+}
+
+# Copy files to remote host via SCP (fails closed on host key mismatch)
 remote_copy() {
     local src="$1"
     local dest="$2"
     local timeout_secs="${3:-${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}}"
-
-    local helper_path=""
-    if _needs_askpass; then
-        helper_path=$(_build_askpass_helper)
-    fi
-
-    _ensure_ssh_control_master "$helper_path"
-
-    local -a scp_opts
-    read -r -a scp_opts <<<"$(_build_scp_opts)"
-
-    local err_log
-    err_log=$(mktemp /tmp/supa_scp_err_XXXXXX)
-    local exit_code=0
-
-    if [[ -n "$helper_path" ]]; then
-        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2> >(tee "$err_log" >&2) || exit_code=$?
-    else
-        timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2> >(tee "$err_log" >&2) || exit_code=$?
-    fi
-
-    if [[ $exit_code -ne 0 ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null; then
-        log_warn "Host key verification failed during copy to ${TARGET_HOST}. Remediating known_hosts..."
-        ssh_auto_remediate_known_hosts
-        read -r -a scp_opts <<<"$(_build_scp_opts)"
-        exit_code=0
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" || exit_code=$?
-        else
-            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" || exit_code=$?
-        fi
-    # Transient connection drop / banner timeout detection & fast retry
-    elif [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
-        sleep 2
-        exit_code=0
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2>"$err_log" || exit_code=$?
-        else
-            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" 2>"$err_log" || exit_code=$?
-        fi
-    fi
-
-    rm -f "$err_log"
-    _cleanup_askpass_helper "$helper_path"
-    return "$exit_code"
+    _scp_transfer "$src" "${TARGET_USER}@${TARGET_HOST}:${dest}" "$timeout_secs"
 }
 
-# Fetch files from remote host via SCP with automatic known_hosts auto-remediation
+# Fetch files from remote host via SCP (fails closed on host key mismatch)
 remote_fetch() {
     local src="$1"
     local dest="$2"
     local timeout_secs="${3:-${DEFAULT_OPERATION_TIMEOUT_SEC:-60}}"
-
-    local helper_path=""
-    if _needs_askpass; then
-        helper_path=$(_build_askpass_helper)
-    fi
-
-    _ensure_ssh_control_master "$helper_path"
-
-    local -a scp_opts
-    read -r -a scp_opts <<<"$(_build_scp_opts)"
-
-    local err_log
-    err_log=$(mktemp /tmp/supa_scp_err_XXXXXX)
-    local exit_code=0
-
-    if [[ -n "$helper_path" ]]; then
-        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2> >(tee "$err_log" >&2) || exit_code=$?
-    else
-        timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2> >(tee "$err_log" >&2) || exit_code=$?
-    fi
-
-    if [[ $exit_code -ne 0 ]] && grep -qE "(REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed|Offending (ECDSA|ED25519|RSA) key)" "$err_log" 2>/dev/null; then
-        log_warn "Host key verification failed during fetch from ${TARGET_HOST}. Remediating known_hosts..."
-        ssh_auto_remediate_known_hosts
-        read -r -a scp_opts <<<"$(_build_scp_opts)"
-        exit_code=0
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" || exit_code=$?
-        else
-            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" || exit_code=$?
-        fi
-    # Transient connection drop / banner timeout detection & fast retry
-    elif [[ $exit_code -eq 255 || $exit_code -eq 124 ]] || { [[ $exit_code -ne 0 ]] && grep -qE "(Connection timed out|Connection reset|Connection refused|Operation timed out|broken pipe|Broken pipe|kex_exchange_identification|banner exchange)" "$err_log" 2>/dev/null; }; then
-        sleep 2
-        exit_code=0
-        if [[ -n "$helper_path" ]]; then
-            DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-                timeout "${timeout_secs}s" scp -r "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2>"$err_log" || exit_code=$?
-        else
-            timeout "${timeout_secs}s" scp -r -o BatchMode=yes "${scp_opts[@]}" "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" 2>"$err_log" || exit_code=$?
-        fi
-    fi
-
-    rm -f "$err_log"
-    _cleanup_askpass_helper "$helper_path"
-    return "$exit_code"
+    _scp_transfer "${TARGET_USER}@${TARGET_HOST}:${src}" "$dest" "$timeout_secs"
 }
 
 # Stream stdin to remote command over SSH
@@ -252,21 +283,35 @@ remote_stream_in() {
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
+    _SUPA_SSH_ASKPASS="$helper_path"
+    _SUPA_SSH_ERR_LOG=""
+    trap '_ssh_transport_cleanup' RETURN INT TERM
 
-    _ensure_ssh_control_master "$helper_path"
-
-    local -a ssh_opts
-    read -ra ssh_opts < <(_build_ssh_opts)
-
-    local exit_code=0
-    if [[ -n "$helper_path" ]]; then
-        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${timeout_secs}s" ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
-    else
-        timeout "${timeout_secs}s" ssh -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    local err_log exit_code=0
+    err_log=$(mktemp /tmp/supa_ssh_err_XXXXXX)
+    _SUPA_SSH_ERR_LOG="$err_log"
+    _ensure_ssh_control_master "$helper_path" "$err_log" || exit_code=$?
+    if [[ $exit_code -ne 0 ]] && _is_host_key_mismatch "$err_log"; then
+        ssh_reset_control_master
+        _report_host_key_mismatch "$err_log"
+        _ssh_transport_cleanup
+        trap - RETURN INT TERM
+        return "$exit_code"
+    fi
+    local -a ssh_opts=()
+    mapfile -d '' -t ssh_opts < <(_build_ssh_opts_nul)
+    if [[ -z "$helper_path" ]]; then
+        ssh_opts=(-o "BatchMode=yes" "${ssh_opts[@]}")
+    fi
+    if [[ $exit_code -eq 0 ]]; then
+        _exec_with_askpass "$helper_path" "$timeout_secs" \
+            ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    elif [[ -s "$err_log" ]]; then
+        cat "$err_log" >&2
     fi
 
-    _cleanup_askpass_helper "$helper_path"
+    _ssh_transport_cleanup
+    trap - RETURN INT TERM
     return "$exit_code"
 }
 
@@ -279,38 +324,54 @@ remote_stream_out() {
     if _needs_askpass; then
         helper_path=$(_build_askpass_helper)
     fi
+    _SUPA_SSH_ASKPASS="$helper_path"
+    _SUPA_SSH_ERR_LOG=""
+    trap '_ssh_transport_cleanup' RETURN INT TERM
 
-    _ensure_ssh_control_master "$helper_path"
-
-    local -a ssh_opts
-    read -ra ssh_opts < <(_build_ssh_opts)
-
-    local exit_code=0
-    if [[ -n "$helper_path" ]]; then
-        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${timeout_secs}s" ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
-    else
-        timeout "${timeout_secs}s" ssh -n -o BatchMode=yes "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    local err_log exit_code=0
+    err_log=$(mktemp /tmp/supa_ssh_err_XXXXXX)
+    _SUPA_SSH_ERR_LOG="$err_log"
+    _ensure_ssh_control_master "$helper_path" "$err_log" || exit_code=$?
+    if [[ $exit_code -ne 0 ]] && _is_host_key_mismatch "$err_log"; then
+        ssh_reset_control_master
+        _report_host_key_mismatch "$err_log"
+        _ssh_transport_cleanup
+        trap - RETURN INT TERM
+        return "$exit_code"
+    fi
+    local -a ssh_opts=()
+    mapfile -d '' -t ssh_opts < <(_build_ssh_opts_nul)
+    if [[ -z "$helper_path" ]]; then
+        ssh_opts=(-o "BatchMode=yes" "${ssh_opts[@]}")
+    fi
+    if [[ $exit_code -eq 0 ]]; then
+        _exec_with_askpass "$helper_path" "$timeout_secs" \
+            ssh -n "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "$cmd" || exit_code=$?
+    elif [[ -s "$err_log" ]]; then
+        cat "$err_log" >&2
     fi
 
-    _cleanup_askpass_helper "$helper_path"
+    _ssh_transport_cleanup
+    trap - RETURN INT TERM
     return "$exit_code"
 }
 
-# Run command with sudo privileges on remote host
+# Run command with sudo privileges on remote host without exposing password in argv
 remote_sudo() {
     local cmd="$1"
-    local timeout_secs="${2:-$DEFAULT_SSH_TIMEOUT}"
+    local timeout_secs="${2:-${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC:-30}}"
 
     local b64_cmd
     b64_cmd=$(printf '%s' "$cmd" | base64 | tr -d '\r\n')
 
     if [[ "${TARGET_USER}" == "root" ]]; then
-        remote_exec "bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
+        remote_exec "bash -c \"\$(printf '%s' '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
     elif [[ -n "${TARGET_SUDO_PASS:-}" ]]; then
-        remote_exec "echo '${TARGET_SUDO_PASS}' | sudo -S bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
+        # Pass sudo password exclusively over stdin; never interpolate into argv/shell text.
+        printf '%s\n' "${TARGET_SUDO_PASS}" |
+            remote_stream_in "sudo -S -p '' bash -c \"\$(printf '%s' '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
     else
-        remote_exec "sudo bash -c \"\$(echo '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
+        remote_exec "sudo -n bash -c \"\$(printf '%s' '${b64_cmd}' | base64 -d)\"" "$timeout_secs"
     fi
 }
 
@@ -328,33 +389,44 @@ execute_target_reboot() {
 
     log_step "Triggering graceful host reboot on ${TARGET_USER}@${TARGET_HOST}:${port_label} [${env_label^^}]"
     local reboot_cmd="if command -v systemd-run >/dev/null 2>&1; then systemd-run --no-block systemctl reboot; else nohup bash -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 & fi"
+    # systemctl reboot may immediately terminate the SSH transport
     remote_sudo "$reboot_cmd" "${DEFAULT_COMMAND_TIMEOUT_SEC:-15}" || true
     ssh_reset_control_master
 
     if [[ "$wait_recovery" -eq 1 ]]; then
         log_info "Waiting for ${TARGET_HOST} to complete reboot..."
         sleep 8
-        local elapsed=0
+        local start_ts="$SECONDS"
         local check_interval=5
-        while [[ $elapsed -lt $max_timeout ]]; do
+        local last_err=""
+        local poll_err_file
+        poll_err_file=$(mktemp /tmp/supa_reboot_poll_XXXXXX)
+        while ((SECONDS - start_ts < max_timeout)); do
             local cur_boot_id=""
-            cur_boot_id="$(remote_exec 'cat /proc/sys/kernel/random/boot_id 2>/dev/null || true' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '[:space:]' || true)"
+            cur_boot_id="$(SUPA_SSH_NO_RETRY=1 remote_exec 'cat /proc/sys/kernel/random/boot_id 2>/dev/null || true' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>"$poll_err_file" | tr -d '[:space:]' || true)"
+            if [[ -s "$poll_err_file" ]]; then
+                last_err="$(tr '\n' ' ' <"$poll_err_file")"
+            fi
             if [[ -n "$cur_boot_id" ]]; then
                 if [[ -z "$pre_boot_id" || "$cur_boot_id" != "$pre_boot_id" ]]; then
                     local uptime_out
-                    uptime_out="$(remote_exec 'uptime' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '\r\n' || true)"
+                    uptime_out="$(SUPA_SSH_NO_RETRY=1 remote_exec 'uptime' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '\r\n' || true)"
+                    rm -f "$poll_err_file"
                     log_success "Host ${TARGET_HOST} is back online after reboot! (${uptime_out})"
                     return 0
                 fi
-            elif [[ -z "$pre_boot_id" ]] && remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" >/dev/null 2>&1; then
+                last_err="boot_id unchanged (reboot has not completed yet)"
+            elif [[ -z "$pre_boot_id" ]] && SUPA_SSH_NO_RETRY=1 remote_exec "uname -a" "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" >/dev/null 2>"$poll_err_file"; then
                 local uptime_out
-                uptime_out="$(remote_exec 'uptime' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '\r\n' || true)"
+                uptime_out="$(SUPA_SSH_NO_RETRY=1 remote_exec 'uptime' "${DEFAULT_SSH_CHECK_TIMEOUT_SEC:-15}" 2>/dev/null | tr -d '\r\n' || true)"
+                rm -f "$poll_err_file"
                 log_success "Host ${TARGET_HOST} is back online after reboot! (${uptime_out})"
                 return 0
             fi
             sleep "$check_interval"
-            elapsed=$((elapsed + check_interval))
         done
+        rm -f "$poll_err_file"
+        [[ -n "$last_err" ]] && log_error "Last reboot poll diagnostic: ${last_err}"
         die "Host ${TARGET_HOST} did not recover within ${max_timeout}s after reboot."
     fi
 }

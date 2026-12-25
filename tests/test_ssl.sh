@@ -13,7 +13,7 @@ source "${SCRIPT_DIR}/../lib/ssl.sh"
 
 echo "=== Running SSL Certificate Generation Tests ==="
 
-load_config "${SCRIPT_DIR}/../config/supabase-stack.conf"
+load_config "${SCRIPT_DIR}/../config/supabase-stack.conf.example"
 resolve_env "dev"
 
 tmp_ssl_dir=$(mktemp -d /tmp/test_ssl_XXXXXX)
@@ -31,7 +31,7 @@ fi
 
 echo -n "Test 2: Verify Subject Alternative Names (SAN)... "
 cert_text=$(openssl x509 -in "${tmp_ssl_dir}/cert.pem" -noout -text)
-if echo "$cert_text" | grep -q "DNS:${TARGET_DOMAIN}" && echo "$cert_text" | grep -q "DNS:${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}"; then
+if grep -q "DNS:${TARGET_DOMAIN}" <<<"$cert_text" && grep -q "DNS:${DEFAULT_DEV_LOCALHOST_ALIAS:-dev.localhost}" <<<"$cert_text"; then
     echo "PASS"
 else
     echo "FAIL (SAN extensions missing or incorrect)"
@@ -56,12 +56,32 @@ echo -n "Test 4: Verify deploy_ssl_to_target mock execution... "
     }
     TARGET_SSL_MODE="self-signed"
     TARGET_DOMAIN="dev.supabase.local"
-    INSTALL_DIR="/opt/supabase-project"
-    deploy_ssl_to_target >/dev/null 2>&1
-    TARGET_SSL_MODE="letsencrypt"
-    TARGET_ENV="stage"
+    # shellcheck disable=SC2034 # Fixtures consumed by deploy_ssl_to_target
+    {
+        INSTALL_DIR="/opt/supabase-project"
+        deploy_ssl_to_target >/dev/null 2>&1
+        TARGET_SSL_MODE="letsencrypt"
+        TARGET_ENV="stage"
+    }
     deploy_ssl_to_target >/dev/null 2>&1
     exit 0
+)
+echo "PASS"
+
+echo -n "Test 5: Verify exact SAN reuse check & umask isolation on error... "
+(
+    # Exact SAN parsing rejects prefix-spoofed domain/IP and accepts exact matches
+    san_entries=$(openssl x509 -in "${tmp_ssl_dir}/fullchain.pem" -noout -ext subjectAltName 2>/dev/null | sed '1d' | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    grep -Fxq "DNS:${TARGET_DOMAIN}" <<<"$san_entries"
+    grep -Fxq "IP Address:${TARGET_HOST}" <<<"$san_entries"
+    ! grep -Fxq "DNS:${TARGET_DOMAIN%.*}" <<<"$san_entries"
+    # Subshell umask isolation prevents leaking 077 to caller on failure
+    orig_umask=$(umask)
+    (
+        set -Eeuo pipefail
+        generate_dev_ssl "/dev/null/cannot_create" >/dev/null 2>&1
+    ) || true
+    [[ "$(umask)" == "$orig_umask" ]]
 )
 echo "PASS"
 

@@ -52,10 +52,17 @@ SUPABASE_UPSTREAM_REPO="git@github.com:supabase/supabase.git"
 SUPABASE_UPSTREAM_REF=""
 SUPABASE_UPSTREAM_DEPTH=1
 
-# Docker Hub registry mirror for fast, throttle-free image downloads
-# Recommended for environments with ISP/DPI throttling or bandwidth restrictions
-# Default: "https://dockerhub.timeweb.cloud" (leave empty to use official docker.io)
-DOCKER_REGISTRY_MIRROR="https://dockerhub.timeweb.cloud"
+# Docker Hub registry mirror (optional, opt-in)
+# Leave empty to pull directly from official docker.io.
+DOCKER_REGISTRY_MIRROR="" # e.g. "<DOCKER_REGISTRY_MIRROR>"
+
+# Optional host preparation flags (opt-in; disabled by default to avoid unexpected host changes)
+ENABLE_AUTO_LVEXTEND="false"
+DISABLE_IPV6="false"
+# Explicit comma- or space-separated CIDRs allowed through SUPABASE-PERIMETER (beyond loopback + Docker bridge)
+DOCKER_PERIMETER_ALLOW_CIDRS=""
+# Expected SHA-256 checksum for awscliv2.zip when deploying with --with-aws
+AWS_CLI_V2_SHA256=""
 
 # Edge Proxy Public Port Binding & Host Port Conflict Policy
 # HTTP_PORT / HTTPS_PORT: Public ports bound by supabase-nginx (defaults: 80 / 443)

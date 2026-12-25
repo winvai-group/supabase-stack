@@ -71,7 +71,7 @@ fi
 # 5. Test CLI help includes check-urls command
 echo -n "Test 5: CLI help output includes check-urls command... "
 help_out="$("${PROJECT_ROOT}/bin/supabase-stack" --help)"
-if echo "$help_out" | grep -q "check-urls"; then
+if grep -q "check-urls" <<<"$help_out"; then
     echo "PASS"
 else
     echo "FAIL: check-urls not documented in CLI help"

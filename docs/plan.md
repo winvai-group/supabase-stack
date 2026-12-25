@@ -20,11 +20,11 @@ The service will:
 
 ## User Decisions & Confirmed Parameters
 
-> [!NOTE]
+> Note: This document is the original architecture plan. Current implementation comprises 27 modular scripts under `lib/` (including `constants.sh`, `known_hosts.sh`, `ssh_auth.sh`, `ssh_transport.sh`, `docker_perimeter.sh`, `port_guard.sh`, `mask.sh`, `mcp.sh`, `mcp_envoy.sh`, `mcp_tunnel.sh`, `deploy_prep.sh`, `cache_certs.sh`, `cache_images.sh`, `preflight.sh`, `studio.sh`, `upstream.sh`, and `cli.sh`).
 > All key parameters are centrally loaded from `config/supabase-stack.conf`:
 > 1. **Dev Domain**: Configured via `DEV_DOMAIN` in `config/supabase-stack.conf`.
 > 2. **Installation Directory**: `/opt/supabase-project` on target systems (official recommended directory structure).
-> 3. **Jump Host for VPS Routing**: Configured via `STAGE_JUMP_HOST` (with optional password via `SSH_ASKPASS` proxy).
+> 3. **Jump Host for VPS Routing**: Configured via centralized `USE_JUMP_HOST`, `JUMP_HOST`, `JUMP_PORT`, `JUMP_USER` (with optional password via scoped env `SSH_ASKPASS`).
 > 4. **VMware Dev Host**: Configured via `DEV_HOST`, `DEV_USER`, and `DEV_PASS`.
 > 5. **SMTP Credentials**: Configured via `SMTP_*` in `config/supabase-stack.conf`.
 

@@ -1,0 +1,14 @@
+# Default repository owner (update to your GitHub handle or team)
+* @<REPO_OWNER>
+
+# Security-critical governance and orchestration paths
+/.github/ @<REPO_OWNER>
+/.agents/ @<REPO_OWNER>
+/lib/ssh_auth.sh @<REPO_OWNER>
+/lib/ssh_transport.sh @<REPO_OWNER>
+/lib/known_hosts.sh @<REPO_OWNER>
+/lib/docker_perimeter.sh @<REPO_OWNER>
+/lib/mask.sh @<REPO_OWNER>
+/lib/mcp.sh @<REPO_OWNER>
+/lib/superuser.sh @<REPO_OWNER>
+/overlays/ @<REPO_OWNER>

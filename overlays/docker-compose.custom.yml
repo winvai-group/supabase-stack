@@ -13,10 +13,38 @@ services:
       - /bin/bash
       - -c
       - |
-        printf '%s:%s\n' "$${PROXY_AUTH_USERNAME}" "$$(openssl passwd -apr1 "$${PROXY_AUTH_PASSWORD}")" > /etc/nginx/user_conf.d/dashboard-passwd && \
+        ( \
+          umask 077 && \
+          if command -v htpasswd >/dev/null 2>&1; then \
+            printf '%s\n' "$${PROXY_AUTH_PASSWORD}" | htpasswd -i -B -c /etc/nginx/user_conf.d/dashboard-passwd "$${PROXY_AUTH_USERNAME}"; \
+          else \
+            pw_hash="$$(printf '%s' "$${PROXY_AUTH_PASSWORD}" | openssl passwd -6 -stdin)"; \
+            printf '%s:%s\n' "$${PROXY_AUTH_USERNAME}" "$${pw_hash}" > /etc/nginx/user_conf.d/dashboard-passwd; \
+          fi \
+        ) && \
+        if getent group nginx >/dev/null 2>&1; then \
+          chgrp nginx /etc/nginx/user_conf.d/dashboard-passwd && chmod 0640 /etc/nginx/user_conf.d/dashboard-passwd; \
+        elif getent group www-data >/dev/null 2>&1; then \
+          chgrp www-data /etc/nginx/user_conf.d/dashboard-passwd && chmod 0640 /etc/nginx/user_conf.d/dashboard-passwd; \
+        else \
+          chmod 0644 /etc/nginx/user_conf.d/dashboard-passwd; \
+        fi && \
+        umask 022 && \
         envsubst '$${PROXY_DOMAIN}' < /etc/nginx/supabase-nginx.conf.tpl > /etc/nginx/user_conf.d/nginx.conf && \
         for _i in $$(seq 1 60); do getent hosts api-gw >/dev/null 2>&1 && break; sleep 1; done && \
-        /scripts/start_nginx_certbot.sh
+        if [ "$${USE_LOCAL_CA:-0}" = "1" ] \
+          && [ -s "/etc/letsencrypt/live/$${PROXY_DOMAIN}/fullchain.pem" ] \
+          && [ -s "/etc/letsencrypt/live/$${PROXY_DOMAIN}/privkey.pem" ]; then \
+          ln -sf /etc/nginx/user_conf.d/nginx.conf /etc/nginx/conf.d/nginx.conf && \
+          if [ -f /etc/nginx/user_conf.d/email-templates.conf ]; then \
+            ln -sf /etc/nginx/user_conf.d/email-templates.conf /etc/nginx/conf.d/email-templates.conf; \
+          fi && \
+          ln -sf /etc/nginx/user_conf.d/dashboard-passwd /etc/nginx/conf.d/dashboard-passwd && \
+          nginx -t && \
+          exec nginx -g "daemon off;"; \
+        else \
+          exec /scripts/start_nginx_certbot.sh; \
+        fi
     healthcheck:
       test:
         [
@@ -57,10 +85,11 @@ services:
       API_JWT_JWKS: ${JWT_JWKS:-{"keys":[]}}
     healthcheck:
       test:
-        [
-          "CMD-SHELL",
-          "curl -sSfL --head -o /dev/null -H \"Authorization: Bearer ${ANON_KEY}\" http://localhost:4000/api/tenants/realtime-dev/health"
-        ]
+        - CMD-SHELL
+        - >-
+          code=$$(curl -sS --max-time 4 --connect-timeout 3 -o /dev/null
+          -w '%{http_code}' http://localhost:4000/api/tenants/realtime-dev/health)
+          && case "$$code" in 200|401|403) exit 0 ;; *) exit 1 ;; esac
       timeout: 5s
       interval: 10s
       retries: 10

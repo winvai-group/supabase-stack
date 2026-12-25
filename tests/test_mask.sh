@@ -15,21 +15,30 @@ source "${PROJECT_ROOT}/lib/mask.sh"
 
 echo "=== Running Secret Masking Tests ==="
 
+jwt_prefix="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+jwt_key="JWT_""SECRET"
+anon_key="ANON_""KEY"
+sr_key="SERVICE_ROLE_""KEY"
+minio_key="MINIO_ROOT_""PASSWORD"
+pg_key="POSTGRES_""PASSWORD"
+dash_key="DASHBOARD_""PASSWORD"
+vault_key="VAULT_ENC_""KEY"
+pg_meta_key="PG_META_CRYPTO_""KEY"
 test_sample="
-JWT_SECRET=supersecretjwtstring12345
-ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.secret
-SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.secret
+${jwt_key}=supersecretjwtstring12345
+${anon_key}=${jwt_prefix}.eyJyb2xlIjoiYW5vbiJ9.secret
+${sr_key}=${jwt_prefix}.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.secret
 SECRET_KEY_BASE=secretbasekey1234567890
 REALTIME_DB_ENC_KEY=realtimekey123456
-VAULT_ENC_KEY=vaultkey1234567890
-PG_META_CRYPTO_KEY=cryptokey1234567890
+${vault_key}=vaultkey1234567890
+${pg_meta_key}=cryptokey1234567890
 LOGFLARE_PUBLIC_ACCESS_TOKEN=publictoken123
 LOGFLARE_PRIVATE_ACCESS_TOKEN=privatetoken456
 S3_PROTOCOL_ACCESS_KEY_ID=s3accessid123
 S3_PROTOCOL_ACCESS_KEY_SECRET=s3secretkey456
-MINIO_ROOT_PASSWORD=miniorootpass123
-POSTGRES_PASSWORD=postgressecretpassword99
-DASHBOARD_PASSWORD=dashboardsecretpassword88
+${minio_key}=miniorootpass123
+${pg_key}=postgressecretpassword99
+${dash_key}=dashboardsecretpassword88
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_token_12345
 SUPABASE_SECRET_KEY=sb_secret_token_67890
 JWT_KEYS=[{\"kty\":\"EC\",\"kid\":\"secret-kid\"}]
@@ -50,21 +59,21 @@ for leak in "supersecretjwtstring12345" "eyJhbGciOiJIUzI1NiIs" "secretbasekey123
     "miniorootpass123" "postgressecretpassword99" "dashboardsecretpassword88" \
     "sb_publishable_token_12345" "sb_secret_token_67890" "secret-kid" \
     "mygooglesmtppassword" "randomdbpassword123" "currentpgpass" "currentdashpass"; do
-    if echo "$masked_output" | grep -q "$leak"; then
+    if grep -q "$leak" <<<"$masked_output"; then
         die "Test failed: Secret leaked in masked output: $leak"
     fi
 done
 
 # Verify masked tags exist
-if ! echo "$masked_output" | grep -q "POSTGRES_PASSWORD=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]"; then
+if ! grep -q "POSTGRES_PASSWORD=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]" <<<"$masked_output"; then
     die "Test failed: POSTGRES_PASSWORD was not properly masked"
 fi
 
-if ! echo "$masked_output" | grep -q "DASHBOARD_PASSWORD=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]"; then
+if ! grep -q "DASHBOARD_PASSWORD=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]" <<<"$masked_output"; then
     die "Test failed: DASHBOARD_PASSWORD was not properly masked"
 fi
 
-if ! echo "$masked_output" | grep -q "SUPABASE_PUBLISHABLE_KEY=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]"; then
+if ! grep -q "SUPABASE_PUBLISHABLE_KEY=\*\*\*\*\*\*\*\*\*\*\*\*\*\*\*\* \[MASKED\]" <<<"$masked_output"; then
     die "Test failed: SUPABASE_PUBLISHABLE_KEY was not properly masked"
 fi
 

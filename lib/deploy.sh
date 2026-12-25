@@ -33,179 +33,20 @@ source "$(dirname "${BASH_SOURCE[0]}")/cache_images.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
 # shellcheck source=lib/port_guard.sh
 source "$(dirname "${BASH_SOURCE[0]}")/port_guard.sh"
+# shellcheck source=lib/deploy_prep.sh
+source "$(dirname "${BASH_SOURCE[0]}")/deploy_prep.sh"
 
 LOCAL_DOCKER_DIR="$(resolve_local_vendor_dir)"
 LOCAL_OVERLAYS_DIR="$(dirname "${BASH_SOURCE[0]}")/../overlays"
 
-# 1. Install system prerequisites and Docker on target
-prepare_target_host() {
-    local skip_deps="${1:-0}"
-    local with_aws="${2:-0}"
-
-    log_step "Preparing target host ${TARGET_USER}@${TARGET_HOST} (skip_deps=${skip_deps}, with_aws=${with_aws})"
-
-    local url_apt_repo="${URL_DOCKER_APT_REPO:-https://download.docker.com/linux}"
-    local url_aws_cli="${URL_AWS_CLI_V2:-https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip}"
-    local dir_mode_std="${DIR_MODE_STD:-0755}"
-    local docker_mirror="${TARGET_DOCKER_REGISTRY_MIRROR:-${DEFAULT_DOCKER_REGISTRY_MIRROR:-https://dockerhub.timeweb.cloud}}"
-    local supported_os_id="${SUPPORTED_OS_ID:-ubuntu}"
-    local supported_os_versions="${SUPPORTED_OS_VERSIONS:-24.04 26.04}"
-
-    local prep_script="
-set -Eeuo pipefail
-
-URL_APT_REPO='${url_apt_repo}'
-URL_AWS_CLI='${url_aws_cli}'
-DIR_MODE='${dir_mode_std}'
-DOCKER_MIRROR='${docker_mirror}'
-REQ_OS_ID='${supported_os_id}'
-REQ_OS_VERSIONS='${supported_os_versions}'
-
-# Prioritize IPv4 to avoid broken IPv6 routes during image pulls
-if [ -f /etc/gai.conf ]; then
-    grep -q 'precedence ::ffff:0:0/96 100' /etc/gai.conf 2>/dev/null || echo 'precedence ::ffff:0:0/96 100' >> /etc/gai.conf
-else
-    echo 'precedence ::ffff:0:0/96 100' > /etc/gai.conf
-fi
-sysctl -w net.ipv6.conf.all.disable_ipv6=1 -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
-mkdir -p /etc/sysctl.d
-sysctl_conf='/etc/sysctl.d/99-supabase-stack.conf'
-if [ -f \"\$sysctl_conf\" ]; then
-    if ! grep -q '^net\.ipv6\.conf\.all\.disable_ipv6' \"\$sysctl_conf\"; then
-        cp -p \"\$sysctl_conf\" \"\${sysctl_conf}.bak.\$(date +%Y%m%d_%H%M%S_%3N)\"
-        printf 'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\nnet.ipv6.conf.lo.disable_ipv6 = 1\n' >> \"\$sysctl_conf\"
-    fi
-else
-    printf 'net.ipv6.conf.all.disable_ipv6 = 1\nnet.ipv6.conf.default.disable_ipv6 = 1\nnet.ipv6.conf.lo.disable_ipv6 = 1\n' > \"\$sysctl_conf\"
-fi
-sysctl -p \"\$sysctl_conf\" >/dev/null 2>&1 || true
-
-# Ensure reliable DNS resolution by disabling default DNS routing on interfaces lacking a default gateway
-if command -v resolvectl >/dev/null 2>&1; then
-    def_iface=\$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i==\"dev\") print \$(i+1)}' | head -n1)
-    if [ -n \"\$def_iface\" ]; then
-        for iface in \$(resolvectl --no-legend 2>/dev/null | awk '{print \$2}'); do
-            if [ \"\$iface\" != \"\$def_iface\" ]; then
-                resolvectl default-route \"\$iface\" no 2>/dev/null || true
-            fi
-        done
-    fi
-fi
-
-# Auto-expand LVM logical volume if unallocated space exists in volume group
-if command -v lvextend >/dev/null 2>&1; then
-    lv_root=\$(df / | tail -n1 | tr -s ' ' | cut -d' ' -f1)
-    case \"\$lv_root\" in
-        /dev/mapper/*)
-            lvextend -l +100%FREE \"\$lv_root\" -r >/dev/null 2>&1 || true
-            ;;
-    esac
-fi
-
-# Strict OS validation: Ubuntu Server 24.04 & 26.04 only
-if [ -f /etc/os-release ]; then
-    . /etc/os-release
-    OS_ID=\"\${ID:-}\"
-    OS_VERSION_ID=\"\${VERSION_ID:-}\"
-    OS_CODENAME=\"\${VERSION_CODENAME:-}\"
-else
-    echo 'ERROR: /etc/os-release missing' >&2
-    exit 1
-fi
-
-if [ \"\$OS_ID\" != \"\$REQ_OS_ID\" ]; then
-    echo \"ERROR: Unsupported OS '\${OS_ID}'. Only Ubuntu Server (\${REQ_OS_VERSIONS}) is supported.\" >&2
-    exit 1
-fi
-
-case \" \${REQ_OS_VERSIONS} \" in
-    *\" \${OS_VERSION_ID} \"*) ;;
-    *)
-        echo \"ERROR: Unsupported Ubuntu version '\${OS_VERSION_ID}'. Only Ubuntu Server (\${REQ_OS_VERSIONS}) is supported.\" >&2
-        exit 1
-        ;;
-esac
-
-if [ '${skip_deps}' != '1' ]; then
-    # Wait for background apt/dpkg lock to release (e.g. cloud-init / unattended-upgrades)
-    for _i in \$(seq 1 120); do
-        if fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/apt/lists/lock >/dev/null 2>&1 || fuser /var/lib/dpkg/lock >/dev/null 2>&1; then
-            echo \"Waiting for background apt/dpkg lock to release (attempt \${_i}/120)...\"
-            sleep 5
-        else
-            break
-        fi
-    done
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq -y
-    apt-get install -qq -y curl git openssl jq ca-certificates apt-transport-https gnupg lsb-release unzip
-
-    if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-        echo 'Installing Docker Engine and Compose plugin...'
-        install -m \"\$DIR_MODE\" -d /etc/apt/keyrings
-        curl -fsSL --max-time 15 --connect-timeout 5 \"\${URL_APT_REPO}/ubuntu/gpg\" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
-        chmod a+r /etc/apt/keyrings/docker.gpg
-        codename=\"\${OS_CODENAME:-\$(lsb_release -cs 2>/dev/null || echo noble)}\"
-        echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/ubuntu \${codename} stable\" > /etc/apt/sources.list.d/docker.list
-        apt-get update -y || true
-        if ! apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
-            echo 'Retrying docker install with LTS repository fallback...'
-            echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \${URL_APT_REPO}/ubuntu noble stable\" > /etc/apt/sources.list.d/docker.list
-            apt-get update -y || true
-            apt-get install -qq -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin || apt-get install -qq -y docker.io docker-compose-v2
-        fi
-    fi
-fi
-
-# Optional AWS CLI v2 installation
-if [ '${with_aws}' = '1' ] && ! command -v aws >/dev/null 2>&1; then
-    echo 'Installing AWS CLI v2...'
-    if ! command -v unzip >/dev/null 2>&1; then
-        apt-get install -qq -y unzip 2>/dev/null || true
-    fi
-    tmp_aws=\$(mktemp -d)
-    curl -fsSL --max-time 60 --connect-timeout 10 \"\${URL_AWS_CLI}\" -o \"\$tmp_aws/awscliv2.zip\"
-    unzip -q \"\$tmp_aws/awscliv2.zip\" -d \"\$tmp_aws\"
-    \"\$tmp_aws/aws/install\" || true
-    rm -rf \"\$tmp_aws\"
-fi
-
-# Configure Docker daemon defaults (registry mirror, concurrency throttling & log rotation)
-install -m \"\$DIR_MODE\" -d /etc/docker
-if [ ! -f /etc/docker/daemon.json ]; then
-    mirror_line=''
-    [ -n \"\$DOCKER_MIRROR\" ] && mirror_line=\"  \\\"registry-mirrors\\\": [\\\"\$DOCKER_MIRROR\\\"],\"
-    {
-        echo '{'
-        [ -n \"\$mirror_line\" ] && printf '%s\n' \"\$mirror_line\"
-        printf '  \"log-driver\": \"json-file\",\n  \"log-opts\": {\"max-size\": \"50m\", \"max-file\": \"3\"},\n  \"max-concurrent-downloads\": 2\n}\n'
-    } > /etc/docker/daemon.json
-elif [ -n \"\$DOCKER_MIRROR\" ] && ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
-    if command -v jq >/dev/null 2>&1; then
-        jq --arg m \"\$DOCKER_MIRROR\" '. + {\"registry-mirrors\": [\$m]}' /etc/docker/daemon.json > /etc/docker/daemon.json.tmp && mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
-    fi
-fi
-
-# Start docker and configure group (avoid world-writable 0666 socket)
-systemctl enable --now docker
-usermod -aG docker '${TARGET_USER}' || true
-chgrp docker /var/run/docker.sock 2>/dev/null || true
-chmod 660 /var/run/docker.sock 2>/dev/null || true
-"
-    remote_sudo "$prep_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-600}"
-    # Reset local SSH ControlMaster multiplexing socket so new group membership takes effect
-    ssh_reset_control_master
-    # Configure autonomous Docker container perimeter (DOCKER-USER chain)
-    configure_docker_perimeter
-    log_info "Target host prerequisites, Docker, and perimeter isolation verified."
-}
+# 1. Host prerequisite preparation (prepare_target_host) is in lib/deploy_prep.sh
 
 # 2. Synchronize project directory to target host
 sync_project_files() {
     log_step "Synchronizing vendor files to ${TARGET_HOST}:${INSTALL_DIR}"
 
-    # Ensure install dir exists and owned by TARGET_USER (excluding database data dir)
-    remote_sudo "mkdir -p '${INSTALL_DIR}' && if [ -d '${INSTALL_DIR}/volumes/db/data' ]; then find '${INSTALL_DIR}' -path '${INSTALL_DIR}/volumes/db/data' -prune -o -exec chown ${TARGET_USER}:${TARGET_USER} {} +; chown -R 100:101 '${INSTALL_DIR}/volumes/db/data'; else chown -R ${TARGET_USER}:${TARGET_USER} '${INSTALL_DIR}'; fi" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
+    # Ensure install dir exists and owned by TARGET_USER (preserving database data dir ownership dynamically)
+    remote_sudo "set -Eeuo pipefail; mkdir -p '${INSTALL_DIR}'; if [ -d '${INSTALL_DIR}/volumes/db/data' ]; then db_owner=\$(stat -c '%u:%g' '${INSTALL_DIR}/volumes/db/data'); find '${INSTALL_DIR}' -path '${INSTALL_DIR}/volumes/db/data' -prune -o -exec chown '${TARGET_USER}:${TARGET_USER}' {} +; chown -R \"\$db_owner\" '${INSTALL_DIR}/volumes/db/data'; else chown -R '${TARGET_USER}:${TARGET_USER}' '${INSTALL_DIR}'; fi" "${DEFAULT_OPERATION_TIMEOUT_SEC:-60}"
 
     # Transfer upstream files from local copy
     log_info "Transferring upstream Supabase docker files..."
@@ -311,11 +152,11 @@ ${py_cmd}
 fi
 rm -f .env.old docker-compose.yml.old
 
-# Generate secrets using upstream generators only on fresh installation (masked console output)
+# Generate secrets using upstream generators only on fresh installation (mask both stdout & stderr)
 if [ \"\$is_first_install\" -eq 1 ] || grep -q 'POSTGRES_PASSWORD=your-super-secret' .env 2>/dev/null; then
     echo 'Generating secrets and cryptographic keys (console output masked)...'
-    sh utils/generate-keys.sh --update-env | ${REMOTE_MASK_FILTER}
-    sh utils/add-new-auth-keys.sh --update-env | ${REMOTE_MASK_FILTER}
+    sh utils/generate-keys.sh --update-env 2>&1 | ${REMOTE_MASK_FILTER}
+    sh utils/add-new-auth-keys.sh --update-env 2>&1 | ${REMOTE_MASK_FILTER}
 fi
 
 if [ -f .env ]; then
@@ -326,7 +167,7 @@ if [ -f .env ]; then
         if [ -z \"\$cur_s3_id\" ] || [ -z \"\$cur_s3_sec\" ]; then
             new_s3_id=\"\${cur_s3_id:-\$(openssl rand -hex 16)}\"
             new_s3_sec=\"\${cur_s3_sec:-\$(openssl rand -hex 32)}\"
-            export ENV_UPDATE_B64=\$(python3 -c 'import base64,json,sys; print(base64.b64encode(json.dumps({\"S3_PROTOCOL_ACCESS_KEY_ID\":sys.argv[1],\"S3_PROTOCOL_ACCESS_KEY_SECRET\":sys.argv[2]}).encode()).decode())' \"\$new_s3_id\" \"\$new_s3_sec\")
+            export ENV_UPDATE_B64=\$(NEW_S3_ID=\"\$new_s3_id\" NEW_S3_SEC=\"\$new_s3_sec\" python3 -c 'import base64,json,os; print(base64.b64encode(json.dumps({\"S3_PROTOCOL_ACCESS_KEY_ID\":os.environ[\"NEW_S3_ID\"],\"S3_PROTOCOL_ACCESS_KEY_SECRET\":os.environ[\"NEW_S3_SEC\"]}).encode()).decode())')
         fi
     fi
     if [ -n \"\$ENV_UPDATE_B64\" ]; then
@@ -338,8 +179,8 @@ rm -f .env.old docker-compose.yml.old
 "
     remote_exec "$env_config_script" "${DEFAULT_EXTENDED_TIMEOUT_SEC:-300}"
 
-    # Configure secure Model Context Protocol (MCP) in accordance with MCP_MODE
-    configure_target_mcp
+    # Configure Studio MCP Envoy RBAC before compose up; DB role is applied in start_target_stack once db is healthy
+    configure_target_mcp --defer-db-role
 
     # Deploy or disable email templates according to ENABLE_CUSTOM_EMAIL
     if [[ "${ENABLE_CUSTOM_EMAIL:-true}" == "true" ]]; then
@@ -381,6 +222,17 @@ start_target_stack() {
     fi
 
     remote_exec_live "cd '${INSTALL_DIR}' && docker compose up -d --wait --wait-timeout 300" "${DEFAULT_START_TIMEOUT_SEC:-600}"
+
+    # Reload nginx when self-signed Dev SSL certificates were rotated/updated so RAM matches disk
+    if [[ "${SUPA_SSL_CERT_UPDATED:-0}" == "1" ]]; then
+        remote_exec "cd '${INSTALL_DIR}' && if docker compose ps --status running --services 2>/dev/null | grep -qx nginx; then docker compose exec -T nginx nginx -t && docker compose exec -T nginx nginx -s reload; fi" "${DEFAULT_COMMAND_TIMEOUT_SEC:-30}"
+        export SUPA_SSL_CERT_UPDATED=0
+    fi
+
+    # Refresh Docker perimeter after compose creates supabase_default so IPv4/IPv6 bridge subnets are allowlisted
+    if ! remote_sudo "if [ -x /usr/local/sbin/supabase-docker-perimeter.sh ]; then /usr/local/sbin/supabase-docker-perimeter.sh; else exit 2; fi" "${DEFAULT_COMMAND_TIMEOUT_SEC:-30}"; then
+        configure_docker_perimeter
+    fi
 
     if [[ "$REMOVE_SUPERUSER" == "true" ]]; then
         enforce_remove_superuser

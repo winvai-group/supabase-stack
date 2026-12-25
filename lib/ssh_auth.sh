@@ -41,33 +41,38 @@ _needs_askpass() {
     return 1
 }
 
-# Build ephemeral askpass helper script
-_build_askpass_helper() {
-    local helper_dir
-    helper_dir=$(mktemp -d /tmp/supa_askpass_XXXXXX)
-    chmod 0700 "$helper_dir"
-    local helper_path="${helper_dir}/askpass.sh"
-
+# Extract bare jump host/IP from TARGET_JUMP_SPEC or TARGET_JUMP_HOST
+_get_askpass_jump_host() {
     local jump_host_spec="${TARGET_JUMP_SPEC:-${TARGET_JUMP_HOST:-}}"
     local jump_ip="${jump_host_spec#*@}"
     jump_ip="${jump_ip%:*}"
+    printf '%s' "$jump_ip"
+}
 
-    local target_jump_pass="${TARGET_JUMP_PASS:-}"
-    local target_host="${TARGET_HOST:-}"
-    local target_pass="${TARGET_PASS:-}"
+# Build ephemeral askpass helper script without embedding plaintext secrets on disk.
+# Credentials are supplied strictly via per-process environment variables when ssh/scp runs.
+_build_askpass_helper() {
+    local old_umask
+    old_umask=$(umask)
+    umask 077
+    local helper_dir
+    helper_dir=$(mktemp -d /tmp/supa_askpass_XXXXXX)
+    chmod "${DIR_MODE_SECURE:-0700}" "$helper_dir"
+    local helper_path="${helper_dir}/askpass.sh"
 
-    cat <<EOF >"$helper_path"
+    cat <<'EOF' >"$helper_path"
 #!/bin/sh
-prompt="\$1"
-if [ -n "${jump_ip}" ] && echo "\$prompt" | grep -q "${jump_ip}"; then
-    printf '%s\n' "${target_jump_pass}"
-elif [ -n "${target_host}" ] && echo "\$prompt" | grep -q "${target_host}"; then
-    printf '%s\n' "${target_pass}"
+prompt="$1"
+if [ -n "${SUPA_ASKPASS_JUMP_HOST:-}" ] && printf '%s\n' "$prompt" | grep -qF -- "${SUPA_ASKPASS_JUMP_HOST}"; then
+    printf '%s\n' "${SUPA_ASKPASS_JUMP_PASS:-}"
+elif [ -n "${SUPA_ASKPASS_TARGET_HOST:-}" ] && printf '%s\n' "$prompt" | grep -qF -- "${SUPA_ASKPASS_TARGET_HOST}"; then
+    printf '%s\n' "${SUPA_ASKPASS_TARGET_PASS:-}"
 else
-    printf '%s\n' "${target_pass:-${target_jump_pass}}"
+    printf '%s\n' "${SUPA_ASKPASS_TARGET_PASS:-${SUPA_ASKPASS_JUMP_PASS:-}}"
 fi
 EOF
-    chmod 0700 "$helper_path"
+    chmod "${DIR_MODE_SECURE:-0700}" "$helper_path"
+    umask "$old_umask"
     echo "$helper_path"
 }
 
@@ -97,28 +102,31 @@ _get_ssh_control_path() {
 ssh_reset_control_master() {
     local ctrl_sock
     ctrl_sock="$(_get_ssh_control_path)"
+    local safe_host="${TARGET_HOST:-none}"
+    safe_host="${safe_host//[^a-zA-Z0-9._-]/_}"
     if [[ -S "$ctrl_sock" && -n "${TARGET_USER:-}" && -n "${TARGET_HOST:-}" ]]; then
-        timeout 5s ssh -O exit -o "ControlPath=${ctrl_sock}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>&1 || true
+        timeout "${DEFAULT_CONNECT_TIMEOUT_SEC:-5}s" ssh -O exit -o "ControlPath=${ctrl_sock}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>&1 || true
     fi
-    rm -f "/tmp/supa_ssh_${TARGET_HOST:-none}_"* 2>/dev/null || true
+    rm -f "$ctrl_sock" "/tmp/supa_ssh_${safe_host}_"* 2>/dev/null || true
 }
 
 # Ensure a shared ControlMaster SSH socket is active to avoid per-call TCP churn
 _ensure_ssh_control_master() {
     local helper_path="${1:-}"
+    local err_log="${2:-/dev/null}"
     if [[ -z "${TARGET_HOST:-}" || -z "${TARGET_USER:-}" ]]; then
         return 0
     fi
     local ctrl_sock
     ctrl_sock="$(_get_ssh_control_path)"
-    if [[ -S "$ctrl_sock" ]] && timeout 5s ssh -O check -o "ControlPath=${ctrl_sock}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>&1; then
+    if [[ -S "$ctrl_sock" ]] && timeout "${DEFAULT_CONNECT_TIMEOUT_SEC:-5}s" ssh -O check -o "ControlPath=${ctrl_sock}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>&1; then
         return 0
     fi
 
     local kh_file
     kh_file="$(get_known_hosts_file)"
     local jump_spec="${TARGET_JUMP_SPEC:-${TARGET_JUMP_HOST:-}}"
-    local conn_timeout="${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-6}"
+    local conn_timeout="${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
     if [[ -n "$jump_spec" ]]; then
         conn_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-15}"
     fi
@@ -143,23 +151,33 @@ _ensure_ssh_control_master() {
         master_opts+=(-J "${jump_spec}")
     fi
 
+    local rc=0
     if [[ -n "$helper_path" ]]; then
-        DISPLAY="${DISPLAY:-:0}" SSH_ASKPASS="$helper_path" SSH_ASKPASS_REQUIRE="force" \
-            timeout "${conn_timeout}s" ssh "${master_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>&1 </dev/null || true
+        local jump_host
+        jump_host="$(_get_askpass_jump_host)"
+        DISPLAY="${DISPLAY:-:0}" \
+            SSH_ASKPASS="$helper_path" \
+            SSH_ASKPASS_REQUIRE="force" \
+            SUPA_ASKPASS_JUMP_HOST="$jump_host" \
+            SUPA_ASKPASS_JUMP_PASS="${TARGET_JUMP_PASS:-}" \
+            SUPA_ASKPASS_TARGET_HOST="${TARGET_HOST:-}" \
+            SUPA_ASKPASS_TARGET_PASS="${TARGET_PASS:-}" \
+            timeout "${conn_timeout}s" ssh "${master_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>"$err_log" </dev/null || rc=$?
     else
-        timeout "${conn_timeout}s" ssh -o BatchMode=yes "${master_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>&1 </dev/null || true
+        timeout "${conn_timeout}s" ssh -o BatchMode=yes "${master_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" >/dev/null 2>"$err_log" </dev/null || rc=$?
     fi
+    return "$rc"
 }
 
-# Build common SSH options
-_build_ssh_opts() {
+# Emit NUL-delimited SSH options (safe for paths containing spaces)
+_build_ssh_opts_nul() {
     local kh_file
     kh_file="$(get_known_hosts_file)"
     local ctrl_sock
     ctrl_sock="$(_get_ssh_control_path)"
 
     local jump_spec="${TARGET_JUMP_SPEC:-${TARGET_JUMP_HOST:-}}"
-    local conn_timeout="${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-6}"
+    local conn_timeout="${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
     if [[ -n "$jump_spec" ]]; then
         conn_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-15}"
     fi
@@ -185,7 +203,14 @@ _build_ssh_opts() {
         opts+=(-J "${jump_spec}")
     fi
 
-    echo "${opts[@]}"
+    printf '%s\0' "${opts[@]}"
+}
+
+# Build common SSH options (space-joined string for legacy callers)
+_build_ssh_opts() {
+    local -a opts=()
+    mapfile -d '' -t opts < <(_build_ssh_opts_nul)
+    printf '%s' "${opts[*]}"
 }
 
 # Public helper for building SSH options
@@ -193,15 +218,15 @@ build_ssh_options() {
     _build_ssh_opts "$@"
 }
 
-# Build common SCP options
-_build_scp_opts() {
+# Emit NUL-delimited SCP options (safe for paths containing spaces)
+_build_scp_opts_nul() {
     local kh_file
     kh_file="$(get_known_hosts_file)"
     local ctrl_sock
     ctrl_sock="$(_get_ssh_control_path)"
 
     local jump_spec="${TARGET_JUMP_SPEC:-${TARGET_JUMP_HOST:-}}"
-    local conn_timeout="${DEFAULT_PREFLIGHT_TIMEOUT_SEC:-6}"
+    local conn_timeout="${DEFAULT_CONNECT_TIMEOUT_SEC:-5}"
     if [[ -n "$jump_spec" ]]; then
         conn_timeout="${DEFAULT_PROBE_TIMEOUT_SEC:-15}"
     fi
@@ -227,5 +252,12 @@ _build_scp_opts() {
         opts+=(-J "${jump_spec}")
     fi
 
-    echo "${opts[@]}"
+    printf '%s\0' "${opts[@]}"
+}
+
+# Build common SCP options (space-joined string for legacy callers)
+_build_scp_opts() {
+    local -a opts=()
+    mapfile -d '' -t opts < <(_build_scp_opts_nul)
+    printf '%s' "${opts[*]}"
 }

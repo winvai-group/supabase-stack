@@ -9,7 +9,7 @@ Use this skill when provisioning new host machines, deploying updates, or restar
 
 ## Prerequisites
 1. Ensure `config/supabase-stack.conf` exists and contains target host credentials, domains, and SSH parameters.
-2. For `stage` and `prod`, verify jump host connectivity if configured (`STAGE_JUMP_HOST` / `PROD_JUMP_HOST`).
+2. For `stage` and `prod`, verify jump host connectivity if configured (`USE_JUMP_HOST` / `JUMP_HOST`).
 3. Verify target SSH key or password authentication is functioning.
 
 ## Deployment Workflow

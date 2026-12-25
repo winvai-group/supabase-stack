@@ -27,9 +27,23 @@ source "$(dirname "${BASH_SOURCE[0]}")/docker_perimeter.sh"
 # shellcheck source=lib/deploy.sh
 source "$(dirname "${BASH_SOURCE[0]}")/deploy.sh"
 
+_resolve_cli_version() {
+    if [[ -n "${VERSION:-}" ]]; then
+        printf '%s' "$VERSION"
+        return 0
+    fi
+    local vf
+    vf="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/VERSION"
+    if [[ -f "$vf" ]]; then
+        tr -d '[:space:]' <"$vf"
+        return 0
+    fi
+    printf '1.0.0'
+}
+
 print_usage() {
     cat <<EOF
-Supabase Stack Orchestrator v${VERSION:-1.1.0}
+Supabase Stack Orchestrator v$(_resolve_cli_version)
 
 Usage: $(basename "$0") [options] <command> [args...]
 
@@ -45,7 +59,7 @@ Global Options:
   -v, --version                Show version information and exit
 
 Deployment & Lifecycle Commands:
-  setup [options]              Bootstrap target host, Docker perimeter, sync files, and start stack
+  setup | init [options]       Bootstrap target host, Docker perimeter, sync files, and start stack
                                Flags: --skip-deps, --with-aws, -p|--project-dir <dir>, -y|--yes,
                                       -j|--jump, --no-jump, --clean-known-hosts,
                                       --update-images, --skip-image-cache, --force-renewal
@@ -62,7 +76,7 @@ Deployment & Lifecycle Commands:
 Cryptographic & Key Management Commands:
   generate-keys [--update-env] Generate secrets & JWT keys with masked console output
   add-new-auth-keys [--update-env] Generate EC keypair & opaque keys with masked output
-  rotate-new-api-keys [--update-env] Rotate opaque API keys with masked console output
+  rotate-new-api-keys | rotate-keys [--update-env] Rotate opaque API keys with masked console output
   upgrade-pg17 [--yes]         Upgrade PostgreSQL from 15 to 17 via upstream upgrade-pg17.sh
   db-passwd                    Update database passwords via upstream db-passwd.sh
   reassign-owner               Reassign public schema objects from supabase_admin to postgres
@@ -75,10 +89,11 @@ Configuration & Inspection:
   secrets                      Display database passwords, JWT, and API keys
   inspect <service>            Run docker inspect on container
   printenv <service>           Print environment variables of container
-  studio-credentials           Print Supabase Studio URL, username, and password
+  studio-credentials | studio-creds Print Supabase Studio URL, username, and password
 
 Verification, Perimeter & Helpers:
   check-urls                   Check accessibility of external upstream mirrors & APIs
+  update-supabase-master       Clone or update local supabase-master from official upstream Git
   check-connection             Test SSH connectivity to the target host
   clean-known-hosts            Safely remove stale host keys for target & jump hosts
   refresh-known-hosts          Prune stale keys and scan fresh host keys into known_hosts
@@ -108,6 +123,7 @@ Certificate & Image Caching (Untracked):
 EOF
 }
 
+# shellcheck disable=SC2034 # Sets CLI_* / *_FLAG globals consumed by bin/supabase-stack
 parse_global_cli_args() {
     CLI_ARGS=()
     while [[ $# -gt 0 ]]; do
@@ -145,7 +161,7 @@ parse_global_cli_args() {
                 exit 0
                 ;;
             -v | --version)
-                echo "supabase-stack v${VERSION:-1.1.0}"
+                echo "supabase-stack v$(_resolve_cli_version)"
                 exit 0
                 ;;
             *)
@@ -169,7 +185,6 @@ cmd_setup() {
     local skip_deps=0
     local with_aws=0
     local custom_dir=""
-    local assume_yes=0
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -192,6 +207,7 @@ cmd_setup() {
                 shift
                 ;;
             --clean-known-hosts)
+                # shellcheck disable=SC2034 # Global flag inspected by callers
                 CLEAN_KNOWN_HOSTS_FLAG=1
                 ssh_auto_remediate_known_hosts
                 shift
@@ -201,7 +217,7 @@ cmd_setup() {
                 shift 2
                 ;;
             -y | --yes)
-                assume_yes=1
+                # Accepted for non-interactive CLI compatibility (setup is already non-interactive)
                 shift
                 ;;
             --update-images)
@@ -223,6 +239,7 @@ cmd_setup() {
     done
 
     if [[ -n "$custom_dir" ]]; then
+        # shellcheck disable=SC2034 # Shared install directory consumed by sourced deploy/sync modules
         INSTALL_DIR="$custom_dir"
     fi
 

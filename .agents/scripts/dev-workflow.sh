@@ -41,27 +41,18 @@ cmd_check() {
     bash -n "${sh_files[@]}"
     agent_log_success "Bash syntax check (bash -n) passed (${#sh_files[@]} files)."
 
-    # 2. ShellCheck
-    if command -v shellcheck >/dev/null 2>&1; then
-        printf '%s\n' "${sh_files[@]}" | xargs -P 8 -n 1 timeout 10s shellcheck -S warning -e SC1090,SC1091,SC2034,SC2329,SC2337
-        agent_log_success "ShellCheck passed."
-    else
-        agent_log_warn "shellcheck not installed; skipping."
-    fi
+    # 2. ShellCheck (fail closed if missing)
+    command -v shellcheck >/dev/null 2>&1 || agent_die "shellcheck is required. See docs/toolchain.md."
+    printf '%s\n' "${sh_files[@]}" | xargs -P 8 -n 1 timeout 10s shellcheck -S warning -e SC1091
+    agent_log_success "ShellCheck passed."
 
     # 3. Formatting (shfmt)
     bash "${SCRIPT_DIR}/format-code.sh" --check
 
-    # 4. YAML lint / syntax check
-    if command -v yamllint >/dev/null 2>&1; then
-        yamllint -c "${REPO_ROOT}/.yamllint.yml" "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" "${REPO_ROOT}/.pre-commit-config.yaml"
-        agent_log_success "yamllint passed."
-    elif command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then
-        while IFS= read -r yf; do
-            python3 -c "import sys, yaml; yaml.compose(open(sys.argv[1]))" "$yf"
-        done < <(find "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" -type f \( -name "*.yml" -o -name "*.yaml" \) 2>/dev/null)
-        agent_log_success "YAML syntax validation (PyYAML fallback) passed."
-    fi
+    # 4. YAML lint (fail closed if missing)
+    command -v yamllint >/dev/null 2>&1 || agent_die "yamllint is required. See docs/toolchain.md."
+    yamllint -c "${REPO_ROOT}/.yamllint.yml" "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" "${REPO_ROOT}/.pre-commit-config.yaml"
+    agent_log_success "yamllint passed."
 
     # 5. Audits
     bash "${SCRIPT_DIR}/audit-magic-numbers.sh"
@@ -93,7 +84,7 @@ cmd_worktree_new() {
     cd "$REPO_ROOT"
     local base_ref="develop"
     if git remote get-url origin >/dev/null 2>&1; then
-        timeout 15s git fetch origin develop >/dev/null 2>&1 || true
+        timeout 15s git fetch origin develop
         git show-ref --verify --quiet "refs/remotes/origin/develop" && base_ref="origin/develop"
     fi
 
@@ -114,6 +105,10 @@ cmd_pr_develop() {
         agent_die "Refusing pr-develop from protected branch '${current_branch}'."
     fi
 
+    if [[ -n "$(git status --porcelain)" ]]; then
+        agent_die "Working tree is not clean. Commit or stash changes before running pr-develop."
+    fi
+
     if git remote get-url origin >/dev/null 2>&1; then
         timeout 15s git fetch origin develop
         git rebase origin/develop
@@ -121,8 +116,9 @@ cmd_pr_develop() {
 
     cmd_check
     timeout 30s git push -u origin "$current_branch"
-    timeout 15s gh pr create --base develop --head "$current_branch" --fill ||
-        timeout 15s gh pr view "$current_branch" --web >/dev/null 2>&1 || true
+    if ! timeout 15s gh pr create --base develop --head "$current_branch" --fill; then
+        agent_die "Failed to create PR into 'develop' for branch '${current_branch}'."
+    fi
     agent_log_success "PR to 'develop' ready for '${current_branch}'."
 }
 
@@ -135,9 +131,11 @@ cmd_promote_stage() {
 
     cmd_check
     timeout 30s git push origin develop
-    timeout 15s gh pr create --base stage --head develop \
+    if ! timeout 15s gh pr create --base stage --head develop \
         --title "chore(release): promote develop to stage" \
-        --body "Automated promotion from verified \`develop\` state into \`stage\`." || true
+        --body "Automated promotion from verified \`develop\` state into \`stage\`."; then
+        agent_die "Failed to create promotion PR 'develop' -> 'stage'."
+    fi
     agent_log_success "Promotion PR 'develop' -> 'stage' ready."
 }
 
@@ -161,17 +159,26 @@ cmd_release_pr() {
     current_branch="$(git branch --show-current)"
     [[ "$current_branch" == "stage" ]] || agent_die "release-pr must run from 'stage' (current: '${current_branch}')."
 
+    if [[ -n "$(git status --porcelain)" ]]; then
+        agent_die "Working tree is not clean. Commit or stash changes before running release-pr."
+    fi
+
+    local next_ver
     bash "${SCRIPT_DIR}/release-version.sh" --bump "$bump"
-    local new_ver
-    new_ver="$(tr -d '[:space:]' <"${REPO_ROOT}/VERSION")"
+    next_ver="$(tr -d '[:space:]' <"${REPO_ROOT}/VERSION")"
+    local release_branch="release/v${next_ver}"
+
+    git checkout -b "$release_branch"
     git add VERSION CHANGELOG.md
-    ALLOW_PROTECTED_BRANCH_COMMIT=1 DOCS_INTERNAL=1 git commit -m "chore(release): prepare v${new_ver}"
+    git commit -m "chore(release): prepare v${next_ver}"
     cmd_check
-    ALLOW_PROTECTED_BRANCH_PUSH=1 timeout 30s git push origin stage
-    timeout 15s gh pr create --base main --head stage \
-        --title "release: v${new_ver}" \
-        --body "Release promotion \`stage\` -> \`main\` for **v${new_ver}**." || true
-    agent_log_success "Release PR 'stage' -> 'main' ready for v${new_ver}."
+    timeout 30s git push -u origin "$release_branch"
+    if ! timeout 15s gh pr create --base main --head "$release_branch" \
+        --title "release: v${next_ver}" \
+        --body "Release PR \`${release_branch}\` -> \`main\` for **v${next_ver}**."; then
+        agent_die "Failed to create release PR '${release_branch}' -> 'main'."
+    fi
+    agent_log_success "Release PR '${release_branch}' -> 'main' created for v${next_ver}."
 }
 
 COMMAND="${1:-}"

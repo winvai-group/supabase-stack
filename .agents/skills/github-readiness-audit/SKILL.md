@@ -25,7 +25,7 @@ make check
 
 ```bash
 # Dry-run GitHub repository and branch protection setup
-bash .agents/scripts/bootstrap-github.sh --allow-free-plan --dry-run
+bash .agents/scripts/bootstrap-github.sh --dry-run
 
 # Apply settings gracefully (HTTP 403 on Free private repo branch protection is handled cleanly)
 make github-bootstrap

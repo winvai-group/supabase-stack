@@ -19,17 +19,22 @@ fi
 
 # ANSI color codes
 readonly COLOR_RESET="\033[0m"
+# shellcheck disable=SC2034 # Shared ANSI color constant consumed by sourcing modules
 readonly COLOR_BOLD="\033[1m"
 readonly COLOR_GREEN="\033[32m"
 readonly COLOR_YELLOW="\033[33m"
 readonly COLOR_RED="\033[31m"
 readonly COLOR_CYAN="\033[36m"
+# shellcheck disable=SC2034 # Shared ANSI color constant consumed by sourcing modules
 readonly COLOR_BLUE="\033[34m"
 
-# Default timeouts in seconds
-readonly DEFAULT_CMD_TIMEOUT=30
-readonly DEFAULT_NET_TIMEOUT=15
-readonly DEFAULT_SSH_TIMEOUT=30
+# Timeout aliases derived from lib/constants.sh (single source of truth)
+# shellcheck disable=SC2034 # Shared timeout aliases consumed by sourcing modules
+{
+    readonly DEFAULT_CMD_TIMEOUT="${DEFAULT_COMMAND_TIMEOUT_SEC}"
+    readonly DEFAULT_NET_TIMEOUT="${DEFAULT_PROBE_TIMEOUT_SEC}"
+    readonly DEFAULT_SSH_TIMEOUT="${DEFAULT_REMOTE_EXEC_TIMEOUT_SEC}"
+}
 
 # Logging functions
 log_info() {
@@ -113,7 +118,7 @@ emit_py_env_update_cmd() {
     local b64_var="$3"
     cat <<EOF_HELPER
 python3 - "${target_env}" "${mode_str}" "${b64_var}" << 'EOF_PYTHON'
-import base64, json, os, sys
+import base64, json, os, sys, tempfile
 
 env_path = sys.argv[1]
 file_mode = int(sys.argv[2], 8)
@@ -145,13 +150,18 @@ for k, v in updates.items():
     if k not in seen:
         out.append(f'{k}={v}')
 
-tmp_path = env_path + '.tmp'
-fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, file_mode)
-with os.fdopen(fd, 'w', encoding='utf-8') as f:
-    f.write('\n'.join(out) + '\n')
-os.chmod(tmp_path, file_mode)
-os.replace(tmp_path, env_path)
-os.chmod(env_path, file_mode)
+env_dir = os.path.dirname(os.path.abspath(env_path)) or '.'
+fd, tmp_path = tempfile.mkstemp(dir=env_dir, prefix='.env.tmp.')
+try:
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(out) + '\n')
+    os.chmod(tmp_path, file_mode)
+    os.replace(tmp_path, env_path)
+    os.chmod(env_path, file_mode)
+except Exception:
+    if os.path.exists(tmp_path):
+        os.unlink(tmp_path)
+    raise
 EOF_PYTHON
 EOF_HELPER
 }

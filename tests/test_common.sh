@@ -27,11 +27,11 @@ log_out=$(
         log_error "error message"
     } 2>&1
 )
-if echo "$log_out" | grep -q "\[INFO\].*info message" &&
-    echo "$log_out" | grep -q "\[SUCCESS\].*success message" &&
-    echo "$log_out" | grep -q "===> step message" &&
-    echo "$log_out" | grep -q "\[WARN\].*warn message" &&
-    echo "$log_out" | grep -q "\[ERROR\].*error message"; then
+if grep -q "\[INFO\].*info message" <<<"$log_out" &&
+    grep -q "\[SUCCESS\].*success message" <<<"$log_out" &&
+    grep -q "===> step message" <<<"$log_out" &&
+    grep -q "\[WARN\].*warn message" <<<"$log_out" &&
+    grep -q "\[ERROR\].*error message" <<<"$log_out"; then
     echo "PASS"
 else
     echo "FAIL: Unexpected logging output"
@@ -73,7 +73,7 @@ bk_count=$(ls -1 "${tmp_file}.bak."* 2>/dev/null | wc -l)
 if [[ $bk_count -ge 2 ]]; then
     # Verify millisecond format .bak.YYYYMMDD_HHMMSS_mmm
     sample_bk=$(ls -1 "${tmp_file}.bak."* | head -n 1)
-    if echo "$sample_bk" | grep -qE '\.bak\.[0-9]{8}_[0-9]{6}_[0-9]{3}$'; then
+    if grep -qE '\.bak\.[0-9]{8}_[0-9]{6}_[0-9]{3}$' <<<"$sample_bk"; then
         echo "PASS"
     else
         echo "FAIL: Backup filename does not follow millisecond precision standard: $sample_bk"
@@ -89,7 +89,8 @@ rm -f "$tmp_file" "${tmp_file}.bak."*
 
 # 5. Test run_with_timeout helper
 echo -n "Test 5: run_with_timeout helper execution & fast timeout... "
-if run_with_timeout 2 echo "timeout ok" | grep -q "timeout ok"; then
+to_out="$(run_with_timeout 2 echo "timeout ok")"
+if grep -q "timeout ok" <<<"$to_out"; then
     # Test timeout expiration
     if run_with_timeout 1 sleep 2 >/dev/null 2>&1; then
         echo "FAIL: Expected timeout expiration"
