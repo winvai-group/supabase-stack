@@ -9,12 +9,12 @@ BUMP ?= patch
 REPO ?=
 TRIVY_FLAGS ?=
 
-SHELL_FILES := $(shell find bin lib tests .agents/scripts .agents/hooks .githooks -type f \( -name '*.sh' -o -path '*/bin/supabase-stack' -o -name 'pre-commit' -o -name 'pre-push' \) 2>/dev/null | sort)
+SHELL_FILES := $(shell find bin lib tests .agents/scripts .agents/hooks .githooks governance -type f \( -name '*.sh' -o -path '*/bin/supabase-stack' -o -name 'pre-commit' -o -name 'pre-push' \) 2>/dev/null | sort)
 
-.PHONY: help check-tools lint syntax shellcheck yamllint actionlint format format-fix \
+.PHONY: help check-tools lint syntax shellcheck yamllint actionlint zizmor format format-fix \
         test bats coverage coverage-kcov audit audit-secrets gitleaks trivy \
         check worktree-new worktree-clean worktree-prune \
-        pr-develop promote-stage release-pr hooks github-bootstrap clean
+        pr-develop promote-stage release-pr hooks github-bootstrap governance-dry-run clean
 
 help:
 	@echo "Supabase Stack - Available Targets"
@@ -27,6 +27,7 @@ help:
 	@echo "  make shellcheck         Run ShellCheck static analysis (fails if missing)"
 	@echo "  make yamllint           Validate YAML files (.github, overlays, config)"
 	@echo "  make actionlint         Lint GitHub Actions workflows via actionlint"
+	@echo "  make zizmor             Static security audit of workflows via zizmor (optional)"
 	@echo "  make format             Check shell formatting via shfmt (-i 4 -ci)"
 	@echo "  make format-fix         Auto-format shell scripts via shfmt"
 	@echo "  make test               Run automated test suite (tests/run_all.sh)"
@@ -46,7 +47,8 @@ help:
 	@echo "  make pr-develop         Rebase, run check, and open PR -> develop"
 	@echo "  make promote-stage      Verify develop and open promotion PR -> stage"
 	@echo "  make release-pr BUMP=patch|minor|major  Bump VERSION/CHANGELOG & open PR -> main"
-	@echo "  make github-bootstrap   Configure public GitHub repo (strict branch protection)"
+	@echo "  make github-bootstrap   Preview declarative public GitHub governance (dry-run)"
+	@echo "  make governance-dry-run Validate governance/*.json and preview apply-governance.sh"
 	@echo "  make clean              Remove temporary test and coverage artifacts"
 
 check-tools:
@@ -79,6 +81,14 @@ actionlint:
 	}
 	@timeout 30s actionlint
 	@echo "[PASS] actionlint passed."
+
+zizmor:
+	@command -v zizmor >/dev/null 2>&1 || { \
+		echo "[ERROR] zizmor is not installed. Install a pinned SHA-256-verified official release into \$$HOME/.local/bin or /usr/local/bin (see docs/toolchain.md)." >&2; \
+		exit 1; \
+	}
+	@timeout 30s zizmor --offline --min-severity high .github/workflows/
+	@echo "[PASS] zizmor passed."
 
 format:
 	@bash .agents/scripts/format-code.sh --check
@@ -177,6 +187,9 @@ release-pr:
 
 github-bootstrap:
 	@bash .agents/scripts/bootstrap-github.sh $(if $(REPO),--repo "$(REPO)",)
+
+governance-dry-run:
+	@bash governance/apply-governance.sh $(if $(REPO),--repo "$(REPO)",)
 
 clean:
 	@rm -rf /tmp/supa_* coverage 2>/dev/null || true

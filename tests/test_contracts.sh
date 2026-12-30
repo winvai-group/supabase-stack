@@ -509,15 +509,28 @@ if grep -qF 'Bearer ${ANON_KEY}' "${PROJECT_ROOT}/overlays/docker-compose.custom
 if grep -qE 'ALLOW_PROTECTED_BRANCH_(COMMIT|PUSH)=1|DOCS_INTERNAL=1' "${PROJECT_ROOT}/.agents/scripts/dev-workflow.sh"; then exit 1; fi
 echo "PASS"
 
-# 12. Branch protection dry-run outputs strict public-repo payload
-echo -n "Test 12: configure-branch-protection.sh --dry-run strict payload... "
+# 12. Declarative governance dry-run validates strict Rulesets & Release Environment
+echo -n "Test 12: configure-branch-protection.sh --dry-run strict rulesets payload... "
 (
     bp_out="$(bash "${PROJECT_ROOT}/.agents/scripts/configure-branch-protection.sh" --repo owner/repo --dry-run)"
-    grep -q '"enforce_admins": true' <<<"$bp_out"
-    grep -q '"required_approving_review_count": 0' <<<"$bp_out"
-    grep -q '"required_conversation_resolution": true' <<<"$bp_out"
+    grep -q '"sha_pinning_required":true' <<<"$bp_out"
+    grep -q '"allowed_actions":"selected"' <<<"$bp_out"
+    grep -q '"approval_policy":"all_external_contributors"' <<<"$bp_out"
+    grep -q 'immutable-releases' <<<"$bp_out"
+    grep -q 'private-vulnerability-reporting' <<<"$bp_out"
+    grep -q '"name": "protect-develop"' <<<"$bp_out"
+    grep -q '"name": "protect-stage"' <<<"$bp_out"
+    grep -q '"name": "protect-main"' <<<"$bp_out"
+    grep -q '"name": "protect-release-tags"' <<<"$bp_out"
+    grep -q '"required_signatures"' <<<"$bp_out"
+    grep -q '"integration_id": 15368' <<<"$bp_out"
+    grep -q '"allowed_merge_methods": \["squash"\]' <<<"$bp_out"
+    grep -q '"allowed_merge_methods": \["merge"\]' <<<"$bp_out"
     grep -q '"Security Scan (Trivy)"' <<<"$bp_out"
     grep -q '"Tri-Branch Promotion Gatekeeper"' <<<"$bp_out"
+    grep -q '"CodeQL Analyze"' <<<"$bp_out"
+    grep -q '"Dependency Review"' <<<"$bp_out"
+    grep -q '"wait_timer": 15' <<<"$bp_out"
 )
 echo "PASS"
 

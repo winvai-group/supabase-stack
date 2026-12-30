@@ -31,7 +31,7 @@ Run `make check-tools` (invoking [`../.agents/scripts/check-tools.sh`](../.agent
 | `actionlint` | GitHub Actions workflow linting | `actionlint --version` | Pinned SHA-256-verified release archive into `$HOME/.local/bin` | Pinned SHA-256-verified release binary |
 | `yamllint` | YAML config & workflow linting | `yamllint --version` | `sudo apt-get install -y yamllint` | APT package (`yamllint`) |
 | `gitleaks` | Secret scanning (repo + history) | `gitleaks version` | Pinned SHA-256-verified release archive into `$HOME/.local/bin` | SHA-pinned `gitleaks/gitleaks-action` or pinned binary |
-| `kcov` | Real Bash execution coverage | `kcov --version` | `sudo apt-get install -y kcov` | APT package (`kcov`) |
+| `kcov` | Real Bash execution coverage | `kcov --version` | `sudo apt-get install -y kcov` *(Ubuntu 26.04 / 22.04; not in 24.04 `noble` APT)* | APT package on `ubuntu-latest` (26.04) |
 | `trivy` | Filesystem/IaC/misconfig/secret scan | `trivy --version` | Official GPG-verified Trivy APT repo (or pinned SHA-256 release) | SHA-pinned `aquasecurity/trivy-action` or APT |
 | `docker` | Engine + Compose v2 contract tests | `docker --version && docker compose version` | Official GPG-verified Docker APT repo, or Docker Desktop WSL integration | Pre-installed on `ubuntu-latest` |
 | `gh` | GitHub CLI (PRs, rulesets, checks) | `gh --version` | Official GPG-verified GitHub CLI APT repo | Pre-installed on `ubuntu-latest` |
@@ -137,7 +137,31 @@ Use signed keyrings under `/etc/apt/keyrings/` (never `apt-key` and never `curl 
 
 ---
 
-## 5. Optional PowerShell Linting Toolchain
+## 5. Optional Workflow Security, Commit Signing & PowerShell Tooling
+
+### 5.1 Optional GitHub Actions Security Auditor (`zizmor`)
+
+In addition to the 11 required tools above, CI installs a pinned, SHA-256-verified `zizmor` release binary to run `zizmor --offline --min-severity high .github/workflows/` (`make zizmor`). Install locally via HTTPS/TLS 1.2+ with SHA-256 verification before extracting:
+
+```bash
+VER="1.34.0"
+SHA256="00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50"
+ARCHIVE="zizmor-x86_64-unknown-linux-gnu.tar.gz"
+timeout 30s curl -fsSL --connect-timeout 5 --max-time 25 \
+    "https://github.com/zizmorcore/zizmor/releases/download/v${VER}/${ARCHIVE}" -o "/tmp/${ARCHIVE}"
+printf '%s  %s\n' "${SHA256}" "/tmp/${ARCHIVE}" | sha256sum -c -
+tar -xzf "/tmp/${ARCHIVE}" -C /tmp
+install -m 0755 "$(find /tmp -maxdepth 3 -type f -name zizmor | head -n 1)" "$HOME/.local/bin/zizmor"
+rm -f "/tmp/${ARCHIVE}"
+```
+
+> **APT & Cache Hygiene**: Do **not** pin OS `.deb` patch versions in `apt-get install` on Ubuntu runners, because archive mirrors purge superseded revisions during security updates. Always verify SHA-256 checksums of direct-downloaded binaries on every run (including cache hits). Weekly upstream drift of non-Dependabot pinned CLI versions (`actionlint`, `zizmor`) is monitored by `.github/workflows/pin-monitor.yml`.
+
+### 5.2 Commit & Release Tag Signing (`required_signatures`)
+
+Rulesets require signed commits and annotated release tags (`v*`). GitHub supports **GPG**, **SSH**, and **S/MIME**. When using GPG, best practice is an offline primary `[C]` (Certify) key with annually rotated `[S]` (Sign) subkeys stored on local developer hardware — never upload private signing keys to GitHub Secrets.
+
+### 5.3 Optional PowerShell Linting Toolchain
 
 PowerShell scripts under [`../scripts/`](../scripts) (`Manage-HostsFile.ps1`, `Start-McpTunnel.ps1`, `HostsManager.psm1`) can optionally be linted and tested on Windows 11 or Linux hosts with PowerShell 7+:
 

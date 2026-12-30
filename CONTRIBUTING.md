@@ -38,7 +38,13 @@ The repository mirrors the three target deployment environments:
 
 Before any PR can be merged, `make check` verifies:
 - Bash syntax (`bash -n`), `shellcheck`, and `shfmt` formatting (`-i 4 -ci`).
-- YAML syntax and `.yamllint.yml` compliance.
-- Full unit test suite and 100% function utility / coverage (`tests/run_all.sh`).
+- YAML syntax and `.yamllint.yml` compliance (`actionlint` + optional `make zizmor`).
+- Declarative governance JSON manifests (`make governance-dry-run` validates `governance/*.json` and previews API calls; pass `--apply` only with admin approval).
+- Full unit test suite and real coverage (`tests/run_all.sh`, `make coverage-kcov`).
 - Zero hardcoded operational literals, secrets, or external project references (`audit-secrets.sh`, `audit-magic-numbers.sh`, `audit-github.sh`).
 - 100% bilingual parity between `README.md` and `README_RU.md` (`check-readme-sync.sh`).
+
+## Signed Commits & Release Tagging
+
+- Rulesets enforce `required_signatures: true` on `develop`, `stage`, `main`, and `refs/tags/v*` (GPG, SSH, or S/MIME; for GPG prefer an offline primary `[C]` key with annually rotated `[S]` subkeys).
+- Release tags are created and signed by a human on a verified `main` commit (`git tag -s vX.Y.Z -m "Release vX.Y.Z"`). Pushing the tag triggers `.github/workflows/release.yml` (two-job verification → `environment: release` → SBOM + attestations → draft-first immutable release).

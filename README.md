@@ -111,9 +111,25 @@ supabase-stack/
 │   └── preflight.sh              # Pre-flight upstream mirror and network validation
 ├── .githooks/                    # Compatibility pre-commit hook entrypoint
 │   └── pre-commit                # Delegates to .agents/hooks/git-hooks/pre-commit
-├── .github/workflows/            # GitHub Actions CI/CD pipelines
-│   ├── ci.yml                    # Lint, security audits, unit tests & promotion gatekeeper
-│   └── release.yml               # Automated SemVer tagging & GitHub Release workflow
+├── .github/                      # GitHub governance, templates & Actions CI/CD
+│   ├── CODEOWNERS                # Validated owner routing (< 3 MB, @winvai-group)
+│   ├── dependabot.yml            # Weekly updates for github-actions & pre-commit
+│   ├── PULL_REQUEST_TEMPLATE.md  # Pull request checklist
+│   ├── ISSUE_TEMPLATE/           # Structured bug/feature forms & security link
+│   └── workflows/
+│       ├── ci.yml                # Lint, zizmor, audits, dep-review, tests, split SARIF
+│       ├── codeql.yml            # Advanced CodeQL analysis (actions, split SARIF)
+│       ├── release.yml           # Signed v* tags, SBOM, attestations, immutable release
+│       └── pin-monitor.yml       # Weekly non-Dependabot CLI pin drift monitor
+├── governance/                   # Declarative GitHub Free (Public) governance manifests
+│   ├── ruleset-develop.json      # Branch ruleset: develop (squash, signed, checks)
+│   ├── ruleset-stage.json        # Branch ruleset: stage (merge, signed, checks)
+│   ├── ruleset-main.json         # Branch ruleset: main (merge, signed, checks)
+│   ├── ruleset-tags.json         # Tag ruleset: refs/tags/v* (signed, immutable)
+│   ├── environment-release.json  # Environment: release (wait_timer: 15, tag policy)
+│   ├── deployment-policy-tags.json # Deployment branch policy: v* tag
+│   ├── actions-selected-allowlist.json # Allowed third-party Actions patterns
+│   └── apply-governance.sh       # Idempotent gh api applier (dry-run default)
 ├── AGENTS.md                     # Antigravity agent operational guidelines & invariants
 ├── .agents/                      # Antigravity workspace customization catalog
 │   ├── AGENTS.md                 # Rules applicable within the customization catalog
@@ -181,6 +197,8 @@ supabase-stack/
 │   ├── production-guide.md       # Operational runbook for production maintenance
 │   ├── plan.md                   # Implementation plan & phase decomposition
 │   ├── toolchain.md              # 11-tool workstation & CI verification matrix
+│   ├── adr/                      # Architecture Decision Records
+│   │   └── 0001-github-free-public-cicd-architecture.md
 │   └── walkthrough.md            # Verification walkthrough & test reports
 ├── overlays/
 │   └── docker-compose.custom.yml # Compose layer for email templates & dev SSL
@@ -1121,6 +1139,18 @@ In accordance with official Supabase security standards:
    Objects in public schema owned by supabase_admin: 0
    SUCCESS: Non-superuser model verified! Studio operates without superuser privileges.
    ```
+
+### CI/CD Supply-Chain Security & Governance (GitHub Free / Public)
+Workflows enforce top-level `permissions: {}`, `ubuntu-24.04` runners, explicit `timeout-minutes`, 40-char SHA pinning (actions & `.pre-commit-config.yaml`), `persist-credentials: false`, `env:`-bound script-injection protection, split-job SARIF uploads guarded against fork PRs, `actions/dependency-review-action`, offline `zizmor` (`make zizmor`), CodeQL (`codeql.yml`), and weekly CLI pin monitoring (`pin-monitor.yml`). Declarative Rulesets and Release Environment policies live in `governance/` (preview via `make governance-dry-run`; apply via `bash governance/apply-governance.sh --apply`). Releases trigger on human-signed annotated `v*` tags, generate `SHA256SUMS` + SPDX SBOM (`<= 16 MiB`), emit artifact attestations, and publish draft-first immutable releases:
+```bash
+gh release verify vX.Y.Z
+gh release verify-asset vX.Y.Z ./supabase-stack-vX.Y.Z.tar.gz
+gh attestation verify ./supabase-stack-vX.Y.Z.tar.gz \
+  --repo "winvai-group/supabase-stack" \
+  --signer-workflow "winvai-group/supabase-stack/.github/workflows/release.yml" \
+  --source-ref "refs/tags/vX.Y.Z" \
+  --deny-self-hosted-runners
+```
 
 ---
 

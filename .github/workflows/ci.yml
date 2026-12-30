@@ -12,48 +12,76 @@ on:
       - stage
       - main
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint-and-audit:
     name: Fast Lint & Security Audits
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install verified lint & audit tools
         env:
           ACTIONLINT_VER: "1.7.12"
           ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          ZIZMOR_VER: "1.34.0"
+          ZIZMOR_SHA256: "00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50"
         run: |
           set -Eeuo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck shfmt yamllint python3-yaml jq bats kcov
+          timeout 60s sudo apt-get update -qq
+          timeout 180s sudo apt-get install -y -qq shellcheck shfmt yamllint python3-yaml jq
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
-          tarball="actionlint_${ACTIONLINT_VER}_linux_amd64.tar.gz"
-          curl -fsSL --connect-timeout 5 --max-time 30 \
-            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VER}/${tarball}" \
-            -o "${tmp_dir}/${tarball}"
-          printf '%s  %s\n' "${ACTIONLINT_SHA256}" "${tmp_dir}/${tarball}" | sha256sum -c -
-          tar -xzf "${tmp_dir}/${tarball}" -C "${tmp_dir}" actionlint
+
+          # actionlint (SHA-256 verified)
+          al_tar="actionlint_${ACTIONLINT_VER}_linux_amd64.tar.gz"
+          timeout 30s curl -fsSL --connect-timeout 5 --max-time 25 \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VER}/${al_tar}" \
+            -o "${tmp_dir}/${al_tar}"
+          printf '%s  %s\n' "${ACTIONLINT_SHA256}" "${tmp_dir}/${al_tar}" | sha256sum -c -
+          tar -xzf "${tmp_dir}/${al_tar}" -C "${tmp_dir}" actionlint
           sudo install -m 0755 "${tmp_dir}/actionlint" /usr/local/bin/actionlint
 
+          # zizmor (SHA-256 verified)
+          zm_tar="zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          timeout 30s curl -fsSL --connect-timeout 5 --max-time 25 \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VER}/${zm_tar}" \
+            -o "${tmp_dir}/${zm_tar}"
+          printf '%s  %s\n' "${ZIZMOR_SHA256}" "${tmp_dir}/${zm_tar}" | sha256sum -c -
+          tar -xzf "${tmp_dir}/${zm_tar}" -C "${tmp_dir}"
+          zm_bin="$(find "${tmp_dir}" -type f -name zizmor | head -n 1)"
+          [[ -n "${zm_bin}" ]] || {
+            echo "::error::zizmor binary not found in extracted archive."
+            exit 1
+          }
+          sudo install -m 0755 "${zm_bin}" /usr/local/bin/zizmor
+
       - name: Run Bash syntax check (bash -n)
-        run: make syntax
+        run: |
+          set -Eeuo pipefail
+          make syntax
+          bash -n governance/apply-governance.sh
+
+      - name: Validate governance JSON manifests (jq empty)
+        run: |
+          set -Eeuo pipefail
+          for f in governance/*.json; do
+            jq empty "${f}"
+          done
 
       - name: Run magic number & literal audit
         run: bash .agents/scripts/audit-magic-numbers.sh
@@ -82,35 +110,64 @@ jobs:
       - name: Run actionlint
         run: make actionlint
 
+      - name: Run zizmor workflow security audit (offline)
+        run: timeout 30s zizmor --offline --min-severity high .github/workflows/
+
       - name: Run shfmt formatting check
         run: make format
 
       - name: Run ShellCheck
-        run: make shellcheck
+        run: |
+          set -Eeuo pipefail
+          make shellcheck
+          timeout 10s shellcheck -S warning -e SC1091 governance/apply-governance.sh
 
       - name: Run Gitleaks secret scan
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
 
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run GitHub Dependency Review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: "high"
+
   unit-tests:
     name: Unit Tests & Coverage
+    # ubuntu-latest currently resolves to ubuntu-26.04 (ships kcov in APT;
+    # Ubuntu 24.04 noble does not, and actionlint v1.7.12 predates the ubuntu-26.04 label).
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: lint-and-audit
     permissions:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
           GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
 
       - name: Install test & coverage tools
         run: |
           set -Eeuo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq jq bats kcov
+          timeout 60s sudo apt-get update -qq
+          timeout 180s sudo apt-get install -y -qq jq bats kcov
 
       - name: Run automated test suite and bats tests
         run: |
@@ -131,13 +188,16 @@ jobs:
               data = json.load(f)
           pct = float(data["percent_covered"])
           print(f"kcov real coverage: {pct:.2f}% (minimum threshold: {threshold:.2f}%)")
+          if "GITHUB_STEP_SUMMARY" in __import__("os").environ:
+              with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as sf:
+                  sf.write(f"## Coverage Summary\n\n- **kcov real Bash coverage:** `{pct:.2f}%` (threshold: `{threshold:.2f}%`)\n")
           if pct < threshold:
               sys.exit(f"FAIL: kcov coverage {pct:.2f}% is below threshold {threshold:.2f}%")
           EOF_PY
 
       - name: Upload test & coverage report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-coverage-report
           path: |
@@ -147,16 +207,18 @@ jobs:
 
   security-scan:
     name: Security Scan (Trivy)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     needs: lint-and-audit
     permissions:
       contents: read
-      security-events: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
           GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
 
       - name: Run Trivy misconfiguration & secret scan (SARIF)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -166,37 +228,73 @@ jobs:
           scanners: misconfig,secret
           format: sarif
           output: trivy-results.sarif
+          exit-code: "0"
           ignore-unfixed: true
           severity: HIGH,CRITICAL
 
-      - name: Upload Trivy SARIF to GitHub Code Scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@ff0a06e83cb2de871e5a09832bc6a81e7276941f # v3.28.18
+      - name: Upload Trivy SARIF artifact (same-repo only)
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          sarif_file: trivy-results.sarif
+          name: trivy-sarif
+          path: trivy-results.sarif
+          retention-days: 1
+          if-no-files-found: warn
 
       - name: Enforce Trivy exit gate on HIGH/CRITICAL findings
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        run: |
+          set -Eeuo pipefail
+          if [[ ! -f trivy-results.sarif ]]; then
+            echo "::error::Missing trivy-results.sarif output; failing closed."
+            exit 1
+          fi
+          findings="$(jq '[.runs[]?.results[]?] | length' trivy-results.sarif)"
+          echo "Trivy HIGH/CRITICAL findings: ${findings}"
+          if [[ "${findings}" -gt 0 ]]; then
+            jq -r '.runs[]?.results[]? | "::error::[\(.level // "error")] \(.ruleId): \(.message.text // "finding")"' trivy-results.sarif
+            exit 1
+          fi
+
+  upload-trivy-sarif:
+    name: Upload Trivy SARIF
+    needs: security-scan
+    if: >-
+      always() &&
+      (needs.security-scan.result == 'success' || needs.security-scan.result == 'failure') &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Download Trivy SARIF artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          scan-type: fs
-          scan-ref: .
-          scanners: misconfig,secret
-          exit-code: "1"
-          ignore-unfixed: true
-          severity: HIGH,CRITICAL
+          name: trivy-sarif
+          path: ${{ runner.temp }}/trivy-sarif
+
+      - name: Upload Trivy SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-sarif/trivy-results.sarif
+          category: trivy-fs
 
   promotion-gatekeeper:
     name: Tri-Branch Promotion Gatekeeper
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Enforce tri-branch promotion policy & version integrity
         env:
@@ -233,11 +331,12 @@ jobs:
               exit 1
             fi
             python3 - <<'EOF_PY'
-          import re, sys
-          ver = open("VERSION", "r", encoding="utf-8").read().strip()
+          import os, re, subprocess, sys
+          head_sha = os.environ["HEAD_SHA"]
+          ver = subprocess.check_output(["git", "show", f"{head_sha}:VERSION"], text=True).strip()
           if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$", ver):
               sys.exit(f"::error::Invalid SemVer in VERSION: {ver!r}")
-          ch = open("CHANGELOG.md", "r", encoding="utf-8").read()
+          ch = subprocess.check_output(["git", "show", f"{head_sha}:CHANGELOG.md"], text=True)
           headings = list(re.finditer(r"^## \[([^\]]+)\]", ch, flags=re.M))
           if not headings:
               sys.exit("::error::No release heading found in CHANGELOG.md")
@@ -252,7 +351,6 @@ jobs:
           if top_ver != ver:
               sys.exit(f"::error::CHANGELOG.md top release heading [{top_ver}] does not match VERSION [{ver}]")
           rest = ch[top.end():end_pos]
-          # Drop the remainder of the heading line before trimming whitespace
           after_heading = rest.split("\n", 1)[1] if "\n" in rest else ""
           if not after_heading.strip():
               sys.exit(f"::error::CHANGELOG.md section [{ver}] is empty")

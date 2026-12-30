@@ -2,53 +2,139 @@ name: Release
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - VERSION
-      - CHANGELOG.md
-  workflow_dispatch:
+    tags:
+      - "v*"
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Tag & Publish GitHub Release
-    runs-on: ubuntu-latest
+  verify-release-eligibility:
+    name: Verify Release Eligibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        env:
-          GIT_DEFAULT_HASH: sha256
+      - name: Checkout repository with full history and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Read VERSION and check tag existence
+      - name: Validate SemVer tag, VERSION parity, ancestry, and tag signature
         id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -Eeuo pipefail
-          ver="$(tr -d '[:space:]' < VERSION)"
-          if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
-            echo "::error::Invalid SemVer in VERSION: '${ver}'"
+
+          # 1. Strict SemVer 2.0.0 tag validation
+          if ! [[ "${REF_NAME}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::Tag '${REF_NAME}' is not valid SemVer 2.0.0 (expected vX.Y.Z[-prerelease])."
             exit 1
           fi
-          tag="v${ver}"
-          echo "version=${ver}" >> "$GITHUB_OUTPUT"
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          if git rev-parse "$tag" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+          ver="${BASH_REMATCH[1]}"
+          prerelease="false"
+          if [[ "${ver}" == *-* ]]; then
+            prerelease="true"
           fi
 
-      - name: Extract release notes and generate verifiable checksums
-        if: steps.meta.outputs.exists == 'false'
+          # 2. Match VERSION file
+          file_ver="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${ver}" != "${file_ver}" ]]; then
+            echo "::error::Tag version '${ver}' does not match VERSION file '${file_ver}'."
+            exit 1
+          fi
+
+          # 3. Verify commit ancestry on origin/main
+          timeout 20s git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${COMMIT_SHA}" origin/main; then
+            echo "::error::Tagged commit '${COMMIT_SHA}' is not an ancestor of origin/main."
+            exit 1
+          fi
+
+          # 4. Verify annotated tag object (lightweight tags prohibited)
+          tag_ref="refs/tags/${REF_NAME}"
+          obj_type="$(git cat-file -t "${tag_ref}")"
+          if [[ "${obj_type}" != "tag" ]]; then
+            echo "::error::Tag '${REF_NAME}' must be an annotated, signed tag (got '${obj_type}')."
+            exit 1
+          fi
+
+          # 5. Verify cryptographic tag signature via GitHub API verification object
+          tag_sha="$(git rev-parse "${tag_ref}")"
+          verified="$(timeout 15s gh api "repos/${REPO}/git/tags/${tag_sha}" --jq '.verification.verified')"
+          reason="$(timeout 15s gh api "repos/${REPO}/git/tags/${tag_sha}" --jq '.verification.reason')"
+          if [[ "${verified}" != "true" ]]; then
+            echo "::error::Tag '${REF_NAME}' signature is not verified by GitHub (reason=${reason}). Sign tags with GPG/SSH/S/MIME."
+            exit 1
+          fi
+
+          # 6. Confirm green CI & CodeQL workflow runs on main for COMMIT_SHA (fail-closed pagination check)
+          for wf in ci.yml codeql.yml; do
+            resp="$(timeout 15s gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${COMMIT_SHA}&per_page=100")"
+            total="$(jq -r '.total_count' <<<"${resp}")"
+            count="$(jq -r '.workflow_runs | length' <<<"${resp}")"
+            if [[ "${total}" -gt "${count}" ]]; then
+              echo "::error::Pagination truncated while verifying '${wf}' runs (total=${total}, returned=${count}); failing closed."
+              exit 1
+            fi
+            ok="$(jq -r '[.workflow_runs[] | select(.conclusion == "success" and (.event == "push" or .event == "schedule"))] | length' <<<"${resp}")"
+            if [[ "${ok}" -lt 1 ]]; then
+              echo "::error::Workflow '${wf}' has no successful push run for commit '${COMMIT_SHA}'."
+              exit 1
+            fi
+          done
+
+          {
+            echo "version=${ver}"
+            echo "tag=${REF_NAME}"
+            echo "prerelease=${prerelease}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Verified release eligibility: tag=${REF_NAME} version=${ver} prerelease=${prerelease}"
+
+  build-and-release:
+    name: Build, Attest & Publish Release
+    needs: verify-release-eligibility
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build deterministic release archive and notes
+        env:
+          TAG: ${{ needs.verify-release-eligibility.outputs.tag }}
+          VERSION: ${{ needs.verify-release-eligibility.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -Eeuo pipefail
-          python3 - "${{ steps.meta.outputs.version }}" <<'EOF_PY' > release-notes.md
-          import re, sys
-          ver = sys.argv[1]
+          mkdir -p dist
+          tarball="dist/supabase-stack-${TAG}.tar.gz"
+          git archive --format=tar --prefix="supabase-stack-${TAG}/" "${COMMIT_SHA}" | gzip -n > "${tarball}"
+
+          python3 - <<'EOF_PY' > dist/release-notes.md
+          import os, re
+          ver = os.environ["VERSION"]
           with open("CHANGELOG.md", "r", encoding="utf-8") as f:
               text = f.read()
           pattern = rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)"
@@ -56,19 +142,70 @@ jobs:
           notes = m.group(1).strip() if m else f"Release v{ver}"
           print(notes)
           EOF_PY
-          sha256sum VERSION CHANGELOG.md bin/supabase-stack lib/*.sh overlays/*.yml > "supabase-stack-${{ steps.meta.outputs.tag }}.sha256"
+          ls -la dist/
 
-      - name: Create annotated tag and GitHub Release
-        if: steps.meta.outputs.exists == 'false'
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/supabase-stack-${{ needs.verify-release-eligibility.outputs.tag }}.spdx.json
+          upload-artifact: false
+
+      - name: Assert SBOM size limit (<= 16 MiB) and compute SHA256SUMS
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify-release-eligibility.outputs.tag }}
         run: |
           set -Eeuo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ steps.meta.outputs.tag }}" -m "Release ${{ steps.meta.outputs.tag }}"
-          git push origin "${{ steps.meta.outputs.tag }}"
-          gh release create "${{ steps.meta.outputs.tag }}" \
-            "supabase-stack-${{ steps.meta.outputs.tag }}.sha256" \
-            --title "Supabase Stack ${{ steps.meta.outputs.tag }}" \
-            --notes-file release-notes.md
+          sbom="dist/supabase-stack-${TAG}.spdx.json"
+          max_bytes=16777216
+          actual_bytes="$(wc -c < "${sbom}")"
+          if [[ "${actual_bytes}" -gt "${max_bytes}" ]]; then
+            echo "::error::SBOM size ${actual_bytes} bytes exceeds GitHub attestation limit (${max_bytes} bytes)."
+            exit 1
+          fi
+          (
+            cd dist
+            sha256sum "supabase-stack-${TAG}.tar.gz" "supabase-stack-${TAG}.spdx.json" > SHA256SUMS
+          )
+          cat dist/SHA256SUMS
+
+      - name: Attest build provenance (public repos)
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/supabase-stack-${{ needs.verify-release-eligibility.outputs.tag }}.tar.gz
+            dist/supabase-stack-${{ needs.verify-release-eligibility.outputs.tag }}.spdx.json
+            dist/SHA256SUMS
+
+      - name: Attest SPDX SBOM (public repos)
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/supabase-stack-${{ needs.verify-release-eligibility.outputs.tag }}.tar.gz
+          sbom-path: dist/supabase-stack-${{ needs.verify-release-eligibility.outputs.tag }}.spdx.json
+
+      - name: Create draft release, upload assets, and publish (immutable draft-first)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify-release-eligibility.outputs.tag }}
+          PRERELEASE: ${{ needs.verify-release-eligibility.outputs.prerelease }}
+        run: |
+          set -Eeuo pipefail
+          args=(
+            "${TAG}"
+            "dist/supabase-stack-${TAG}.tar.gz"
+            "dist/supabase-stack-${TAG}.spdx.json"
+            "dist/SHA256SUMS"
+            "--draft"
+            "--verify-tag"
+            "--title" "Supabase Stack ${TAG}"
+            "--notes-file" "dist/release-notes.md"
+          )
+          if [[ "${PRERELEASE}" == "true" ]]; then
+            args+=("--prerelease")
+          fi
+          timeout 60s gh release create "${args[@]}"
+          timeout 30s gh release edit "${TAG}" --draft=false
+          echo "Published immutable release ${TAG}."

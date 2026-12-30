@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
     hooks:
       - id: check-yaml
         args: [--unsafe]
@@ -11,18 +11,23 @@ repos:
       - id: detect-private-key
 
   - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.10.0-2
+    rev: d2cee4b6903c30e2b0bdafe30e583d3a6cda80db # v3.10.0-2
     hooks:
       - id: shfmt
         args: [-i, "4", -ci, -d]
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.10.0.1
+    rev: a23f6b85d0fdd5bb9d564e2579e678033debbdff # v0.10.0.1
     hooks:
       - id: shellcheck
         args: [-S, warning, -e, SC1090, -e, SC1091, -e, SC2034, -e, SC2329, -e, SC2337]
 
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
+    hooks:
+      - id: actionlint
+
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.24.2
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
     hooks:
       - id: gitleaks

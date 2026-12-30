@@ -1,0 +1,53 @@
+name: Bug Report
+description: Report a defect, regression, or security-safe operational issue in Supabase Stack.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do **not** include real IP addresses, hostnames, credentials, tokens, or private keys.
+        For security vulnerabilities, use **Private Vulnerability Reporting** / GitHub Security Advisories instead of a public issue.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem Summary
+      description: Concise description of the unexpected behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: target_os
+    attributes:
+      label: Target Server OS
+      options:
+        - Ubuntu Server 24.04 LTS
+        - Ubuntu Server 26.04 LTS
+        - Workstation / WSL2 (local CLI only)
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment Profile
+      options:
+        - dev
+        - stage
+        - prod
+        - N/A
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `bin/supabase-stack -e <env> <command>`
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized Output / Logs
+      description: Ensure all sensitive values are masked as `**************** [MASKED]`.
+      render: text
