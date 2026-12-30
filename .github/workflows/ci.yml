@@ -43,7 +43,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           timeout 60s sudo apt-get update -qq
-          timeout 180s sudo apt-get install -y -qq shellcheck shfmt yamllint python3-yaml jq bats kcov
+          timeout 180s sudo apt-get install -y -qq shellcheck shfmt yamllint python3-yaml jq
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -148,7 +148,9 @@ jobs:
 
   unit-tests:
     name: Unit Tests & Coverage
-    runs-on: ubuntu-24.04
+    # ubuntu-latest currently resolves to ubuntu-26.04 (ships kcov in APT;
+    # Ubuntu 24.04 noble does not, and actionlint v1.7.12 predates the ubuntu-26.04 label).
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: lint-and-audit
     permissions:
@@ -258,7 +260,7 @@ jobs:
     needs: security-scan
     if: >-
       always() &&
-      needs.security-scan.result != 'cancelled' &&
+      (needs.security-scan.result == 'success' || needs.security-scan.result == 'failure') &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04

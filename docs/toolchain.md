@@ -31,7 +31,7 @@ Run `make check-tools` (invoking [`../.agents/scripts/check-tools.sh`](../.agent
 | `actionlint` | GitHub Actions workflow linting | `actionlint --version` | Pinned SHA-256-verified release archive into `$HOME/.local/bin` | Pinned SHA-256-verified release binary |
 | `yamllint` | YAML config & workflow linting | `yamllint --version` | `sudo apt-get install -y yamllint` | APT package (`yamllint`) |
 | `gitleaks` | Secret scanning (repo + history) | `gitleaks version` | Pinned SHA-256-verified release archive into `$HOME/.local/bin` | SHA-pinned `gitleaks/gitleaks-action` or pinned binary |
-| `kcov` | Real Bash execution coverage | `kcov --version` | `sudo apt-get install -y kcov` | APT package (`kcov`) |
+| `kcov` | Real Bash execution coverage | `kcov --version` | `sudo apt-get install -y kcov` *(Ubuntu 26.04 / 22.04; not in 24.04 `noble` APT)* | APT package on `ubuntu-latest` (26.04) |
 | `trivy` | Filesystem/IaC/misconfig/secret scan | `trivy --version` | Official GPG-verified Trivy APT repo (or pinned SHA-256 release) | SHA-pinned `aquasecurity/trivy-action` or APT |
 | `docker` | Engine + Compose v2 contract tests | `docker --version && docker compose version` | Official GPG-verified Docker APT repo, or Docker Desktop WSL integration | Pre-installed on `ubuntu-latest` |
 | `gh` | GitHub CLI (PRs, rulesets, checks) | `gh --version` | Official GPG-verified GitHub CLI APT repo | Pre-installed on `ubuntu-latest` |
