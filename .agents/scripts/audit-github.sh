@@ -3,8 +3,8 @@
 # .agents/scripts/audit-github.sh - GitHub Governance & Standalone Hygiene Audit
 # ==============================================================================
 # Verifies:
-# 1. Presence of required root governance & repository hygiene files.
-# 2. Presence and YAML validity of .github/workflows/{ci,release}.yml.
+# 1. Presence of required root governance, .github/, and governance/ files.
+# 2. Valid SemVer VERSION, valid YAML, valid governance/*.json, CODEOWNERS checks.
 # 3. Zero machine-specific file:// or user-home URIs in repository docs/scripts.
 # 4. Zero cross-project references to external tools or projects anywhere in repo.
 # ==============================================================================
@@ -19,7 +19,7 @@ ERRORS=0
 
 agent_log_step "Running GitHub Readiness & Standalone Identity Audit"
 
-# 1. Required root governance files
+# 1. Required root governance, workflow, template, and declarative manifest files
 REQUIRED_ROOT_FILES=(
     "VERSION"
     "CHANGELOG.md"
@@ -31,8 +31,25 @@ REQUIRED_ROOT_FILES=(
     ".yamllint.yml"
     ".gitleaks.toml"
     ".pre-commit-config.yaml"
+    ".github/CODEOWNERS"
+    ".github/dependabot.yml"
+    ".github/PULL_REQUEST_TEMPLATE.md"
+    ".github/ISSUE_TEMPLATE/bug_report.yml"
+    ".github/ISSUE_TEMPLATE/feature_request.yml"
+    ".github/ISSUE_TEMPLATE/config.yml"
     ".github/workflows/ci.yml"
+    ".github/workflows/codeql.yml"
     ".github/workflows/release.yml"
+    ".github/workflows/pin-monitor.yml"
+    "governance/ruleset-develop.json"
+    "governance/ruleset-stage.json"
+    "governance/ruleset-main.json"
+    "governance/ruleset-tags.json"
+    "governance/environment-release.json"
+    "governance/deployment-policy-tags.json"
+    "governance/actions-selected-allowlist.json"
+    "governance/apply-governance.sh"
+    "docs/adr/0001-github-free-public-cicd-architecture.md"
 )
 
 for req in "${REQUIRED_ROOT_FILES[@]}"; do
@@ -51,7 +68,31 @@ if [[ -f "${REPO_ROOT}/VERSION" ]]; then
     fi
 fi
 
-# 3. Validate YAML files with PyYAML if available (use yaml.compose to allow Compose tags like !override)
+# 3. Validate CODEOWNERS size (< 3 MB) and ensure no unresolved placeholder owner
+if [[ -f "${REPO_ROOT}/.github/CODEOWNERS" ]]; then
+    co_bytes="$(wc -c <"${REPO_ROOT}/.github/CODEOWNERS")"
+    if [[ "$co_bytes" -ge 3145728 ]]; then
+        agent_log_error ".github/CODEOWNERS exceeds 3 MB limit (${co_bytes} bytes)."
+        ERRORS=$((ERRORS + 1))
+    fi
+    if grep -q '<REPO_OWNER>' "${REPO_ROOT}/.github/CODEOWNERS"; then
+        agent_log_error ".github/CODEOWNERS contains unresolved placeholder '<REPO_OWNER>'."
+        ERRORS=$((ERRORS + 1))
+    fi
+fi
+
+# 4. Validate governance JSON manifests via jq (if installed)
+if command -v jq >/dev/null 2>&1; then
+    for json_file in "${REPO_ROOT}/governance/"*.json; do
+        [[ -f "$json_file" ]] || continue
+        if ! jq empty "$json_file" >/dev/null 2>&1; then
+            agent_log_error "Invalid JSON syntax: ${json_file#"${REPO_ROOT}"/}"
+            ERRORS=$((ERRORS + 1))
+        fi
+    done
+fi
+
+# 5. Validate YAML files with PyYAML if available (use yaml.compose to allow Compose tags like !override)
 if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then
     while IFS= read -r yml_file; do
         if ! python3 -c "import sys, yaml; yaml.compose(open(sys.argv[1]))" "$yml_file" >/dev/null 2>&1; then
@@ -61,7 +102,7 @@ if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&
     done < <(find "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" -maxdepth 4 -type f \( -name "*.yml" -o -name "*.yaml" \) 2>/dev/null)
 fi
 
-# 4. Build external-reference & machine-path regexes via concatenation so this
+# 6. Build external-reference & machine-path regexes via concatenation so this
 #    audit script scans itself without self-matching literals.
 ext_pat='my-''server|server-''monitoring|linux-''hardening|Victoria''Metrics|Node ''Exporter|watch''dog|monitoring_''sec|telegram_''sec|telegram_''deploy|users_''sec|sshd_''sec|firewall_''sec|harden\.''sh'
 path_pat='/home/''antigravity|file:///''home/'

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# .agents/scripts/configure-branch-protection.sh - Public Repo Branch Protection
+# .agents/scripts/configure-branch-protection.sh - Declarative Rulesets Wrapper
 # ==============================================================================
-# Configures strict GitHub branch protection on main, stage, and develop for a
-# PUBLIC repository (solo maintainer profile: required_approving_review_count=0;
-# change to 1 once a second maintainer joins).
+# Applies GitHub Repository Rulesets (protect-develop, protect-stage,
+# protect-main, protect-release-tags) and Release Environment policies from
+# governance/*.json via governance/apply-governance.sh (dry-run by default).
 # ==============================================================================
 set -Eeuo pipefail
 
@@ -14,15 +14,16 @@ source "${SCRIPT_DIR}/lib/common.sh"
 
 REPO_ROOT="$(get_repo_root)"
 REPO_SLUG=""
-DRY_RUN=0
+APPLY=0
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") [--repo <owner/name>] [--dry-run]
+Usage: $(basename "$0") [--repo <owner/name>] [--apply | --dry-run]
 
 Options:
   --repo <owner/name>   Target GitHub repository (defaults to origin remote)
-  --dry-run             Preview API endpoint and protection payload without modifying GitHub
+  --apply               Mutate remote GitHub rulesets and environment (requires admin rights)
+  --dry-run             Preview governance API operations and payloads (default)
   -h, --help            Show this help message
 EOF
 }
@@ -33,8 +34,12 @@ while [[ $# -gt 0 ]]; do
             REPO_SLUG="${2:-}"
             shift 2
             ;;
+        --apply)
+            APPLY=1
+            shift
+            ;;
         --dry-run)
-            DRY_RUN=1
+            APPLY=0
             shift
             ;;
         -h | --help)
@@ -47,74 +52,15 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-resolve_repo_slug() {
-    if [[ -n "$REPO_SLUG" ]]; then
-        printf '%s\n' "$REPO_SLUG"
-        return 0
-    fi
-    if command -v gh >/dev/null 2>&1; then
-        local gh_repo
-        gh_repo="$(timeout 10s gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)"
-        if [[ -n "$gh_repo" ]]; then
-            printf '%s\n' "$gh_repo"
-            return 0
-        fi
-    fi
-    local remote_url
-    remote_url="$(git -C "$REPO_ROOT" remote get-url origin 2>/dev/null || true)"
-    if [[ "$remote_url" =~ github\.com[:/]([^/]+/[^/.]+)(\.git)?$ ]]; then
-        printf '%s\n' "${BASH_REMATCH[1]}"
-        return 0
-    fi
-    return 1
-}
+args=()
+[[ -n "$REPO_SLUG" ]] && args+=(--repo "$REPO_SLUG")
+[[ "$APPLY" -eq 1 ]] && args+=(--apply)
 
-TARGET_REPO="$(resolve_repo_slug || true)"
-if [[ -z "$TARGET_REPO" ]]; then
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-        TARGET_REPO="<owner>/<repo>"
-    else
-        agent_die "Unable to determine GitHub repository slug. Pass --repo <owner/name>."
-    fi
+bash "${REPO_ROOT}/governance/apply-governance.sh" "${args[@]}"
+
+if [[ "$APPLY" -eq 0 ]]; then
+    for manifest in ruleset-develop.json ruleset-stage.json ruleset-main.json ruleset-tags.json environment-release.json deployment-policy-tags.json; do
+        printf '\n--- governance/%s ---\n' "$manifest"
+        cat "${REPO_ROOT}/governance/${manifest}"
+    done
 fi
-
-agent_log_step "Configuring strict public-repo branch protection for ${TARGET_REPO} (main, stage, develop)"
-
-# Solo maintainer profile: required_approving_review_count is 0.
-# Switch required_approving_review_count to 1 once a second maintainer joins.
-PROTECTION_PAYLOAD='{
-  "required_status_checks": {
-    "strict": true,
-    "contexts": [
-      "Fast Lint & Security Audits",
-      "Unit Tests & Coverage",
-      "Security Scan (Trivy)",
-      "Tri-Branch Promotion Gatekeeper"
-    ]
-  },
-  "enforce_admins": true,
-  "required_pull_request_reviews": {
-    "dismiss_stale_reviews": true,
-    "required_approving_review_count": 0
-  },
-  "restrictions": null,
-  "allow_force_pushes": false,
-  "allow_deletions": false,
-  "required_conversation_resolution": true
-}'
-
-for branch in main stage develop; do
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-        agent_log_info "[DRY-RUN] PUT /repos/${TARGET_REPO}/branches/${branch}/protection"
-        printf '%s\n' "$PROTECTION_PAYLOAD"
-        continue
-    fi
-
-    api_err=""
-    if ! api_err="$(printf '%s' "$PROTECTION_PAYLOAD" | timeout 15s gh api --method PUT "repos/${TARGET_REPO}/branches/${branch}/protection" --input - 2>&1 >/dev/null)"; then
-        agent_die "Failed to protect branch '${branch}' on '${TARGET_REPO}': ${api_err}"
-    fi
-    agent_log_success "Protected branch '${branch}' on ${TARGET_REPO}."
-done
-
-agent_log_success "Strict branch protection configured for all three official branches."

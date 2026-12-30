@@ -18,6 +18,22 @@ Only the latest release on the `main` branch and active integration on `stage` /
 5. **Least-Privilege Docker Socket**:
    - Target deployment grants Docker access via `docker` group membership (`0660`), never world-writable permissions.
 
+## Release Verification
+
+Published releases are immutable (draft-first), signed via annotated `v*` tags, and accompanied by `SHA256SUMS`, an SPDX SBOM (`<= 16 MiB`), and GitHub Artifact Attestations (`actions/attest-build-provenance` + `actions/attest`):
+
+```bash
+gh release verify vX.Y.Z
+gh release verify-asset vX.Y.Z ./supabase-stack-vX.Y.Z.tar.gz
+gh attestation verify ./supabase-stack-vX.Y.Z.tar.gz \
+  --repo "winvai-group/supabase-stack" \
+  --signer-workflow "winvai-group/supabase-stack/.github/workflows/release.yml" \
+  --source-ref "refs/tags/vX.Y.Z" \
+  --deny-self-hosted-runners
+```
+
+> **Note**: `gh release verify-asset` validates explicitly attached release assets only; it does not verify dynamically generated source archives.
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability in **Supabase Stack**:

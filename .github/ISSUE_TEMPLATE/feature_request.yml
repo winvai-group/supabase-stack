@@ -1,0 +1,27 @@
+name: Feature Request
+description: Propose a new capability, module improvement, or CI/CD enhancement.
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What problem does this proposal solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the design while preserving upstream immutability (`supabase-master/` read-only) and zero hardcoded config.
+    validations:
+      required: true
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Project Invariants Impact
+      options:
+        - label: Does not modify `supabase-master/`
+        - label: Uses abstract placeholders / `lib/constants.sh` (no hardcoded env data)
+        - label: Includes bilingual doc updates (`README.md` and `README_RU.md`)

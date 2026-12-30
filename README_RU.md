@@ -110,9 +110,25 @@ supabase-stack/
 │   └── preflight.sh              # Проверка внешних зеркал и сетевой доступности
 ├── .githooks/                    # Точка совместимости для pre-commit хука
 │   └── pre-commit                # Делегирует в .agents/hooks/git-hooks/pre-commit
-├── .github/workflows/            # Конвейеры GitHub Actions CI/CD
-│   ├── ci.yml                    # Линтинг, аудит безопасности, юнит-тесты и гейткипер веток
-│   └── release.yml               # Автоматическое тегирование SemVer и публикация GitHub Release
+├── .github/                      # Управление GitHub, шаблоны и CI/CD
+│   ├── CODEOWNERS                # Валидированные владельцы (< 3 MB, @winvai-group)
+│   ├── dependabot.yml            # Еженедельные обновления github-actions и pre-commit
+│   ├── PULL_REQUEST_TEMPLATE.md  # Чек-лист Pull Request
+│   ├── ISSUE_TEMPLATE/           # Структурированные формы багов/фич и security-ссылка
+│   └── workflows/
+│       ├── ci.yml                # Линтинг, zizmor, аудиты, dep-review, тесты, split SARIF
+│       ├── codeql.yml            # Расширенный CodeQL (actions, split SARIF)
+│       ├── release.yml           # Подписанные теги v*, SBOM, аттестации, immutable release
+│       └── pin-monitor.yml       # Еженедельный мониторинг CLI-пинов вне Dependabot
+├── governance/                   # Декларативные манифесты GitHub Free (Public)
+│   ├── ruleset-develop.json      # Правила ветки develop (squash, подписи, проверки)
+│   ├── ruleset-stage.json        # Правила ветки stage (merge, подписи, проверки)
+│   ├── ruleset-main.json         # Правила ветки main (merge, подписи, проверки)
+│   ├── ruleset-tags.json         # Правила тегов refs/tags/v* (подписи, неизменяемость)
+│   ├── environment-release.json  # Среда release (wait_timer: 15, политика тегов)
+│   ├── deployment-policy-tags.json # Политика развёртывания: теги v*
+│   ├── actions-selected-allowlist.json # Список разрешённых сторонних Actions
+│   └── apply-governance.sh       # Идемпотентный скрипт gh api (dry-run по умолчанию)
 ├── AGENTS.md                     # Операционные стандарты и инварианты агентов Antigravity
 ├── .agents/                      # Каталог кастомизаций Antigravity
 │   ├── AGENTS.md                 # Правила каталога кастомизаций
@@ -180,6 +196,8 @@ supabase-stack/
 │   ├── production-guide.md       # Руководство по эксплуатации в Production
 │   ├── plan.md                   # Архитектурный план
 │   ├── toolchain.md              # Матрица установки и проверки 11 инструментов
+│   ├── adr/                      # Архитектурные решения (ADR)
+│   │   └── 0001-github-free-public-cicd-architecture.md
 │   └── walkthrough.md            # Отчеты о тестировании и верификации
 ├── overlays/
 │   └── docker-compose.custom.yml # Оверлей Compose для шаблонов email и dev SSL
@@ -1121,6 +1139,18 @@ sudo ./bin/supabase-stack -e dev hosts --apply
    Objects in public schema owned by supabase_admin: 0
    SUCCESS: Non-superuser model verified! Studio operates without superuser privileges.
    ```
+
+### Безопасность цепочки поставок CI/CD и Governance (GitHub Free / Public)
+Конвейеры задают `permissions: {}` на верхнем уровне, раннеры `ubuntu-24.04`, явный `timeout-minutes`, закрепление по 40-символьному SHA (Actions и `.pre-commit-config.yaml`), `persist-credentials: false`, передачу выражений через `env:`, раздельные job загрузки SARIF с защитой от fork PR, `actions/dependency-review-action`, офлайн-проверку `zizmor` (`make zizmor`), CodeQL (`codeql.yml`) и еженедельный мониторинг CLI-пинов (`pin-monitor.yml`). Декларативные Rulesets и политики среды `release` хранятся в `governance/` (просмотр: `make governance-dry-run`; применение: `bash governance/apply-governance.sh --apply`). Релизы запускаются подписанными человеком аннотированными тегами `v*`, формируют `SHA256SUMS` и SPDX SBOM (`<= 16 MiB`), выпускают аттестации артефактов и публикуются через черновик (draft-first immutable releases):
+```bash
+gh release verify vX.Y.Z
+gh release verify-asset vX.Y.Z ./supabase-stack-vX.Y.Z.tar.gz
+gh attestation verify ./supabase-stack-vX.Y.Z.tar.gz \
+  --repo "winvai-group/supabase-stack" \
+  --signer-workflow "winvai-group/supabase-stack/.github/workflows/release.yml" \
+  --source-ref "refs/tags/vX.Y.Z" \
+  --deny-self-hosted-runners
+```
 
 ---
 
