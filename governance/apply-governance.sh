@@ -245,7 +245,7 @@ main() {
     api_call_inline "PUT" "repos/${slug}/actions/permissions/fork-pr-contributor-approval" \
         '{"approval_policy":"all_external_contributors"}'
     api_call_inline "PUT" "repos/${slug}/actions/oidc/customization/sub" \
-        '{"use_immutable_subject":true}'
+        '{"use_default":true,"use_immutable_subject":true}'
 
     # 3. Repository security features (public GitHub Free)
     api_call "PUT" "repos/${slug}/immutable-releases"

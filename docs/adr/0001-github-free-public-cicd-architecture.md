@@ -32,7 +32,7 @@
    - Weekly `pin-monitor.yml` (Section 8) tracking non-Dependabot pinned CLI binaries (`actionlint`, `gitleaks`, `zizmor`) and upstream advisories.
 6. **Declarative Governance-as-Code (`governance/`):**
    - Repository Rulesets (`protect-develop`, `protect-stage`, `protect-main`, `protect-release-tags`) with `integration_id: 15368`, `required_signatures: true`, and solo-maintainer `User` review defaults (`required_approving_review_count: 0`, switch to `1` in team mode).
-   - Environment `release` with `wait_timer: 15`, `prevent_self_review: true`, `custom_branch_policies: true` (`v*` tag policy).
+   - Environment `release` with `wait_timer: 15`, `custom_branch_policies: true` (`v*` tag policy); add `reviewers` + `prevent_self_review: true` in `team` mode (GitHub API requires at least one reviewer to enable `prevent_self_review`).
    - Idempotent `governance/apply-governance.sh` (**dry-run by default**; `--apply` requires human approval and performs read-back verification).
 
 ## Consequences
