@@ -214,7 +214,8 @@ read_back_verify() {
     timeout 15s gh api "repos/${slug}/immutable-releases"
     timeout 15s gh api "repos/${slug}/private-vulnerability-reporting"
     timeout 15s gh api "repos/${slug}/rulesets" --jq '[.[] | {id, name, target, enforcement}]'
-    timeout 15s gh api "repos/${slug}/environments/release" --jq '{wait_timer, deployment_branch_policy}'
+    timeout 15s gh api "repos/${slug}/environments/release" \
+        --jq '{wait_timer: ([.protection_rules[]? | select(.type == "wait_timer") | .wait_timer] | first), deployment_branch_policy}'
     timeout 15s gh api "repos/${slug}/environments/release/deployment-branch-policies" --jq '[.branch_policies[]? | {name, type}]'
     log_ok "Read-back verification complete."
 }

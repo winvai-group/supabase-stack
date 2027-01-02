@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
+      actions: read # Query ci.yml and codeql.yml workflow run conclusions via gh api
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
@@ -91,9 +91,11 @@ jobs:
               echo "::error::Pagination truncated while verifying '${wf}' runs (total=${total}, returned=${count}); failing closed."
               exit 1
             fi
-            ok="$(jq -r '[.workflow_runs[] | select(.conclusion == "success" and (.event == "push" or .event == "schedule"))] | length' <<<"${resp}")"
+            ok="$(jq -r \
+              '[.workflow_runs[] | select(.conclusion == "success" and .head_branch == "main" and (.event == "push" or .event == "schedule"))] | length' \
+              <<<"${resp}")"
             if [[ "${ok}" -lt 1 ]]; then
-              echo "::error::Workflow '${wf}' has no successful push run for commit '${COMMIT_SHA}'."
+              echo "::error::Workflow '${wf}' has no successful push/schedule run on main for commit '${COMMIT_SHA}'."
               exit 1
             fi
           done
@@ -112,9 +114,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write # Create draft release, upload assets, and publish immutable release
+      id-token: write # Mint short-lived OIDC token for Sigstore/GitHub artifact attestations
+      attestations: write # Persist build provenance and SPDX SBOM attestations
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

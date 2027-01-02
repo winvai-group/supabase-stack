@@ -87,7 +87,7 @@ zizmor:
 		echo "[ERROR] zizmor is not installed. Install a pinned SHA-256-verified official release into \$$HOME/.local/bin or /usr/local/bin (see docs/toolchain.md)." >&2; \
 		exit 1; \
 	}
-	@timeout 30s zizmor --offline --min-severity high .github/workflows/
+	@timeout 30s zizmor --offline --min-severity medium .github/workflows/
 	@echo "[PASS] zizmor passed."
 
 format:

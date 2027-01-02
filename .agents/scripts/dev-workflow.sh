@@ -35,6 +35,7 @@ cmd_check() {
     mapfile -t sh_files < <(
         find "${REPO_ROOT}/bin" "${REPO_ROOT}/lib" "${REPO_ROOT}/tests" \
             "${REPO_ROOT}/.agents/scripts" "${REPO_ROOT}/.agents/hooks" "${REPO_ROOT}/.githooks" \
+            "${REPO_ROOT}/governance" \
             -type f \( -name "*.sh" -o -path "*/bin/supabase-stack" -o -name "pre-commit" -o -name "pre-push" \) \
             2>/dev/null | sort
     )
@@ -49,10 +50,25 @@ cmd_check() {
     # 3. Formatting (shfmt)
     bash "${SCRIPT_DIR}/format-code.sh" --check
 
-    # 4. YAML lint (fail closed if missing)
+    # 4. YAML lint & workflow static checks (fail closed if required tools missing)
     command -v yamllint >/dev/null 2>&1 || agent_die "yamllint is required. See docs/toolchain.md."
     yamllint -c "${REPO_ROOT}/.yamllint.yml" "${REPO_ROOT}/.github" "${REPO_ROOT}/overlays" "${REPO_ROOT}/.pre-commit-config.yaml"
     agent_log_success "yamllint passed."
+
+    command -v actionlint >/dev/null 2>&1 || agent_die "actionlint is required. See docs/toolchain.md."
+    timeout 30s actionlint
+    agent_log_success "actionlint passed."
+
+    if command -v zizmor >/dev/null 2>&1; then
+        timeout 30s zizmor --offline --min-severity medium "${REPO_ROOT}/.github/workflows/"
+        agent_log_success "zizmor passed."
+    fi
+
+    command -v jq >/dev/null 2>&1 || agent_die "jq is required. See docs/toolchain.md."
+    for json_file in "${REPO_ROOT}/governance/"*.json; do
+        jq empty "$json_file"
+    done
+    agent_log_success "Governance JSON validation passed."
 
     # 5. Audits
     bash "${SCRIPT_DIR}/audit-magic-numbers.sh"

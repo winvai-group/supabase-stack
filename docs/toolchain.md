@@ -141,7 +141,7 @@ Use signed keyrings under `/etc/apt/keyrings/` (never `apt-key` and never `curl 
 
 ### 5.1 Optional GitHub Actions Security Auditor (`zizmor`)
 
-In addition to the 11 required tools above, CI installs a pinned, SHA-256-verified `zizmor` release binary to run `zizmor --offline --min-severity high .github/workflows/` (`make zizmor`). Install locally via HTTPS/TLS 1.2+ with SHA-256 verification before extracting:
+In addition to the 11 required tools above, CI installs a pinned, SHA-256-verified `zizmor` release binary to run `zizmor --offline --min-severity medium .github/workflows/` (`make zizmor`). Install locally via HTTPS/TLS 1.2+ with SHA-256 verification before extracting:
 
 ```bash
 VER="1.34.0"
